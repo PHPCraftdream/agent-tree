@@ -1,0 +1,15 @@
+{
+  "name": "agent-tree",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Persistent sub-agent tree engine and Claude Code skills",
+  "scripts": {
+    "test": "node --test test/smoke.test.js",
+    "check:tests": "node scripts/check-test-registry.js",
+    "check:embedded": "node scripts/check-embedded-src.js"
+  },
+  "engines": {
+    "node": ">=18.17.0"
+  }
+}
