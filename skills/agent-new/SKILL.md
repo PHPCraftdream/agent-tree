@@ -1,47 +1,147 @@
 ---
 name: agent-new
-description: "Create a new persistent sub-agent — or fork one from an existing agent's memory — as a node in this project's .agents tree (a sibling of .claude/): a cache-cheap session (native --resume, not replayed history) with its own contract, write-scoped memory, and cost/depth/fanout limits. Use when a task needs a dedicated, long-lived specialist that should keep working across many separate invocations, not a one-off subagent call. Pairs with /agent for everything after birth."
+description: "Create a persistent agent-tree node, optionally starting from another node's charter. Runs the bundled Node.js engine and creates the node's main session. Use agent for existing nodes, work dispatch and named-session management."
 ---
 
 # agent-new
 
-Birth is the rare, deliberate half of the persistent-agent-tree system. Everything after it — messages, status, compacting, retiring — is `/agent`.
+This skill tells the calling assistant how to create a persistent node. Execute
+the bundled engine through a terminal tool; loading the skill alone creates
+nothing. The same engine also implements all operations of the sibling `agent`
+skill.
 
-## Usage
+## Locate the engine and select the project
 
+1. Resolve **this loaded `SKILL.md` directory**. The engine is
+   [`assets/agent-tree.js`](assets/agent-tree.js), relative to that directory.
+   Resolve it to an absolute path called `ENGINE`.
+2. Use that matching bundle. If it is unavailable, check the user's selected
+   project's nearest ancestor containing `.claude/skills/agent-new/assets/agent-tree.js`,
+   then `~/.claude/skills/agent-new/assets/agent-tree.js`. In this source repository
+   it is `skills/agent-new/assets/agent-tree.js`. Reuse the chosen version for the
+   whole operation. Its `commands/`, `lib/` and `backends/` directories must also
+   be present; copying only the entrypoint is insufficient.
+3. Resolve the user's target project to an absolute path called `PROJECT` and
+   pass `--cwd "<PROJECT>"` on every engine command. The persistent tree lives
+   in `PROJECT/.agents/`, not beside the installed skill. A relative agent address
+   such as `backend/db` refers to a node in that tree, not a project directory.
+4. Node.js must be available. Backend calls additionally require the chosen
+   backend CLI; the default adapter runs `claude` from PATH. If the engine or
+   an imported module is missing, report the exact path and stop. This skill
+   does not install or repair the bundle automatically.
+
+## Perform the requested birth
+
+1. Use the address, parent, model and limits requested by the user. Creating a
+   node invokes a backend and may cost money. An explicit request to create it
+   supplies authorization; do not ask for the same permission again. Do not
+   infer permission to create additional nodes, increase budgets or fan out work.
+2. Inspect the selected tree and defaults when needed:
+
+   ```sh
+   node "<ENGINE>" tree --cwd "<PROJECT>"
+   node "<ENGINE>" config get --cwd "<PROJECT>"
+   ```
+
+   A root address has one segment. For `backend/db`, `backend` must already
+   exist and be active. If the node already exists, use `agent`; birth is not
+   an idempotent way to resume it. Check an uncertain prior birth's `runs` and
+   `locks list` before trying again. Choose unused names that do not collide
+   with the cell's files or bookkeeping directories.
+3. Give `--role` a short, concrete responsibility. Choose origin:
+   - No `--from`: fresh node and backend session.
+   - `--from <source-address>`: new node seeded with the source's current
+     `charter.md`; this does **not** resume or copy the source conversation.
+   - To fork a conversation inside an existing node instead, use `agent`
+     with `session new <address> <name> --from <session>`.
+4. Translate `/agent-new <address> ...` into **`node "<ENGINE>" new <address> ...`**.
+   The CLI command is `new`, not `agent-new`. Replace angle-bracket placeholders
+   and quote shell arguments correctly:
+
+   ```sh
+   node "<ENGINE>" new backend --role "owns backend architecture" --cwd "<PROJECT>"
+   node "<ENGINE>" new backend/db --role "owns schema and migrations" --cwd "<PROJECT>"
+   node "<ENGINE>" new backend/reviewer --role "reviews backend changes" --from backend --cwd "<PROJECT>"
+   ```
+
+   These are separate examples, not instructions to create all three agents.
+   `new` constructs its own birth message; it does **not read a task from stdin**.
+   Supply the first substantive assignment afterward with `agent send --task`.
+5. Run the authorized birth using the host's background option
+   (`run_in_background: true` when available), never shell `&`. Retain its
+   process/session/task handle and attach a completion wait. Keep the workflow
+   active until the result is handled, without status/process-list polling.
+   If a chat message interrupts the wait, resume the same handle unless cancelled.
+6. Read stdout, stderr and the exit code. Verify the created node with
+   `node "<ENGINE>" status <address> --cwd "<PROJECT>"`. Report its address,
+   backend session ID, model/effort, origin and reported cost or cost uncertainty.
+   Preserve warnings about incomplete bookkeeping even if birth returned success.
+
+## Supported creation options
+
+| Option | Meaning |
+| --- | --- |
+| `--role "..."` | Responsibility of the new node. |
+| `--model <name>` | Override the engine default `claude-haiku-4-5`. |
+| `--effort <level>` | Override the engine default `low`. Defaults do not vary automatically by depth. |
+| `--backend <name>` | Choose a backend; default `claude`. |
+| `--backend-opt key=value` | Repeatable backend options; validated before the birth call. |
+| `--from <source-address>` | Seed a fresh identity from an existing charter. |
+| `--depth-max N` / `--fanout-max N` | Explicit limits on this node; ancestor/default admission still applies to birth. |
+| `--budget N` / `--budget off` | Set this node's budget or explicitly disable its inherited cap when authorized. |
+| `--cwd "<PROJECT>"` | Select the project and its persistent `.agents/` tree. |
+
+Omitted limits inherit from the nearest ancestor override, then tree-wide
+defaults. Default budget is off; inspect `config get` for the selected project.
+The Claude adapter accepts `timeout` (for example `--backend-opt timeout=90m`);
+its default is 20 minutes. Timeout is not proof that all descendants stopped.
+Do not promise complete process-tree cleanup or blindly repeat a timed-out call.
+
+`--session`, `--task`, `--task-var` and contacts are not birth options. `new`
+creates the `main` session. Use [agent](../agent/SKILL.md) for additional sessions,
+contact aliases and task dispatch. Backend extension details are in
+[the backend contract](assets/backends/README.md).
+
+## Hand off the first task
+
+After successful creation, an invocation such as
+`/agent send backend/db --task schema` means:
+
+```sh
+node "<ENGINE>" send backend/db --task schema --cwd "<PROJECT>"
 ```
-/agent-new backend/db --role "owns schema, migrations, queries" [--model M] [--effort E]
-/agent-new backend/db --role "..." --from backend            # fork: inherits backend's charter.md as starting context
-/agent-new backend/db --role "..." --depth-max 3 --fanout-max 4 --budget 2.50
-```
 
-## Behavior
+Supply the task body on stdin through the host's input facility or a safely
+streamed UTF-8 file, then close stdin. This is another potentially billed call;
+do it when the user's request includes the assignment. Follow `agent` for
+waiting, verification and `task done` with the final report.
 
-1. **Locate the engine script**, shipped with this skill: `~/.claude/skills/agent-new/assets/agent-tree.js` (global), else `<nearest .claude/ ancestor of cwd>/skills/agent-new/assets/agent-tree.js` (local). Reuse that path all session; `/agent` uses the same one. If neither exists, say so and stop — the `cah` install is broken, not something to work around.
+The node's cell is `.agents/<address>/`: `charter.md` and `notes/` hold its memory,
+and `tasks/` holds router-authored briefs. Sessions, dialog, locks and journals
+live under `.agents/_meta/`. A cell has its own Git history. Birth does not create
+an isolated project worktree or merge code into the user's branch; arrange any
+requested worktree separately. Moving a live tree changes backend session cwd
+and can break resumption. This directory layout is not an OS sandbox.
 
-2. **Decide the address — the one decision that can't be undone cheaply.** It's a path in the tree (`parent/child/grandchild`) and on disk. Whose child is this? If it doesn't obviously belong under an existing node, the layer boundary is wrong — settle the tree shape first. The parent must already exist.
+## Refusals and uncertain outcomes
 
-3. **Write the contract, not a label.** `--role` says what this layer promises *outward*, in one sentence a parent or sibling could rely on without reading the implementation. The engine writes a starter `charter.md`; the agent fills it in.
+- A duplicate, absent parent, invalid name/option or bad source reports an error;
+  correct that cause without silently choosing another identity.
+- Exit `2` is a limit/budget refusal; do not increase the cap without authorization.
+  A limit request is recorded with `request-limit <existing-address> --field
+  <depth_max|fanout_max|budget_usd> --value <value> --reason "..."`; exit `5`
+  means pending, not approved. For an unborn child, use the existing parent/scope
+  named in the diagnostic, not the nonexistent child.
+- Exit `6` means a retired parent; exit `7` can mean busy or suspected-orphan
+  state. Inspect `locks list`; do not bypass another owner's lock.
+- Exit `4` or interrupted completion can follow real backend work. Inspect
+  `runs <address>`, `cost unresolved`, `locks list` and any available `status`
+  before retrying. Failed births can retain call/cost records without a passport.
+- `tree` enumerates registered passports. A pending birth is not necessarily
+  visible there; `locks list` also exposes locks for incomplete births. Normal
+  cleanup releases birth locks, while suspected-orphan locks can remain held.
 
-   The cell has three agent-facing places: `charter.md` and `notes/` are the agent's own memory, written *by* it; `tasks/` holds dated briefs written *for* it (`send --task`, or `task open` + `send --task-file`, closed with `task done` — see `/agent`), read-only from its side, with closed ones and their reports under `tasks/done/`. All three exist from birth; an empty `tasks/` is normal. Optional and hand-created: `preamble.md` in the cell (or `_meta/preamble.md` tree-wide) holds standing dispatch rules mixed into every new brief, with `{{placeholders}}` filled per dispatch from `--task-var`.
-
-4. **Choose origin: fresh or fork.**
-   - Fresh (default): clean slate.
-   - `--from <existing-address>`: a fresh session whose first message carries the source's *current* charter.md — its distilled decisions, not its conversation history. Use it when the new node is an independent identity starting from an existing one's memory; any address can be the source. For live continuity under the *same* identity, use `session new <address> <name> --from <existing-session>`, which forks inside the cell via real session resume.
-
-5. **Model and effort — default by depth, override with a reason.** Root/near-root nodes (coordination, judgment) take a stronger model; deep, well-scoped nodes take cheap/low. `--model`/`--effort` override the built-in `claude-haiku-4-5`/`low`; don't reach for a stronger model "just in case" — every wake pays for its own history on top of the base cost. The coding CLI behind the session is fixed here too: `--backend <name>` (default `claude`), configured by repeatable `--backend-opt key=value` — validated at this point, so a typo'd key is refused before the birth call is billed. `claude` takes `timeout` (e.g. `--backend-opt timeout=90m`, default 20 minutes): a hard kill for every call this session ever makes, so raise it only when the work genuinely needs it. Adding a backend is dropping `<name>.js` into `assets/backends/` — the engine discovers it, so nothing installer-managed is edited and the addition survives skill updates. Contract and checklist: `assets/backends/README.md`.
-
-6. **Limits — override only when the session default doesn't fit this branch.** `--depth-max`, `--fanout-max`, `--budget` pin an override at *this* node; unset fields track the session-wide default (`config get`) live, so an override also shields this subtree from later changes to it — don't set one out of habit. **`--budget` is off by default**: `--budget N` caps this branch, `--budget off` clears an inherited cap. `contacts` isn't a birth flag — peer lists are router-managed afterwards via `contacts add/remove`.
-
-7. **Confirm with the user before creating.** A new persistent agent accrues cost on its own from here on — same standard as any sub-agent: only on request or explicit agreement in this turn.
-
-8. **Run it, report the birth.** `node <engine-script> new <address> --role "..." [flags] --cwd <project-root>` — `.agents/` lands beside that project's `.claude/`; omit `--cwd` for the current directory. (`--agents-root` only redirects the tree for sandboxed testing.) Report address, model/effort, and whether it was a fork. On non-zero exit read the message: depth/fanout/budget refusals (exit 2) explain themselves and suggest `request-limit` — don't retry blindly.
-
-## Important
-
-- This skill never talks to an *existing* agent — that's `/agent send`/`up`. "Create X and tell it Y" is two steps.
-- If `/agent` reports the engine script missing, fixing that is this skill's job (step 1).
-- What keeps an agent out of its own bookkeeping is a **directory boundary**, not a per-file rule: its cwd *is* the cell, and `dialog.md`/`passport.json` live under `_meta/`, outside it. The `claude` backend adds `_meta/` read-denies on top. Don't describe it as fine-grained per-file protection — the measured behaviour is in `assets/backends/claude.js`'s header, and the directory split is the part that carries across backends.
-- The birth call holds `_meta/<address>/locks/main.json` while it runs and clears it afterwards — but the node itself appears in `tree` only after the birth succeeds (the passport is written last), so a birth in flight shows no `[busy: birth]` annotation anywhere; listing that `locks/` directory is how you see it. Locks are per session, one file each — there is no address-wide lock file.
+Keep the actual response and uncertainty in the report. Missing cost is not
+zero, and the absence of a visible node is not proof that nothing was billed.
 
 <!-- cah-agent-tree:v1 -->
