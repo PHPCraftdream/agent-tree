@@ -1,0 +1,246 @@
+
+import { readFileSync, existsSync, appendFileSync } from 'node:fs';
+import {
+  die, assertValidName, resolveSessionFlag, requireFlagValue, resolveBackendModule,
+  parseBackendOpts, validateBackendOpts, caseInsensitiveNameClash, backendTimeoutMs,
+  charterPath, dialogPath, args,
+} from '../../foundation/state.js';
+import {
+  readMeta, updateMeta, readConfig, resolveLimit, recomputeLedger,
+  postCallCellRetry, appendDialog, runStart, runEnd,
+} from '../../coordination/meta.js';
+import {
+  lifecycleMutexLive, acquireLifecycleMutex, lifecycleMutexPath, releaseTokenChecked,
+  acquireLock, releaseLock, dieNoSession, markLockSuspectedOrphan,
+  isOrphanSuspectResult, releaseLockOrMarkSuspectedOrphan, parentHasLiveBirthInFlight,
+} from '../../coordination/locks-core.js';
+import { sessionLockLive } from '../../views/locks-display.js';
+import {
+  replayPendingSettlements, journalIntent, reserveBudget, journalSettleFromOut,
+  recordPendingSettlement,
+} from '../../coordination/journal.js';
+import { commitCell, refuseIfCellGitOrphanSuspected, cellGitOrphanSuspected } from '../../foundation/git.js';
+import { callBackend } from '../../foundation/backend-call.js';
+import { wake } from '../wake.js';
+
+let sessionBackendCall = callBackend;
+let sessionCellGitOrphan = cellGitOrphanSuspected;
+let sessionCommitCell = commitCell;
+let sessionMarkLock = markLockSuspectedOrphan;
+let sessionPostCall = postCallCellRetry;
+let sessionSettle = journalSettleFromOut;
+let sessionRecordPending = recordPendingSettlement;
+let sessionAcquireLock = acquireLock;
+export function setSessionDeps({ backendCall, cellGitOrphan, commit, markLock, postCall, settle, recordPending, acquireLock: acquire } = {}) {
+  sessionBackendCall = backendCall || callBackend;
+  sessionCellGitOrphan = cellGitOrphan || cellGitOrphanSuspected;
+  sessionCommitCell = commit || commitCell;
+  sessionMarkLock = markLock || markLockSuspectedOrphan;
+  sessionPostCall = postCall || postCallCellRetry;
+  sessionSettle = settle || journalSettleFromOut;
+  sessionRecordPending = recordPending || recordPendingSettlement;
+  sessionAcquireLock = acquire || acquireLock;
+}
+
+export function sessionNew() {
+  const address = args._[1];
+  const name = args._[2];
+  if (!address || !name || args.from === true) { // bare --from parses as `true`
+    die('Usage: session new <address> <name> [--from <existing-session>] [--title "..."] [--backend <name>] [--backend-opt key=value]', 1);
+  }
+
+  assertValidName(name);
+  const meta = readMeta(address);
+  if (!meta) die(`Agent "${address}" not found.`, 3);
+  if (meta.state === 'retired') die(`Agent "${address}" is retired — cannot be woken.`, 6); // mirrors send
+
+  refuseIfCellGitOrphanSuspected(address);
+
+  if (meta.sessions[name]) die(`Session "${name}" already exists on "${address}" — names are unique forever, even after close.`, 1);
+
+  const caseClash = caseInsensitiveNameClash(Object.keys(meta.sessions), name);
+  if (caseClash) die(`Session "${name}" collides with existing session "${caseClash}" on "${address}" — names must differ beyond case: lock files are case-insensitive on Windows, so both would share one lock.`, 1);
+
+  const backendName = requireFlagValue('backend', '--backend requires a name: --backend <name>') || 'claude';
+  resolveBackendModule(backendName);
+  const backendOpts = parseBackendOpts(process.argv.slice(3));
+  validateBackendOpts(backendName, backendOpts);
+
+  let from = null;
+  let src = null;
+  if (args.from !== undefined) {
+    from = String(args.from);
+    assertValidName(from); // must reference a real (hence well-formed) name
+    src = meta.sessions[from];
+    if (!src) dieNoSession(address, from);
+    if (sessionLockLive(address, from)) {
+
+      die(`Source session "${from}" of "${address}" is busy — forking mid-call could copy a torn transcript; retry when the in-flight call finishes.`, 7);
+    }
+    if (src.state === 'closed') {
+      die(`Source session "${from}" of "${address}" is closed — cannot be forked from it.`, 6);
+    }
+  }
+
+  const config = readConfig();
+
+  const { value: budget, scopeAddress: budgetScope } = resolveLimit(address, 'budget_usd', config);
+  let sessionLockToken = null;
+  let sourceLockToken = null;
+  let lifecycleToken = null;
+  let sessionLockMarkedOrphan = false; // round 15: set when the target lock was flagged suspectedOrphan instead of released
+  let sourceLockMarkedOrphan = false; // round 15 (Finding 1): set when the SOURCE (--from) lock was flagged suspectedOrphan instead of released
+  let out;
+
+  const message = from
+    ? `You have just been forked from your own session "${from}" into a new session "${name}" — same memory, separate path from this moment. Confirm with one short message.`
+    : `You have just been woken in a brand-new session "${name}" (a fresh context, separate from your other sessions) under address ${address}, role: ${meta.role}. Confirm you're awake with one short message.`;
+
+  try {
+
+    if (lifecycleMutexLive(address)) {
+      die(`A retire or another session create is in flight on "${address}" — retry when it finishes.`, 7);
+    }
+    lifecycleToken = acquireLifecycleMutex(address, 'session-new');
+
+    sessionLockToken = sessionAcquireLock(address, name, 'session-new', backendTimeoutMs(backendName, backendOpts));
+
+    const freshForTarget = readMeta(address);
+    if (!freshForTarget) die(`Agent "${address}" disappeared while preparing this session.`, 1);
+    if (freshForTarget.state === 'retired') die(`Agent "${address}" is retired — cannot be woken.`, 6);
+
+    if (freshForTarget.sessions[name]) die(`Session "${name}" already exists on "${address}" — names are unique forever, even after close.`, 1);
+    const freshCaseClash = caseInsensitiveNameClash(Object.keys(freshForTarget.sessions), name);
+    if (freshCaseClash) die(`Session "${name}" collides with existing session "${freshCaseClash}" on "${address}" — names must differ beyond case: lock files are case-insensitive on Windows, so both would share one lock.`, 1);
+
+    let freshSrc = src;
+    if (from) {
+      sourceLockToken = sessionAcquireLock(address, from, 'session-new-fork-src', backendTimeoutMs(backendName, backendOpts));
+      const freshForSrc = readMeta(address);
+      if (!freshForSrc) die(`Agent "${address}" disappeared while preparing the fork.`, 1);
+      freshSrc = freshForSrc.sessions[from];
+      if (!freshSrc) dieNoSession(address, from);
+      if (freshSrc.state === 'closed') {
+        die(`Source session "${from}" of "${address}" is closed — cannot be forked from it.`, 6);
+      }
+    }
+
+    const jScope = { call: 'session-new', address, session: name, parent: meta.parent ?? null };
+
+    replayPendingSettlements();
+    const journalId = budget !== null
+      ? reserveBudget(jScope, { scopeAddress: budgetScope, budget, scopeLabel: budgetScope || '(whole session)', limitHint: budgetScope || address, suffix: '\nSession cancelled.' })
+      : journalIntent(jScope);
+    const runId = runStart(address, { call: 'session-new', session: name });
+    try {
+
+      out = sessionBackendCall(meta, message, { resumeSessionId: from ? freshSrc.id : undefined, fork: !!from, backendName, backendOpts, runId });
+    } finally {
+
+      if (isOrphanSuspectResult(out)) {
+        sessionMarkLock(address, name, sessionLockToken);
+        sessionLockMarkedOrphan = true;
+
+        if (from && sourceLockToken != null) {
+          sessionMarkLock(address, from, sourceLockToken);
+          sourceLockMarkedOrphan = true;
+        }
+      }
+      if (out) runEnd(address, runId, out); // skipped when callBackend died after booking its own terminal run record
+
+      try {
+        sessionSettle(journalId, out, jScope);
+      } catch (settleErr) {
+        console.error(
+          `[agent-tree] JOURNAL SETTLEMENT DID NOT LAND for ${jScope.call} on ${address}, session "${jScope.session}" — the backend call's real result IS being kept and recorded, but the unpaired intent fail-closes budgeted calls in this scope until resolved. Underlying error: ${settleErr && settleErr.message ? settleErr.message : settleErr}`,
+        );
+
+        sessionRecordPending(journalId, out, jScope);
+      }
+
+      if (from && !sourceLockMarkedOrphan) releaseLock(address, from, sourceLockToken);
+    }
+
+    if (out.isError) {
+
+      const failedSessionCostKnown = out.costAvailable === true
+        || (out.costAvailable !== false && typeof out.costUsd === 'number');
+      if (!failedSessionCostKnown) {
+        const orphanRecord = sessionPostCall(address, 'the failed session-new orphan-cost record', () => updateMeta(address, (m) => {
+          m.orphan_unknown_cost_calls = (m.orphan_unknown_cost_calls || 0) + 1;
+        }));
+        if (!orphanRecord.ok) {
+          console.error(`[agent-tree] FAILED-BIRTH BOOKKEEPING DID NOT LAND for ${address}, session "${name}" — the session-new call genuinely ran and its durable money record is the journal settlement already written in the finally above; only the display-mirror orphan counter (the passport counter that status/tree/cost show) timed out twice against a live mutex holder. This is bookkeeping degradation, not a lost or unrecorded paid call. Underlying: ${orphanRecord.cause.message}`);
+        }
+      }
+      die(`Backend "${backendName}" returned an error: ${out.result}`, 4);
+    }
+
+    const costKnown = out.costAvailable === true
+      || (out.costAvailable !== false && typeof out.costUsd === 'number');
+    const sessionCostUsd = typeof out.costUsd === 'number' ? out.costUsd : 0;
+
+    const now = new Date().toISOString();
+    const sess = {
+      id: out.sessionId,
+      title: args.title ? String(args.title) : name,
+      created: now,
+      last_used: now,
+      calls: 1,
+      cost_usd: sessionCostUsd,
+      unknown_cost_calls: costKnown ? 0 : 1,
+      last_cache_read_tokens: out.cacheReadTokens || 0,
+      failed_calls: 0,
+      history: [],
+      state: 'open',
+    };
+    if (from) sess.forked_from = from;
+    sess.backend = backendName;
+    if (Object.keys(backendOpts).length > 0) sess.backendOpts = backendOpts;
+
+    const bookkeeping = sessionPostCall(address, 'the post-call session-identity write', () =>
+      updateMeta(address, (m) => {
+        m.sessions[name] = sess;
+        recomputeLedger(m);
+
+        m.ledger.last_cache_read_tokens = out.cacheReadTokens || 0;
+      }));
+    let bookkeepingCause = bookkeeping.ok ? null : bookkeeping.cause;
+    if (bookkeeping.ok) {
+
+      if (sessionCellGitOrphan(address)) {
+        console.error(`[agent-tree] SKIPPING session-new's cell git commit on ${address}, session "${name}" — a git-suspected-orphan flag appeared on this cell mid-flight (a concurrent writer's git tree-kill could not be confirmed). The session identity IS recorded and the paid call's result is still delivered below; this command just runs no git beside the possibly-still-alive process. Investigate with \`locks list\`, then \`locks clear-git-orphan ${address} --force\` once confirmed safe.`);
+      } else {
+        try {
+          const commit = sessionPostCall(address, 'the post-call cell commit', () =>
+            sessionCommitCell(address, `session new: ${name}`));
+          if (!commit.ok) bookkeepingCause = commit.cause;
+        } catch (commitThrew) {
+
+          const marked = sessionMarkLock(address, name, sessionLockToken);
+          if (!marked) {
+            console.error(`[agent-tree] ${address}: could not durably flag session "${name}" as suspected-orphan after the post-call git pipeline threw — the lock is still held, but on disk it no longer proves anything; do not treat this cell as safe until inspected.`);
+          }
+          sessionLockMarkedOrphan = true; // the finally below must NOT release what the flag now holds
+          throw commitThrew;
+        }
+      }
+    }
+    if (bookkeepingCause) {
+      console.error(`[agent-tree] POST-CALL BOOKKEEPING DID NOT LAND for session-new on ${address}, session "${name}" — the backend call genuinely answered and its cost is settled in the journal, but the session-identity write timed out twice against a live mutex holder: "${name}" is NOT recorded in the passport and the paid session id is recoverable only from the journal and runs.jsonl. A retry of session new with the same name will be admitted again and PAY AGAIN (the recorded identity it would clash with was never written) — that is the honest state, reported here rather than hidden. Underlying: ${bookkeepingCause.message}`);
+
+      die('[session new: DEGRADED — identity NOT recorded, backend call already paid, see warning above]', 9);
+    }
+
+    releaseLock(address, name, sessionLockToken);
+  } finally {
+
+    if (sessionLockToken != null && !sessionLockMarkedOrphan) releaseLock(address, name, sessionLockToken);
+    if (from && sourceLockToken != null && !sourceLockMarkedOrphan) releaseLock(address, from, sourceLockToken);
+
+    if (lifecycleToken != null) releaseTokenChecked(lifecycleMutexPath(address), lifecycleToken);
+  }
+  appendDialog(address, 'router', address, message, out.result);
+  console.log(out.result);
+  console.error(`[session new: ${address}/${name}${from ? ` (forked from ${from})` : ''} | session: ${out.sessionId} | cost: $${(out.costUsd || 0).toFixed(4)}]`);
+}

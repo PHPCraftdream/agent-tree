@@ -24,6 +24,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      - run: npm test
+      - run: npm run test:coverage
       - run: npm run check:tests
       - run: npm run check:embedded
+      - run: npm run check:structure

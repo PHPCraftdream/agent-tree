@@ -1,0 +1,125 @@
+import { mkdirSync, readFileSync, appendFileSync, existsSync, unlinkSync, renameSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  LIMIT_FIELDS,
+  EngineDie, die, MutexTimeoutError,
+  parseNumberArg, parseBudgetArg, parseLimitFieldValue, parseTaskVars,
+  args, sub,
+  META_ROOT,
+  isSafeShortName, assertValidAddress, assertValidName, caseInsensitiveNameClash, requireFlagValue,
+  tasksDir, tasksDoneDir,
+  metaDir, dialogPath, lockPath, writeJsonAtomic,
+} from '../../foundation/state.js';
+import { withConfigMutex, tokenPid, withCellMutex } from '../../coordination/locks-core.js';
+import { lockEntries, rootLockGuardEntries, busyLabel, sessionBusyLabel } from '../locks-display.js';
+import { readMeta, updateMeta, readConfig, writeConfig, segCount, walkMeta, stamp, runsPath, readRuns, foldFailedBirthCost } from '../../coordination/meta.js';
+import {
+  journalEntryTaints, withJournalMutex, journalEntries, warnJournalCorruption, journalCorruption,
+  nodeOrphanUnknownCount, rootOrphanUnknownCount, failedBirthKnownCost, replayPendingSettlements,
+  ensureJournalMigratedLocked, journalEntriesLocked, readCostJournalLocked, journalAppendLocked,
+  nodeLedgerFromJournal, journalPath,
+} from '../../coordination/journal.js';
+import { commitCell, cellGitOrphanSuspected, cellGitOrphanActiveMarkerPaths, clearCellGitOrphanSuspected } from '../../foundation/git.js';
+import {
+  TaskBriefCollision, TaskMutexBusy, withTaskMutex,
+  writeTaskBriefLocked, composeBrief, listTaskBriefs, resolveTaskFile, assertNoOpenSlugClash,
+} from '../../work/tasks.js';
+import { sessionNew, sessionClose } from '../../lifecycle/session-lifecycle.js';
+
+export function cmdConfig() {
+  if (sub === 'get') {
+    console.log(JSON.stringify(readConfig(), null, 2));
+    return;
+  }
+  if (sub === 'set') {
+    // A bare positional value (`config set fanout_max 1`, forgetting the
+    // `--`) matches none of these four flags and used to fall through
+    // to a silent rewrite-unchanged-and-print-success —
+    // indistinguishable from a config that really did apply. At least
+    // one recognized flag is required. !== undefined for the three
+    // numeric-ish fields, not a truthy check: `config set --depth-max
+    // ""` DID pass a flag (an invalid one) — a truthy check here
+    // reported "no flag given" for it instead of letting the per-field
+    // check below say "requires a value", the same class of bug fixed
+    // for the assignments right after. --hand-worker keeps its old
+    // truthy check here on purpose, matching its own (untouched, out of
+    // scope) truthy assignment guard below — switching only this one to
+    // !== undefined without also fixing that assignment would let
+    // `--hand-worker ""` alone pass this guard and then silently no-op.
+    if (args['depth-max'] === undefined && args['fanout-max'] === undefined && args.budget === undefined && !args['hand-worker']) {
+      die('config set requires at least one of: --depth-max N, --fanout-max N, --budget N|off, --hand-worker <alias>', 1);
+    }
+    // Read-modify-write under one mutex: two concurrent `config set`
+    // calls both reading the same starting state used to let the
+    // second writeConfig clobber the first's change (a lost update).
+    // Pure argument-shape validation above and cosmetic output below
+    // stay outside the lock on purpose.
+    const cfg = withConfigMutex(() => {
+      const c = readConfig();
+      if (args['depth-max'] !== undefined) c.depth_max = parseLimitFieldValue('depth_max', args['depth-max'], '--depth-max');
+      if (args['fanout-max'] !== undefined) c.fanout_max = parseLimitFieldValue('fanout_max', args['fanout-max'], '--fanout-max');
+      if (args.budget !== undefined) c.budget_usd = parseBudgetArg(args.budget);
+      if (args['hand-worker']) c.hand_worker = String(args['hand-worker']);
+      writeConfig(c);
+      return c;
+    });
+    console.log(JSON.stringify(cfg, null, 2));
+    return;
+  }
+  die('Usage: config get | config set [--depth-max N] [--fanout-max N] [--budget N|off] [--hand-worker <alias>]  (budget is off by default)', 1);
+}
+
+// Does NOT change any limit. Only records the ask — a human (via the
+// router) decides via `limits approve`. Exit code 5 signals "pending,
+// relay upward" to whatever called this (plan §8.4).
+
+export function cmdRequestLimit() {
+  const address = args._[0];
+  const field = args.field;
+  const value = args.value;
+  const reason = args.reason || '(no reason given)';
+  if (!address || !field || value === undefined) {
+    die('Usage: request-limit <address> --field depth_max|fanout_max|budget_usd --value N --reason "..."', 1);
+  }
+  if (!LIMIT_FIELDS.includes(field)) die(`Unknown field "${field}". Allowed: ${LIMIT_FIELDS.join(', ')}.`, 1);
+  const meta = readMeta(address);
+  if (!meta) die(`Agent "${address}" not found.`, 3);
+
+  const request = { field, value: parseLimitFieldValue(field, value, '--value'), reason, from: address, at: new Date().toISOString() };
+  updateMeta(address, (m) => { m.pending_requests.push(request); });
+  appendFileSync(dialogPath(address), `\n---\n\n**[${stamp()}] system:** limit request: ${field}=${value} (${reason})\n`);
+
+  const upTarget = meta.parent || 'the user (this is the tree root)';
+  console.log(`Request recorded, limit NOT changed. Relay this to ${upTarget}: "${address} is asking for ${field}=${value}: ${reason}".`);
+  throw new EngineDie('', 5);
+}
+
+// Agents HAVE Bash, but invoking THIS engine is denied twice over: a
+// backend guard rail and system-prompt policy. Router-invoked in
+// practice — a human decides every limit bump.
+
+export function cmdLimits() {
+  if (sub !== 'approve') die('Usage: limits approve <address> --field F --value V', 1);
+  const address = args._[1]; // args._[0] is the "approve" subcommand token itself
+  const field = args.field;
+  const value = args.value;
+  if (!address || !field || value === undefined) die('Usage: limits approve <address> --field F --value V', 1);
+  if (!LIMIT_FIELDS.includes(field)) die(`Unknown field "${field}". Allowed: ${LIMIT_FIELDS.join(', ')}.`, 1);
+  const meta = readMeta(address);
+  if (!meta) die(`Agent "${address}" not found.`, 3);
+
+  const approved = parseLimitFieldValue(field, value, '--value');
+  updateMeta(address, (m) => {
+    m.limits[field] = approved;
+    m.pending_requests = m.pending_requests.filter((r) => !(r.field === field));
+  });
+  appendFileSync(dialogPath(address), `\n---\n\n**[${stamp()}] system:** user approved ${field}=${value}\n`);
+  console.log(`Approved: ${address}.limits.${field} = ${value}`);
+}
+
+
+// `locks` — operator observability over per-session lock files, plus a
+// manual override. Live-but-stuck owners are deliberately never
+// auto-reclaimed (a slow-but-alive holder is refused as busy instead),
+// so a human who has CONFIRMED the holder is really gone — or chooses to
+// accept the risk — needs a way to see what is held and force it loose.

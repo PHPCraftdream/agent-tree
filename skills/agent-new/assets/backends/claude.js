@@ -32,6 +32,16 @@
 
 import { spawnSync } from 'node:child_process';
 
+let spawnSyncImpl = spawnSync;
+
+// Test seam for process supervision; production always uses Node's spawnSync.
+export function setSpawnSyncForTests(fn) {
+  if (typeof fn !== 'function') throw new TypeError('spawn seam requires a function');
+  const previous = spawnSyncImpl;
+  spawnSyncImpl = fn;
+  return () => { spawnSyncImpl = previous; };
+}
+
 export const name = 'claude';
 export const permissionModel = 'path-scoped';
 
@@ -149,7 +159,7 @@ export function call({ cwd, addDir, agentsRootAbs, model, effort, systemPrompt, 
     console.error('DEBUG cwd=' + cwd);
     console.error('DEBUG cmd=' + cmd);
   }
-  let res = spawnSync(cmd, {
+  let res = spawnSyncImpl(cmd, {
     cwd, shell: true, encoding: 'utf8', input: message,
     maxBuffer: 64 * 1024 * 1024, timeout,
   });
@@ -168,7 +178,7 @@ export function call({ cwd, addDir, agentsRootAbs, model, effort, systemPrompt, 
     retry++
   ) {
     sleepSync(500 * 2 ** (retry - 1));
-    res = spawnSync(cmd, {
+    res = spawnSyncImpl(cmd, {
       cwd, shell: true, encoding: 'utf8', input: message,
       maxBuffer: 64 * 1024 * 1024, timeout,
     });

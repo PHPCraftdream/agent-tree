@@ -1,0 +1,219 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  EngineDie, die, command as processCommand, sub as processSub, args as processArgs,
+  COMMAND_FLAGS, GLOBAL_FLAGS, parseTaskVars,
+  isSafeShortName, assertValidName, requireFlagValue, resolveSessionFlag,
+  tasksDir, tasksDoneDir,
+} from '../lib/foundation/state.js';
+import { readMeta, appendDialog } from '../lib/coordination/meta.js';
+import {
+  TaskBriefCollision, TaskMutexBusy, withTaskMutex,
+  writeTaskBrief, composeBrief, appendTaskFollowup, resolveTaskFile, assertNoOpenSlugClash,
+} from '../lib/work/tasks.js';
+import { setDispatchedBrief, cmdSend, preflightSend, printSendResult, cmdUp, cmdRelay } from '../lib/lifecycle/wake.js';
+import { cmdNew } from '../lib/lifecycle/birth.js';
+import { cmdRetire, cmdCompact } from '../lib/lifecycle/session-lifecycle.js';
+import {
+  cmdTree, cmdStatus, cmdLog, cmdCost, cmdCostAcknowledge, cmdCostUnresolved,
+  cmdConfig, cmdRequestLimit, cmdLimits, cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns,
+} from '../lib/views/display.js';
+
+const readStdin = () => readFileSync(0, 'utf8').trim();
+
+export const defaultDispatchDeps = Object.freeze({
+  readStdin, readMeta, appendDialog, setDispatchedBrief, cmdSend, preflightSend,
+  printSendResult, cmdNew, cmdUp, cmdRelay, cmdTree, cmdStatus, cmdLog, cmdCost,
+  cmdCostAcknowledge, cmdCostUnresolved, cmdConfig, cmdRequestLimit, cmdLimits,
+  cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns, cmdRetire, cmdCompact,
+  writeError: console.error,
+  assertValidName, requireFlagValue, resolveSessionFlag, parseTaskVars,
+  isSafeShortName, tasksDir, tasksDoneDir, withTaskMutex, writeTaskBrief,
+  composeBrief, appendTaskFollowup, resolveTaskFile, assertNoOpenSlugClash,
+});
+
+function taskFlagError(flags, commandName, subName, dieFn) {
+  const subject = typeof subName === 'string' && subName.startsWith('--')
+    ? `Unknown flag "${subName}"`
+    : `Unknown subcommand "${subName ?? '(missing)'}"`;
+  dieFn(`${subject} for "${commandName}".`
+    + ` Allowed: ${Object.keys(flags).map((s) => (s ? `${commandName} ${s}` : commandName)).join(', ')}.`, 1);
+}
+
+/** Validate the command-level flags without invoking a command implementation. */
+export function validateCommandFlags(commandName, subName, parsedArgs, {
+  commandFlags = COMMAND_FLAGS, globalFlags = GLOBAL_FLAGS, readAgent = readMeta, dieFn = die,
+} = {}) {
+  const flagSpec = commandFlags[commandName];
+  if (!flagSpec) return null;
+  let scope = commandName;
+  let ownFlags;
+  if (Array.isArray(flagSpec)) {
+    ownFlags = flagSpec;
+  } else {
+    const hasBare = Object.prototype.hasOwnProperty.call(flagSpec, '');
+    const nested = commandName === 'task' ? parsedArgs._[0]
+      : (subName === undefined && hasBare) ? ''
+        : (subName !== undefined && hasBare
+          && (subName.startsWith('--')
+            || (!Object.prototype.hasOwnProperty.call(flagSpec, subName) && readAgent(subName)))) ? ''
+          : subName;
+    if (!Object.prototype.hasOwnProperty.call(flagSpec, nested)) taskFlagError(flagSpec, commandName, nested, dieFn);
+    ownFlags = flagSpec[nested];
+    scope = nested ? `${commandName} ${nested}` : commandName;
+  }
+  const allowed = [...ownFlags, ...globalFlags];
+  const unknown = Object.keys(parsedArgs).filter((key) => key !== '_' && !allowed.includes(key));
+  if (unknown.length) {
+    dieFn(`Unknown flag${unknown.length > 1 ? 's' : ''} ${unknown.map((f) => `--${f}`).join(', ')} for "${scope}".`
+      + ` Allowed: ${allowed.map((f) => `--${f}`).join(', ')}.`, 1);
+  }
+  return { scope, ownFlags };
+}
+
+export function dispatchAskReplies(result, address, meta, deps = defaultDispatchDeps) {
+  for (const match of result.matchAll(/^ASK(?:_SIBLING)?\(([^)]+)\):\s*(.+)$/gm)) {
+    const name = match[1].trim();
+    const question = match[2].trim();
+    if (name === 'parent') {
+      deps.writeError(`[${address} wants to ask its parent: "${question}" — run: node agent-tree.js up ${address}]`);
+    } else if (!deps.isSafeShortName(name)) {
+      deps.writeError(`[${address} addressed "${name}" via ASK, which isn't a valid child/contact name — nothing to run]`);
+    } else if (meta.children.includes(name) || deps.readMeta(`${address}/${name}`)) {
+      deps.writeError(`[${address} wants to ask its child "${name}": "${question}" — run: node agent-tree.js relay ${address} --to ${name}]`);
+    } else if ((meta.contacts || []).some((contact) => contact.name === name)) {
+      deps.writeError(`[${address} wants to ask its contact "${name}": "${question}" — run: node agent-tree.js relay ${address} --to ${name}]`);
+    } else {
+      deps.writeError(`[${address} addressed "${name}" via ASK, but "${name}" is neither its child, its contact, nor "parent" — nothing to run]`);
+    }
+  }
+}
+
+function taskDispatch(address, session, parsedArgs, argv, deps) {
+  let message = deps.readStdin();
+  const briefFlags = ['task', 'task-resume', 'task-file'].filter((flag) => parsedArgs[flag] !== undefined);
+  if (briefFlags.length > 1) die(`--${briefFlags.join(' / --')} are mutually exclusive: --task opens a new brief, `
+    + '--task-file dispatches one `task open` already wrote, --task-resume appends a round to an open one.', 1);
+  const taskSlug = deps.requireFlagValue('task', '--task requires a slug: --task <slug>');
+  const taskResume = deps.requireFlagValue('task-resume', '--task-resume requires a brief name or slug: --task-resume <name-or-slug>');
+  const taskFile = deps.requireFlagValue('task-file', '--task-file requires a brief name or path: --task-file <name-or-path>');
+  const reason = deps.requireFlagValue('reason', '--reason requires text: --reason "<text>"');
+  if ((taskSlug || taskResume) && !message) die('--task/--task-resume needs a message on stdin — refusing to bill the backend for an empty brief.', 1);
+
+  let dispatch = message;
+  let dispatchedMessage = null;
+  if (taskFile) {
+    deps.preflightSend(address, session);
+    if (message) die('--task-file sends the brief file itself — do not also pipe a message on stdin.\n'
+      + '  another round on that brief:  --task-resume <name-or-slug>', 1);
+    if (Object.keys(deps.parseTaskVars(argv)).length) {
+      die('--task-var applies when a brief is CREATED (send --task / task open); the brief named by --task-file already has its preamble rendered.', 1);
+    }
+    const name = deps.resolveTaskFile(address, taskFile);
+    const rel = `tasks/${name}`;
+    dispatch = () => {
+      let briefBody;
+      try {
+        briefBody = deps.withTaskMutex(address, () => {
+          const path = join(deps.tasksDir(address), name);
+          if (!existsSync(path)) {
+            const donePath = join(deps.tasksDoneDir(address), name);
+            if (existsSync(donePath)) throw new TaskBriefCollision(`${address}/tasks/${name} was already closed by a concurrent \`task done\` — see ${address}/tasks/done/${name}`);
+            throw new TaskBriefCollision(`${address}/tasks/${name} no longer exists — it may have just been closed or removed by another process`);
+          }
+          return readFileSync(path, 'utf8').trim();
+        });
+      } catch (error) {
+        if (error instanceof TaskBriefCollision) die(error.message, 2);
+        if (error instanceof TaskMutexBusy) die(error.message, 7);
+        throw error;
+      }
+      deps.setDispatchedBrief(name);
+      dispatchedMessage = `${briefBody}\n\n---\n(Durable copy of this brief: ${rel} — in your own working directory. Reread it whenever you need the original wording; it outlives this conversation.)`;
+      return dispatchedMessage;
+    };
+  } else if (taskSlug) {
+    deps.preflightSend(address, session);
+    deps.assertNoOpenSlugClash(address, taskSlug);
+    const body = deps.composeBrief(address, message, deps.parseTaskVars(argv));
+    dispatch = () => {
+      let rel;
+      try { rel = deps.writeTaskBrief(address, taskSlug, body); }
+      catch (error) {
+        if (error instanceof TaskBriefCollision) die(error.message, 2);
+        if (error instanceof TaskMutexBusy) die(error.message, 7);
+        throw error;
+      }
+      deps.setDispatchedBrief(rel.slice('tasks/'.length));
+      dispatchedMessage = `${body}\n\n---\n(Durable copy of this brief: ${rel} — in your own working directory. Reread it whenever you need the original wording; it outlives this conversation.)`;
+      return dispatchedMessage;
+    };
+  } else if (taskResume) {
+    deps.preflightSend(address, session);
+    if (Object.keys(deps.parseTaskVars(argv)).length) {
+      die('--task-var applies when a brief is CREATED (send --task / task open); a follow-up round carries the preamble the brief already has.', 1);
+    }
+    const name = deps.resolveTaskFile(address, taskResume);
+    const roundBody = message;
+    dispatch = () => {
+      let rel, round;
+      try { ({ rel, round } = deps.appendTaskFollowup(address, name, roundBody, reason || '')); }
+      catch (error) {
+        if (error instanceof TaskBriefCollision) die(error.message, 2);
+        if (error instanceof TaskMutexBusy) die(error.message, 7);
+        throw error;
+      }
+      deps.setDispatchedBrief(name);
+      dispatchedMessage = `${roundBody}\n\n---\n(Follow-up ${round} on ${rel} — the whole task, including this round, is in that one file in your own working directory.)`;
+      return dispatchedMessage;
+    };
+  }
+  const out = deps.cmdSend(address, dispatch, 'send', session);
+  const meta = deps.readMeta(address);
+  deps.appendDialog(address, 'router', address, dispatchedMessage !== null ? dispatchedMessage : dispatch, out.result);
+  deps.printSendResult(out, address, meta, session);
+  dispatchAskReplies(out.result, address, meta, deps);
+}
+
+export function dispatchCommand(commandName, subName, parsedArgs, {
+  argv = process.argv, deps: overrides = {}, validate = validateCommandFlags,
+} = {}) {
+  const deps = { ...defaultDispatchDeps, ...overrides };
+  validate(commandName, subName, parsedArgs, { readAgent: deps.readMeta });
+  switch (commandName) {
+    case 'new': return deps.cmdNew();
+    case 'send': {
+      const address = parsedArgs._[0];
+      const session = deps.resolveSessionFlag();
+      deps.assertValidName(session);
+      return taskDispatch(address, session, parsedArgs, argv, deps);
+    }
+    case 'up': return deps.cmdUp();
+    case 'relay': return deps.cmdRelay();
+    case 'tree': return deps.cmdTree();
+    case 'status': return deps.cmdStatus();
+    case 'log': return deps.cmdLog();
+    case 'cost': return subName === 'acknowledge' ? deps.cmdCostAcknowledge() : subName === 'unresolved' ? deps.cmdCostUnresolved() : deps.cmdCost();
+    case 'config': return deps.cmdConfig();
+    case 'contacts': return deps.cmdContacts();
+    case 'request-limit': return deps.cmdRequestLimit();
+    case 'limits': return deps.cmdLimits();
+    case 'locks': return deps.cmdLocks();
+    case 'retire': return deps.cmdRetire();
+    case 'compact': return deps.cmdCompact();
+    case 'session': return deps.cmdSession();
+    case 'task': return deps.cmdTask();
+    case 'runs': return deps.cmdRuns();
+    default: return die('Commands: new, send, up, relay, tree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs', 1);
+  }
+}
+
+export function dispatch({ commandName = processCommand, subName = processSub, parsedArgs = processArgs, argv = process.argv, deps = {} } = {}) {
+  return dispatchCommand(commandName, subName, parsedArgs, { argv, deps });
+}
+
+export function handleCliError(error, { errorWriter = console.error, exit = (code) => process.exit(code) } = {}) {
+  if (!(error instanceof EngineDie)) throw error;
+  if (error.message) errorWriter(error.message);
+  exit(error.code);
+}
