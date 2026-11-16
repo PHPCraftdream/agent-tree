@@ -37,6 +37,7 @@ test('coverage options respect the supported Node versions', (t) => {
   assert.ok(oldArgs.includes('--experimental-test-coverage'));
   assert.ok(!oldArgs.some((arg) => arg.startsWith('--test-coverage-include')));
   assert.ok(planTests(root, ['--coverage'], 24).args.includes('--test-coverage-include=skills/**/*.js'));
+  assert.ok(planTests(root, ['--coverage'], 24).args.includes('--test-coverage-include=installer/lib/**/*.js'));
   assert.ok(planTests(root, ['--coverage'], 24).args.includes('--test-coverage-lines=100'));
   assert.ok(planTests(root, ['--coverage'], 24).args.includes('--test-coverage-functions=100'));
   assert.ok(!planTests(root, ['--unit', '--coverage'], 24).args.includes('--test-coverage-lines=100'));

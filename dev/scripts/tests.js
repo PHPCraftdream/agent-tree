@@ -19,7 +19,7 @@ export function planTests(root, argv, nodeMajor = Number(process.versions.node.s
   if (options.has('--coverage')) {
     args.push('--experimental-test-coverage');
     if (nodeMajor >= 22) {
-      args.push('--test-coverage-include=skills/**/*.js', '--test-coverage-include=dev/scripts/*.js');
+      args.push('--test-coverage-include=skills/**/*.js', '--test-coverage-include=dev/scripts/*.js', '--test-coverage-include=installer/lib/**/*.js');
       if (!scope) args.push('--test-coverage-lines=100', '--test-coverage-functions=100');
     }
   }
