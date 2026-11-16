@@ -222,7 +222,7 @@ describe('agent-tree runtime: birth/session-new/compact post-call bookkeeping re
     }
   });
 
-  it('cmdCompact: history record times out once, lands on the retry — exit 0, history archived, no duplicate compact pair', {todo:'Observed on engine 87de8d1: compact returns degraded exit 9, original expects exit 0 after two identity-write deadlines'}, async () => {
+  it('cmdCompact: history retry succeeds but rebirth identity failure degrades — exit 9, old id archived, no duplicate compact pair', async () => {
     const sb = makeSandbox();
     const tracker = createChildTracker();
     let child = null;
@@ -259,33 +259,33 @@ describe('agent-tree runtime: birth/session-new/compact post-call bookkeeping re
 
       const fin = await run.done;
       child = null;
-      assert.equal(fin.status, 0, 'a post-call bookkeeping stall must not fail compact: ' + plain(fin.stderr));
+      // The prior exit-0 expectation predates bd7721f's session-lifecycle.js
+      // behavior: it exits 9 when rebirth identity persistence fails.
+      assert.equal(fin.status, 9, 'compact must report degraded when rebirth identity was not durably recorded: ' + plain(fin.stderr));
       const err = plain(fin.stderr);
-      assert.match(err, /the rebirth history record/, 'the warning must name the stalled section: ' + err);
-      assert.match(err, /retrying once before giving up/, 'the one-bounded-retry note is expected: ' + err);
+      assert.match(err, /the rebirth history record hit the 30s cell-mutex deadline.*retrying once before giving up/, 'history warning must explain the bounded retry: ' + err);
+      assert.ok(!err.includes('history archive write timed out twice'), 'the history retry must land: ' + err);
+      assert.match(err, /passport write timed out twice against a live mutex holder/i, 'rebirth identity persistence must report both timeouts: ' + err);
+      assert.match(err, /\[compact: DEGRADED.*rebirth leg's session identity was never durably recorded/, 'stderr must identify the degraded identity failure: ' + err);
       assert.ok(!err.includes('JOURNAL SETTLEMENT DID NOT LAND'), 'the journal settle was never contended here: ' + err);
       assert.ok(plain(fin.stdout).length > 0, 'the rebirth result must be on stdout: ' + plain(fin.stdout));
 
       // Only squeeze+rebirth were paid — no second compact pair.
       assert.equal(starts(sb).length, startsBefore + 2, 'exactly squeeze+rebirth may be paid: ' + JSON.stringify(starts(sb).map((r) => r.preview)));
 
-      // The retried write landed: the old id was archived into history.
-      // (wake()'s internal bookkeeping degraded in this test, so calls/id are
-      // deliberately NOT asserted.)
+      // The retried write landed: the old id was archived into history even
+      // though wake()'s internal identity write timed out twice.
       const passport = statusPassport(sb.dir, 'a');
-      assert.ok(passport.sessions.main.history.length >= 1, 'the old session id must be archived: ' + JSON.stringify(passport.sessions.main.history));
+      const footer = /\[compact a \| old session: ([^ |]+) \| new: ([^ \]]+)/.exec(err);
+      assert.ok(footer, 'compact stderr must include both session ids: ' + err);
+      const [, oldId, rebirthId] = footer;
+      assert.notEqual(oldId, rebirthId, 'rebirth must return a distinct session id');
+      assert.ok(passport.sessions.main.history.includes(oldId), 'the exact old session id must be archived: ' + JSON.stringify(passport.sessions.main.history));
+      assert.equal(passport.sessions.main.id, oldId, 'failed identity persistence leaves the old id current in the passport');
 
-      // Round 18 (Finding 1): wake()'s OWN internal identity write for the
-      // REBIRTH leg degraded above (both mutex-timeout retries exhausted
-      // against the SAME holder) — the passport's session id was never
-      // durably updated to the rebirth's new id. Before the round-18 fix,
-      // compact still exited 0 here and cmdCompact's finally released the
-      // session lock CLEAN regardless (isOrphanSuspectResult(lastOut) is
-      // false for a successful backend response) — the paid rebirth's new
-      // id was then silently discarded the moment an ordinary `send`
-      // resumed the stale pre-rebirth id still on disk. The fix leaves the
-      // lock flagged suspected-orphan instead, and a follow-up send must
-      // be refused rather than silently resuming the stale identity.
+      // The rebirth's own identity write timed out twice: the passport keeps
+      // the old id despite the distinct paid rebirth id. The suspected-orphan
+      // lock must prevent a follow-up send from silently resuming that stale id.
       const lockFile = join(sb.agentsRoot, '_meta', 'a', 'locks', 'main.json');
       assert.equal(existsSync(lockFile), true, 'the session lock must survive, flagged — not deleted by a clean release');
       const lock = JSON.parse(readFileSync(lockFile, 'utf8'));
@@ -294,6 +294,7 @@ describe('agent-tree runtime: birth/session-new/compact post-call bookkeeping re
       const refused = runEngine(sb.dir, ['send', 'a'], { stdin: 'hi' });
       assert.equal(refused.status, 7, 'a follow-up send must be refused, never silently resuming the stale pre-rebirth id: ' + plain(refused.stdout + refused.stderr));
       assert.match(plain(refused.stdout + refused.stderr), /suspected-orphan/);
+      assert.equal(starts(sb).length, startsBefore + 2, 'the refused follow-up must not pay for another call');
     } finally {
       await tracker.cleanup();
       await cleanup(sb);

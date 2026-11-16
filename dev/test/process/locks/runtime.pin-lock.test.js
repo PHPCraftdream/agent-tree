@@ -1,23 +1,24 @@
-// The v3 pin-token mechanism: a held-open EXCLUSIVE `.pin`
-// sidecar handle as the kernel-enforced "previous owner is provably gone"
-// signal on platforms with no dependency-free start-time read (Windows,
-// macOS). These tests exercise the real mechanism end-to-end through the
-// engine (spawned via the harness): a spawned external holder proves the
-// busy/refuse and dead-owner/reclaim transitions, the token/sidecar pairing
-// proves acquire/release discipline, and the AT_PIN_NOT_ENFORCED hook (same
-// pattern as AT_RECLAIM_PAUSE_MS) exercises the unenforced-filesystem
-// downgrade without needing an actual non-enforcing filesystem.
+// Runtime lock tests for legacy pin-token compatibility and native process identity.
+// Historical bd7721f locks-core.js:78-143,158-187 is the current v1/v2 implementation; it has no v3 pin mechanism.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { makeSandbox, runEngine, runEngineAsync } from '../../helpers/backend-harness.js';
+import { makeSandbox, runEngine, runEngineAsync, readStubCalls } from '../../helpers/backend-harness.js';
 import { createChildTracker, probeChild, stopChild } from '../../helpers/process-cleanup.js';
 
 const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
 const locksDir = (sb, addr) => join(sb.agentsRoot, '_meta', addr, 'locks');
 const lockPath = (sb, addr, sess) => join(locksDir(sb, addr), `${sess}.json`);
+const pinPath = (sb, addr, sess) => lockPath(sb, addr, sess) + '.pin';
+const startCalls = (sb) => readStubCalls(sb.dir).filter((r) => r.ev === 'start').length;
+const legacyPinLock = (pid) => JSON.stringify({
+  started_at: new Date(Date.now() - 26 * 60000).toISOString(),
+  call: 'send',
+  session: 'main',
+  token: `${pid}-1111-pin`,
+}) + '\n';
 
 async function cleanup(sb) {
   for (let i = 0; i < 5; i++) {
@@ -57,56 +58,32 @@ function spawnHolder(tracker, sbDir, aliveMs) {
   return { proc, pidFile };
 }
 
-describe('agent-tree runtime pin locks (v3 tokens)', () => {
-  it('a live external holder of the pin refuses the reclaim; killing it frees the lock within a deadline', { skip: process.platform === 'linux' }, async () => {
+describe('agent-tree runtime locks: legacy pin-token compatibility and native process identity', () => {
+  it('a live legacy pin-token owner stays busy on platforms without a start fingerprint; death permits reclaim', {
+    skip: process.platform === 'linux' && 'Linux can compare /proc start fingerprints; this exercises the non-Linux unknown-owner fallback',
+  }, async () => {
     const sb = makeSandbox();
     const tracker = createChildTracker();
     let holder = null;
     try {
       assert.equal(runEngine(sb.dir, ['new', 'a', '--role', 'r']).status, 0);
 
-      const sbDir = sb.dir;
-      const pidFile = join(sbDir, 'pin-holder.pid');
-      const target = lockPath(sb, 'a', 'main') + '.pin';
-      function spawnPinHolder(target, pidFile, aliveMs) {
-        return tracker.track(spawn(
-          process.execPath,
-          [
-            '-e',
-            "const fs=require('node:fs');" +
-              "const flags = process.platform === 'win32'" +
-              " ? fs.constants.O_RDWR | fs.constants.O_CREAT | 0x10000000" +
-              " : fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_EXLOCK | fs.constants.O_NONBLOCK;" +
-              'const fd = fs.openSync(process.argv[1], flags, 0o600);' +
-              'fs.writeFileSync(process.argv[2], String(process.pid));' +
-              'setTimeout(()=>{}, ' + aliveMs + ')',
-            target,
-            pidFile,
-          ],
-          { cwd: sbDir, windowsHide: true, stdio: 'ignore' },
-        ));
-      }
+      // Ordinary live process: the old token is compatibility data, not a claimed .pin handle.
+      holder = spawnHolder(tracker, sb.dir, 120000);
+      await waitFor(() => existsSync(holder.pidFile), { desc: 'holder pid file' });
+      const holderPid = Number(readFileSync(holder.pidFile, 'utf8').trim());
+      const lockBody = legacyPinLock(holderPid);
       mkdirSync(locksDir(sb, 'a'), { recursive: true });
-      holder = { proc: spawnPinHolder(target, pidFile, 120000), pidFile };
-      await waitFor(() => existsSync(pidFile), { desc: 'pin holder pid file' });
-      const holderPid = Number(readFileSync(pidFile, 'utf8').trim());
+      writeFileSync(lockPath(sb, 'a', 'main'), lockBody);
+      assert.equal(existsSync(pinPath(sb, 'a', 'main')), false);
 
-      // A real pin holder + a live recorded pid simulates the reused-pid
-      // corpse whose pin is still held: the pin proves the recorded owner
-      // may still be there, so admission must refuse.
-      writeFileSync(
-        lockPath(sb, 'a', 'main'),
-        JSON.stringify({
-          started_at: new Date(Date.now() - 26 * 60000).toISOString(),
-          call: 'send',
-          session: 'main',
-          token: holderPid + '-1111-pin',
-        }) + '\n',
-      );
-
-      const r1 = runEngine(sb.dir, ['send', 'a'], { stdin: 'hi' });
-      assert.equal(r1.status, 7, plain(r1.stdout + r1.stderr));
-      assert.match(plain(r1.stdout + r1.stderr), /is busy/);
+      const before = startCalls(sb);
+      const busy = runEngine(sb.dir, ['send', 'a'], { stdin: 'hi' });
+      assert.equal(busy.status, 7, plain(busy.stdout + busy.stderr));
+      assert.match(plain(busy.stdout + busy.stderr), /is busy/);
+      assert.equal(readFileSync(lockPath(sb, 'a', 'main'), 'utf8'), lockBody);
+      assert.equal(existsSync(pinPath(sb, 'a', 'main')), false);
+      assert.equal(startCalls(sb), before, 'busy refusal must not call the backend');
 
       await stopChild(holder.proc);
       let gone = false;
@@ -117,118 +94,89 @@ describe('agent-tree runtime pin locks (v3 tokens)', () => {
       if (!gone) throw new Error(`pid ${holderPid} did not die — test setup broken`);
       holder = null;
 
-      const r2run = runEngineAsync(sb.dir, ['send', 'a'], { stdin: 'SLOWCALL:2000' });
-      tracker.track(r2run.child);
-      const r2done = r2run.done;
-      const r2 = await Promise.race([r2done, sleep(15000).then(() => ({ status: -1, stdout: '', stderr: 'reclaim did not complete within 15s' }))]);
-      assert.equal(r2.status, 0, plain(r2.stdout + r2.stderr));
+      const reclaim = runEngineAsync(sb.dir, ['send', 'a'], { stdin: 'SLOWCALL:2000' });
+      tracker.track(reclaim.child);
+      const result = await Promise.race([
+        reclaim.done,
+        sleep(15000).then(() => ({ status: -1, stdout: '', stderr: 'reclaim did not complete within 15s' })),
+      ]);
+      assert.equal(result.status, 0, plain(result.stdout + result.stderr));
+      await waitFor(() => !existsSync(lockPath(sb, 'a', 'main')), { desc: 'reclaimed lock release' });
+      assert.equal(existsSync(pinPath(sb, 'a', 'main')), false);
     } finally {
       await tracker.cleanup();
       await cleanup(sb);
     }
   });
 
-  it('a fresh v3 acquisition pairs the token with a live pin sidecar; release removes both', { skip: process.platform === 'linux', todo: 'Observed on engine 87de8d1: expected pid-hrtime-pin, got plain pid-hrtime token' }, async () => {
+  it('a fresh lock uses native v1/v2 process identity without a pin sidecar', async () => {
     const sb = makeSandbox();
     const tracker = createChildTracker();
-    let run;
     try {
       assert.equal(runEngine(sb.dir, ['new', 'a', '--role', 'r']).status, 0);
-      run = runEngineAsync(sb.dir, ['send', 'a'], { stdin: 'SLOWCALL:8000' });
+      const run = runEngineAsync(sb.dir, ['send', 'a'], { stdin: 'SLOWCALL:8000' });
       tracker.track(run.child);
-      await waitFor(() => existsSync(lockPath(sb, 'a', 'main')), { cap: 20000, desc: 'session lock' });
-      const lock = JSON.parse(readFileSync(lockPath(sb, 'a', 'main'), 'utf8'));
-      assert.match(lock.token, /^[0-9]+-[0-9]+-pin$/, 'token: ' + lock.token);
-      assert.ok(existsSync(lockPath(sb, 'a', 'main') + '.pin'), 'the pin sidecar must exist while the lock is held');
-      await waitFor(() => !existsSync(lockPath(sb, 'a', 'main')), { cap: 30000, desc: 'lock release' });
+      const path = lockPath(sb, 'a', 'main');
+      await waitFor(() => existsSync(path), { cap: 20000, desc: 'session lock' });
+      const lock = JSON.parse(readFileSync(path, 'utf8'));
+      assert.equal(String(lock.token).split('-')[0], String(run.child.pid), 'token PID must be the engine child PID');
+      if (process.platform === 'linux') {
+        assert.match(lock.token, /^\d+-\d+-\d+$/, 'Linux v2 token: ' + lock.token);
+        const stat = readFileSync(`/proc/${run.child.pid}/stat`, 'utf8');
+        const fields = stat.slice(stat.lastIndexOf(')') + 2).split(/\s+/);
+        assert.equal(lock.token.split('-').slice(2).join('-'), fields[19], 'token suffix must match /proc start-time field 22');
+      } else {
+        assert.match(lock.token, /^\d+-\d+$/, 'non-Linux v1 token: ' + lock.token);
+      }
+      assert.equal(existsSync(pinPath(sb, 'a', 'main')), false, 'native lock must not create a .pin sidecar');
+
       const done = await run.done;
       assert.equal(done.status, 0, plain(done.stdout + done.stderr));
-      assert.ok(!existsSync(lockPath(sb, 'a', 'main') + '.pin'), 'release must remove the pin sidecar');
+      await waitFor(() => !existsSync(path), { cap: 5000, desc: 'lock release' });
+      assert.equal(existsSync(pinPath(sb, 'a', 'main')), false, 'release must leave no .pin sidecar');
     } finally {
       await tracker.cleanup();
       await cleanup(sb);
     }
   });
 
-  it('AT_PIN_NOT_ENFORCED downgrades acquisition to the plain token scheme (self-test fallback)', { skip: process.platform === 'linux' }, async () => {
+  // bd7721f already treats unavailable start fingerprints as unknown, never reclaimable.
+  it('locks list reports a live legacy pin token as unknown where start fingerprints are unavailable', {
+    skip: process.platform === 'linux' && 'Linux compares the legacy suffix as a start fingerprint; this covers the non-Linux unknown-owner fallback',
+  }, async () => {
     const sb = makeSandbox();
     const tracker = createChildTracker();
     try {
       assert.equal(runEngine(sb.dir, ['new', 'a', '--role', 'r']).status, 0);
-      const run = runEngineAsync(sb.dir, ['send', 'a'], { stdin: 'SLOWCALL:8000', env: { AT_PIN_NOT_ENFORCED: '1' } });
-      tracker.track(run.child);
-      await waitFor(() => existsSync(lockPath(sb, 'a', 'main')), { cap: 20000, desc: 'session lock' });
-      const lock = JSON.parse(readFileSync(lockPath(sb, 'a', 'main'), 'utf8'));
-      // Limitation: this non-pin expectation can pass even when v3 is absent.
-      assert.ok(!/-pin$/.test(lock.token), 'a downgraded (unenforced-FS) acquisition must NOT write a v3 token; token: ' + lock.token);
-      const done = await run.done;
-      assert.equal(done.status, 0, plain(done.stdout + done.stderr));
-    } finally {
-      await tracker.cleanup();
-      await cleanup(sb);
-    }
-  });
-
-  it('verifier refuses a pin-token corpse when the self-test cannot prove exclusivity', { skip: process.platform === 'linux' }, async () => {
-    const sb = makeSandbox();
-    const tracker = createChildTracker();
-    const holder = spawnHolder(tracker, sb.dir, 60000);
-    try {
-      assert.equal(runEngine(sb.dir, ['new', 'a', '--role', 'r']).status, 0);
+      const holder = spawnHolder(tracker, sb.dir, 60000);
       await waitFor(() => existsSync(holder.pidFile), { desc: 'holder pid file' });
       const livePid = Number(readFileSync(holder.pidFile, 'utf8').trim());
-
       mkdirSync(locksDir(sb, 'a'), { recursive: true });
-      writeFileSync(
-        lockPath(sb, 'a', 'main'),
-        JSON.stringify({
-          started_at: new Date(Date.now() - 26 * 60000).toISOString(),
-          call: 'send',
-          session: 'main',
-          token: livePid + '-1111-pin',
-        }) + '\n',
-      );
+      const lockBody = legacyPinLock(livePid);
+      writeFileSync(lockPath(sb, 'a', 'main'), lockBody);
+      assert.equal(existsSync(pinPath(sb, 'a', 'main')), false);
 
-      const r = runEngine(sb.dir, ['send', 'a'], { stdin: 'hi', env: { AT_PIN_NOT_ENFORCED: '1' } });
-      assert.equal(r.status, 7, plain(r.stdout + r.stderr));
-      assert.match(plain(r.stdout + r.stderr), /is busy/);
-    } finally {
-      await tracker.cleanup();
-      await cleanup(sb);
-    }
-  });
-
-  it('locks list agrees with admission: a pin-token corpse with a live pid and no holder is reclaimable', { skip: process.platform === 'linux', todo: 'Observed on engine 87de8d1: expected reclaimable, got unknown' }, async () => {
-    const sb = makeSandbox();
-    const tracker = createChildTracker();
-    const holder = spawnHolder(tracker, sb.dir, 60000);
-    try {
-      assert.equal(runEngine(sb.dir, ['new', 'a', '--role', 'r']).status, 0);
-      await waitFor(() => existsSync(holder.pidFile), { desc: 'holder pid file' });
-      const livePid = Number(readFileSync(holder.pidFile, 'utf8').trim());
-
-      mkdirSync(locksDir(sb, 'a'), { recursive: true });
-      writeFileSync(
-        lockPath(sb, 'a', 'main'),
-        JSON.stringify({
-          started_at: new Date(Date.now() - 26 * 60000).toISOString(),
-          call: 'send',
-          session: 'main',
-          token: livePid + '-1111-pin',
-        }) + '\n',
-      );
-
-      const rows = JSON.parse(runEngine(sb.dir, ['locks', 'list', 'a', '--json']).stdout);
+      const before = startCalls(sb);
+      const listed = runEngine(sb.dir, ['locks', 'list', 'a', '--json']);
+      assert.equal(listed.status, 0, plain(listed.stdout + listed.stderr));
+      const rows = JSON.parse(listed.stdout);
       const row = rows.find((r) => r.session === 'main');
       assert.ok(row, 'locks list rows: ' + JSON.stringify(rows));
-      assert.equal(row.status, 'reclaimable', 'row: ' + JSON.stringify(row));
+      assert.equal(row.status, 'unknown', 'row: ' + JSON.stringify(row));
+
+      const busy = runEngine(sb.dir, ['send', 'a'], { stdin: 'hi' });
+      assert.equal(busy.status, 7, plain(busy.stdout + busy.stderr));
+      assert.match(plain(busy.stdout + busy.stderr), /is busy/);
+      assert.equal(readFileSync(lockPath(sb, 'a', 'main'), 'utf8'), lockBody);
+      assert.equal(existsSync(pinPath(sb, 'a', 'main')), false);
+      assert.equal(startCalls(sb), before, 'list and busy refusal must not call the backend');
     } finally {
       await tracker.cleanup();
       await cleanup(sb);
     }
   });
 
-  it('locks list classifies a pin-token corpse with a PROVABLY dead pid as reclaimable on every platform', async () => {
+  it('locks list classifies a legacy pin-token corpse with a provably dead PID as reclaimable on every platform', async () => {
     const sb = makeSandbox();
     const tracker = createChildTracker();
     try {
@@ -245,17 +193,11 @@ describe('agent-tree runtime pin locks (v3 tokens)', () => {
       if (!gone) throw new Error(`pid ${corpsePid} did not die — test setup broken`);
 
       mkdirSync(locksDir(sb, 'a'), { recursive: true });
-      writeFileSync(
-        lockPath(sb, 'a', 'main'),
-        JSON.stringify({
-          started_at: new Date(Date.now() - 26 * 60000).toISOString(),
-          call: 'send',
-          session: 'main',
-          token: corpsePid + '-1111-pin',
-        }) + '\n',
-      );
+      writeFileSync(lockPath(sb, 'a', 'main'), legacyPinLock(corpsePid));
 
-      const rows = JSON.parse(runEngine(sb.dir, ['locks', 'list', 'a', '--json']).stdout);
+      const listed = runEngine(sb.dir, ['locks', 'list', 'a', '--json']);
+      assert.equal(listed.status, 0, plain(listed.stdout + listed.stderr));
+      const rows = JSON.parse(listed.stdout);
       const row = rows.find((r) => r.session === 'main');
       assert.ok(row, 'locks list rows: ' + JSON.stringify(rows));
       assert.equal(row.status, 'reclaimable', 'row: ' + JSON.stringify(row));
