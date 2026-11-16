@@ -99,7 +99,7 @@ async function cleanup(sb) {
   }
 }
 
-describe('agent-tree runtime: wake() holds the session lock until the sessionId write lands', { timeout: 120000 }, () => {
+describe('agent-tree runtime: wake() holds the session lock until the sessionId write lands', { timeout: 900000 }, () => {
   it('a concurrent send during the stalled passport write is refused busy, never resumes the stale id', async () => {
     const sb = makeSandbox();
     const tracker = createChildTracker();

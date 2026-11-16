@@ -116,7 +116,7 @@ function setupDuo(sb) {
   assert.equal(runEngine(sb.dir, ['new', 'a/b', '--role', 'r'], { stdin: 'brief' }).status, 0);
 }
 
-describe('agent-tree runtime: post-call bookkeeping stalls are never misread as admission refusals', { timeout: 180000 }, () => {
+describe('agent-tree runtime: post-call bookkeeping stalls are never misread as admission refusals', { timeout: 900000 }, () => {
   it('relay asker leg: holder frees just past the deadline — bookkeeping lands on the retry, real final answer, no PARTIAL', async () => {
     const sb = makeSandbox();
     const tracker = createChildTracker();

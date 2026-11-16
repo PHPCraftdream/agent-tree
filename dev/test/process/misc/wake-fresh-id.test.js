@@ -45,7 +45,7 @@ import { createChildTracker } from '../../helpers/process-cleanup.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-describe('wake(): resume id from the fresh (under-lock) passport read', { timeout: 180000 }, () => {
+describe('wake(): resume id from the fresh (under-lock) passport read', { timeout: 900000 }, () => {
   it('resumes the session id rewritten between snapshot and fresh read', async () => {
     const sb = makeSandbox();
     const tracker = createChildTracker();

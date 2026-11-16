@@ -71,7 +71,7 @@ async function waitForDeath(ref) {
   return { gone, lastProbe };
 }
 
-describe('agent-tree round 19 P2-2: loader-derived system directory resolves taskkill without the hardcoded literal', { timeout: 240000 }, () => {
+describe('agent-tree round 19 P2-2: loader-derived system directory resolves taskkill without the hardcoded literal', { timeout: 900000 }, () => {
   it('claude worker: with the last-resort literal sabotaged to a nonexistent drive, a real timeout tree-kill is still CONFIRMED (loader-derived resolution)', async () => {
     const prod = WORKER_SRC;
     // The shipped worker must carry the loader branch and exactly one

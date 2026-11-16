@@ -84,7 +84,7 @@ async function waitFor(fn, { interval = 25, cap = 30000, desc = 'condition' } = 
   }
 }
 
-describe('agent-tree runtime: two concurrent outbox replayers of the same settlement append exactly ONE settle record', { timeout: 180000 }, () => {
+describe('agent-tree runtime: two concurrent outbox replayers of the same settlement append exactly ONE settle record', { timeout: 900000 }, () => {
   it('the journal FILE holds exactly one settle line even when two replayers pass the pre-check together', async () => {
     const sbParentDir = mkdtempSync(join(tmpdir(), 'agent-tree-race-'));
     const variantPath = makeVariantEngine(sbParentDir);

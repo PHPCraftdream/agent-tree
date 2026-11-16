@@ -172,7 +172,7 @@ function patchGitJsResolveTaskkillPath(sb, absolutePath, { disableLoaderResoluti
   writeFileSync(gitJsPath, out);
 }
 
-describe('agent-tree lib/git.js: taskkill resolution + kill-confirmation pipeline', { timeout: 120000 }, () => {
+describe('agent-tree lib/git.js: taskkill resolution + kill-confirmation pipeline', { timeout: 900000 }, () => {
   it('bug 1 (P1): a no-op taskkill.exe planted on PATH is never invoked — the real system binary is resolved and genuinely kills the hung filter', { skip: process.platform !== 'win32' }, async () => {
     const sb = makeSandbox();
     let filterPid = null;

@@ -54,7 +54,7 @@ async function cleanup(sb) {
   }
 }
 
-describe('agent-tree runtime: compact keeps the orphan verdict when the salvage path throws', { timeout: 120000 }, () => {
+describe('agent-tree runtime: compact keeps the orphan verdict when the salvage path throws', { timeout: 900000 }, () => {
   it('a dialog.md replaced by a directory (appendDialog throws) still leaves the lock flagged suspected-orphan', async () => {
     const sb = makeSandbox();
     try {

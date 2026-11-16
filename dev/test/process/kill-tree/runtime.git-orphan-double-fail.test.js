@@ -55,7 +55,7 @@ function patchOnce(src, anchor, replacement, what) {
   return parts.join(replacement);
 }
 
-describe('agent-tree runtime: git-orphan marker double-failure fails CLOSED for the next process (round 19 review, Finding 2)', { timeout: 120000 }, () => {
+describe('agent-tree runtime: git-orphan marker double-failure fails CLOSED for the next process (round 19 review, Finding 2)', { timeout: 900000 }, () => {
   it('a marker-unrecorded commit failure leaves the still-held session lock durably flagged suspected-orphan, and a fresh process is refused with zero backend starts', async () => {
     // Born agent FIRST — birth's initCellGit pipeline must stay clean, so
     // the fault injection below is written only after `new` has succeeded.

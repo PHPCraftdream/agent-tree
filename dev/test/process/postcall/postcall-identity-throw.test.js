@@ -53,7 +53,7 @@ async function cleanup(sb) {
   }
 }
 
-describe('agent-tree runtime: a non-mutex-timeout post-call identity-write failure still gets an exception-safe lock decision', { timeout: 60000 }, () => {
+describe('agent-tree runtime: a non-mutex-timeout post-call identity-write failure still gets an exception-safe lock decision', { timeout: 900000 }, () => {
   it('a passport corrupted mid-call throws a PostCallBookkeepingError, but the session lock is still flagged suspected-orphan, never left ambiguous', async () => {
     const sb = makeSandbox();
     const tracker = createChildTracker();

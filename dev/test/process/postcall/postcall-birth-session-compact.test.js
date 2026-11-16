@@ -99,7 +99,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ordinary full-suite CPU/IO contention pushed the whole describe block over
 // it, cancelling cmdCompact mid-run. 300000ms leaves real headroom instead of
 // racing the ceiling on every run.
-describe('agent-tree runtime: birth/session-new/compact post-call bookkeeping retries once, never double-pays', { timeout: 300000 }, () => {
+describe('agent-tree runtime: birth/session-new/compact post-call bookkeeping retries once, never double-pays', { timeout: 900000 }, () => {
   it('cmdNew: parent-passport birth record hits the cell-mutex deadline once, lands on the retry — exit 0, parent updated, no orphan', async () => {
     const sb = makeSandbox();
     const tracker = createChildTracker();

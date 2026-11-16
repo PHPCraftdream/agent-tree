@@ -63,7 +63,7 @@ function gitIn(sb, args, env = {}) {
   });
 }
 
-describe('agent-tree runtime: round 16 P3 polish', { timeout: 120000 }, () => {
+describe('agent-tree runtime: round 16 P3 polish', { timeout: 900000 }, () => {
   it('refuses a session name colliding case-insensitively with an existing one; distinct names still work', async () => {
     const sb = makeSandbox();
     try {

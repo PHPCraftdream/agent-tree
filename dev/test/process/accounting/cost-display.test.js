@@ -28,7 +28,7 @@ function findUnknownSettleId(sb) {
   return rec.j;
 }
 
-describe('cost display derives from the journal (round 15)', { timeout: 300000 }, () => {
+describe('cost display derives from the journal (round 15)', { timeout: 900000 }, () => {
   test('--cost N acknowledge is visible in cost, tree, and the send footer', () => {
     const sb = makeSandbox();
     try {

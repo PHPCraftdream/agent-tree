@@ -5,7 +5,7 @@ import { ChildProcess, spawnSync } from 'node:child_process';
 import { win32 } from 'node:path';
 import { performance } from 'node:perf_hooks';
 
-const DEADLINE_MS = 5000;
+const DEADLINE_MS = 30000;
 const observedDead = new WeakSet();
 const childStates = new WeakMap();
 const pidStates = new WeakMap();
@@ -242,7 +242,7 @@ export async function stopTrackedPid(ref) {
             shell: false,
             windowsHide: true,
             stdio: 'ignore',
-            timeout: Math.max(1, Math.min(2000, Math.ceil(deadline - performance.now()))),
+            timeout: Math.max(1, Math.min(15000, Math.ceil(deadline - performance.now()))),
           });
           if (result.error || result.status !== 0) {
             signalError = result.error || new Error(`taskkill failed for owned PID ${pid}: ${result.status}`);

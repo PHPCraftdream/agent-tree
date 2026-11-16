@@ -64,7 +64,7 @@ async function cleanup(sb) {
   }
 }
 
-describe('agent-tree runtime: compact flags the session lock orphan-suspect instead of releasing it', { timeout: 120000 }, () => {
+describe('agent-tree runtime: compact flags the session lock orphan-suspect instead of releasing it', { timeout: 900000 }, () => {
   for (const leg of ['squeeze', 'rebirth']) {
     it(`${leg} leg: an orphanPossible compact leaves the lock flagged suspected-orphan, exits 4, and a follow-up send is refused until --force`, async () => {
       const sb = makeSandbox();

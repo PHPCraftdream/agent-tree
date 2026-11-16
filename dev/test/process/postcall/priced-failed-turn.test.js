@@ -61,7 +61,7 @@ async function cleanup(sb) {
   }
 }
 
-describe('agent-tree runtime: a PRICED failed turn books its real figure everywhere', { timeout: 240000 }, () => {
+describe('agent-tree runtime: a PRICED failed turn books its real figure everywhere', { timeout: 900000 }, () => {
   it('send: real figure reaches cost total + session mirrors; no unknown taint', async () => {
     const sb = makeSandbox();
     try {

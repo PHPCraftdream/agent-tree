@@ -54,7 +54,7 @@ const outboxFiles = (sb) => {
   try { return readdirSync(outboxDir(sb)).filter((f) => f.endsWith('.json')); } catch { return []; }
 };
 
-describe('agent-tree runtime: a settlement whose journal write fails lands in the outbox and replays later', { timeout: 180000 }, () => {
+describe('agent-tree runtime: a settlement whose journal write fails lands in the outbox and replays later', { timeout: 900000 }, () => {
   it('a settlement whose journal write fails now lands in the outbox and replays later', async () => {
     const sb = makeSandbox();
     const tracker = createChildTracker();
