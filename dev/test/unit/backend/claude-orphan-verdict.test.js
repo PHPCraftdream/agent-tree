@@ -76,7 +76,7 @@ describe('agent-tree backends/claude.js: round-16 orphan verdict + error-cost fi
         const out = run.stdout + '\n' + run.stderr;
         assert.match(out, /timeout=1s/);
         assert.doesNotMatch(out, /\d+-minute call timeout/);
-        const locksDir = join(sb.agentsRoot, 'a', '_meta', 'locks');
+        const locksDir = join(sb.agentsRoot, '_meta', 'a', 'locks'); // real path: META_ROOT/<address>/locks
         assert.equal(existsSync(join(locksDir, 'main.json')), false,
           'session lock must be RELEASED after a confirmed kill — suspectedOrphan wedging is the bug');
         assert.equal(existsSync(join(locksDir, 'main.json.orphan-suspected')), false,
