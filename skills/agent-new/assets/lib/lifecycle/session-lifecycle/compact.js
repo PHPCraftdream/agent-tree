@@ -98,7 +98,8 @@ export function cmdCompact() {
       compactDegraded = true;
       const marked = compactMarkLock(address, session, compactLockToken);
       if (!marked) {
-        console.error(`[agent-tree] ${address}: could not durably hold session "${session}" as suspected-orphan after compact's identity write failed to land — a concurrent send may now resume from a stale id. Confirm the real session id (${lastIdentity.sessionId}) before trusting this session again, then \`locks release ${address} ${session} --force\` once confirmed safe.`);
+        const gitCause = lastIdentity.gitOrphanUnrecorded === true;
+        console.error(`[agent-tree] ${address}: could not durably hold session "${session}" as suspected-orphan after ${gitCause ? "compact's git orphan marker could not be recorded" : "compact's identity write failed to land"} — ${gitCause ? 'a concurrent send may now run against a cell whose git state is uncertain' : 'a concurrent send may now resume from a stale id'}. Confirm the real session id (${lastIdentity.sessionId}) before trusting this session again, then \`locks release ${address} ${session} --force\` once confirmed safe.`);
       }
     } else {
 
