@@ -44,7 +44,7 @@ export function liveReservationCostUsd(scopeAddress, entries) {
 // A budget cap is only as trustworthy as its estimate of the NEXT call — see
 // BUDGET_RESERVE_FLOOR_USD/BUDGET_ESTIMATE_WINDOW above for the shape.
 export function budgetCallEstimateUsd(scopeAddress, entries) {
-  const trusted = entries.filter((e) => e.settled && !e.unknown && e.call !== 'import'
+  const trusted = entries.filter((e) => e.settled && !e.unknown && e.ack !== 'accepted' && e.call !== 'import'
     && (!scopeAddress || e.address === scopeAddress || (e.address && e.address.startsWith(scopeAddress + '/'))));
   if (trusted.length === 0) return BUDGET_RESERVE_FLOOR_USD;
   const window = trusted.slice(-BUDGET_ESTIMATE_WINDOW);
