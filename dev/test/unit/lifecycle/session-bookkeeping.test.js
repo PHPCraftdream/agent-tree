@@ -6,8 +6,8 @@ const root = sandbox();
 const originalArgv = [...process.argv];
 useAgentsRoot(root);
 process.argv.push('--cwd', root);
-const lifecycle = await import('../../../../skills/agent-new/assets/lib/lifecycle/session-lifecycle/sessions.js?session-bookkeeping-regression');
-const meta = await import('../../../../skills/agent-new/assets/lib/coordination/meta.js?session-bookkeeping-regression');
+const lifecycle = await import('../../../../skills/agent-new/assets/lib/lifecycle/session-lifecycle/sessions.js');
+const meta = await import('../../../../skills/agent-new/assets/lib/coordination/meta.js');
 const state = await import('../../../../skills/agent-new/assets/lib/foundation/state.js');
 
 test.after(() => { process.argv = originalArgv; });

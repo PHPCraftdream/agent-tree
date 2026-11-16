@@ -4,9 +4,9 @@ import { sandbox, useAgentsRoot } from '../../helpers/lifecycle/fixture.js';
 
 useAgentsRoot(sandbox());
 process.argv.push('--cwd', sandbox());
-const lifecycle = await import('../../../../skills/agent-new/assets/lib/lifecycle/session-lifecycle.js?compact-degraded-message');
+const lifecycle = await import('../../../../skills/agent-new/assets/lib/lifecycle/session-lifecycle.js');
 const state = await import('../../../../skills/agent-new/assets/lib/foundation/state.js');
-const meta = await import('../../../../skills/agent-new/assets/lib/coordination/meta.js?compact-degraded-message-meta');
+const meta = await import('../../../../skills/agent-new/assets/lib/coordination/meta.js');
 
 // Runs compact with a failing history write and a lock that cannot be marked,
 // and returns what was printed to stderr.
