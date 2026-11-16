@@ -1,0 +1,238 @@
+# Backend internals: Claude CLI and Git supervision
+
+Practical map of the shipped backend, its process boundary, and the separate Git bookkeeping supervisor. Current code and the backend contract are authoritative; the recovered design notes preserve reasoning, not current behavior. Evidence citations below use the aliases in the legend; line ranges refer to the checked-in files, not to this page. This page incorporates upstream fixes f45fd2e and 96f2396 read via `git show`, although this checkout may predate them; UWatch and KD citations refer to the 96f2396 snapshot, UVerdict citations to f45fd2e, and other citations to checked-in files.
+
+## Evidence key
+
+- [R — backend contract / checklist](../../../skills/agent-new/assets/backends/README.md)
+- [E — Claude entry module](../../../skills/agent-new/assets/backends/claude.js)
+- [O — Claude options](../../../skills/agent-new/assets/backends/claude/opts.js) · [A — argv quoting](../../../skills/agent-new/assets/backends/claude/argv.js) · [X — executable resolution](../../../skills/agent-new/assets/backends/claude/resolve-exe.js)
+- [C — Claude call mapping](../../../skills/agent-new/assets/backends/claude/call.js) · [W — worker source](../../../skills/agent-new/assets/backends/claude/worker-src.js) · [H — worker host/watchdog](../../../skills/agent-new/assets/backends/claude/run-via-worker.js)
+- [I — engine backend invocation](../../../skills/agent-new/assets/lib/foundation/backend-call/invoke.js) · [G — Git runner](../../../skills/agent-new/assets/lib/foundation/git/runner.js) · [Q — Git orphan markers](../../../skills/agent-new/assets/lib/foundation/git/orphan.js)
+- [UUnits — backend unit tests](../../../dev/test/unit/backend/claude-units.test.js) · [UWatch — watchdog tests](../../../dev/test/unit/backend/claude-watchdog.test.js) · [UKill — timeout tests](../../../dev/test/unit/backend/claude-timeout-kill.test.js) · [UVerdict — orphan verdict tests](../../../dev/test/unit/backend/claude-orphan-verdict.test.js) · [UExe — executable hijack tests](../../../dev/test/unit/backend/claude-exe-hijack.test.js)
+- [P — process-test README](../../../dev/test/process/README.md) · [KG — Git kill-tree tests](../../../dev/test/process/kill-tree/lib-git.kill-confirmation.test.js) · [KS — sysdir tests](../../../dev/test/process/kill-tree/runtime.sysdir-resolution.test.js) · [KD — double-failure test](../../../dev/test/process/kill-tree/runtime.git-orphan-double-fail.test.js)
+- [CONTRIBUTING](../CONTRIBUTING.md) · [SECURITY](../SECURITY.md) · [CHANGELOG](../CHANGELOG.md) · [historical design-note warning](../design/README.md) · [historical plan](../design/plan-agent-tree.md)
+- [test cleanup helper](../../../dev/test/helpers/process-cleanup.js) · [owned-PID cleanup test](../../../dev/test/process/accounting/process-cleanup.test.js) · [stub process harness](../../../dev/test/helpers/backend-harness.js) · [lock verdict fallback](../../../skills/agent-new/assets/lib/coordination/locks-core/session.js) · [Git runtime timeout test](../../../dev/test/process/kill-tree/runtime.p3-polish.test.js)
+- [Git repository orchestration](../../../skills/agent-new/assets/lib/foundation/git/repository.js)
+
+## Scope and call path
+
+The backend contract is one synchronous `call(opts)` for one turn. The engine already runs the enclosing CLI as a blocking background job. The Claude backend translates that call into the native `claude -p --output-format json` CLI; session identity, billing, salvage, and lock policy remain engine responsibilities. Backend errors are returned as well-formed failed turns if the call ran; only errors known before launch should throw. [R:20-60,75-102] [I:8-42,75-96] [C:53-90,111-173]
+
+The runtime uses Node built-ins for child processes, workers, filesystem, temp paths, crypto, and synchronization; it relies on the installed `claude` CLI and `git` executable rather than a JavaScript process-management library. Windows kill support uses the OS `taskkill.exe`. [W:1-5,22-24] [G:10-15,71-73] [CONTRIBUTING:9-10]
+
+Call path:
+
+1. Registry discovers the top-level `backends/*.js` plugin. `claude.js` is the entry file; `claude/` is its implementation directory, not a second registered backend. [R:3-18,192-200] [E:33-45]
+2. `callBackend()` resolves the plugin, supplies cell `cwd`, project `addDir`, model, effort, system prompt, resume/fork identity, message, and backend options; then checks the return shape. [I:8-33,43-90]
+3. `call()` validates opts, resolves Claude before spawning, builds and quotes CLI arguments, sends message on stdin, and invokes `runViaWorker`. [C:24-90]
+4. Worker writes a JSON result file and signals the shared done flag; the main thread returns a spawnSync-shaped result to `call()`. [W:1-18] [H:34-45,67-105]
+5. Engine handles successful identity/cost persistence and failed-turn salvage. An already-spawned backend must not throw if supervision is lost: return `isError` and `orphanPossible:true` so the engine can retain the lock. [I:17-19,75-96] [R:36-102]
+
+The split matters at failure boundaries: `callBackend()` classifies throws as pre-call rejection, while a returned malformed object means a call may have run and its cost is unknown. A caller that catches worker loss and throws would incorrectly free the session lock and report a zero-cost rejection. [I:12-42,75-90] [R:39-52,83-102]
+
+This knowledge page describes backend implementation and interactions only. It is not a threat-model certification, backend replacement recipe, or guarantee that every CLI release preserves resume, permissions, cost reporting, or kill behavior. The README contract explicitly requires empirical re-checks after CLI updates. [R:148-152,189-190] [SECURITY:6-19,27-34]
+
+### Claude module responsibilities
+
+| Module | Responsibility | Evidence |
+|---|---|---|
+| `backends/claude.js` | Registry entry; exports contract identity, call, and helpers. | [E:33-45] |
+| `claude/opts.js` | `timeout` parsing/validation, default and 24-hour ceiling. | [O:1-57] |
+| `claude/argv.js` | Platform quoting, newline guard, sync sleep, resolved-path comparison. | [A:1-68] |
+| `claude/resolve-exe.js` | Resolve `claude` from PATH/PATHEXT without cwd hijack. | [X:5-37] |
+| `claude/call.js` | CLI argument construction, spawn classification/retry, JSON and contract mapping. | [C:24-174] |
+| `claude/worker-src.js` | Embedded child-process supervisor, kill logic, taskkill resolver. | [W:1-18,20-239] |
+| `claude/run-via-worker.js` | Worker launch, watchdog, report read/cleanup, test seam. | [H:34-114] |
+
+## Contract invariants to preserve
+
+| Situation | Required meaning / behavior | Evidence |
+|---|---|---|
+| Pre-call input is invalid | Throw before network/spawn; engine journals `rejected` and cost 0. | [R:39-52,106-112] [I:12-42] |
+| Process ran and turn failed | Return `isError:true`; engine can salvage partial files and record a failed call. | [R:39-53,175-181] [I:92-96] |
+| Process never started | `launchFailed:true` only when it did not start; engine skips salvage/bookkeeping for the absent turn. | [R:75-82] [C:37-50,111-126] |
+| Supervision lost after possible launch | `isError:true, orphanPossible:true`, never throw or retry; session lock remains suspected-orphan. | [R:83-102] [C:6-19,91-110] [H:19-32,75-90] |
+| Tree kill confirmed | Explicit `orphanPossible:false`; not omission. Engine honors the typed verdict above the legacy timeout-text fallback. | [R:89-98] [C:129-136] [I:63-74] |
+| Success | Nonempty `sessionId` is mandatory; engine stores it verbatim for later resume. | [R:53-59] [I:46-59] |
+| Cost | Numeric zero is not automatically “unknown”; `costAvailable:false` explicitly marks unavailable/structural-zero billing. Missing both number and `true` is unknown. | [R:60-73] [C:151-173] |
+| Response shape invalid | Engine treats it as a call that ran with unknown cost, not a pre-call rejection. | [I:75-90] [R:43-52] |
+| `orphanPossible:true` or `launchFailed:true` on success | Semantically invalid; engine rejects malformed shape. | [R:97-102] [I:67-74] |
+| Per-session timeout | Backend enforces its timeout; engine records `timeoutMs` in lock metadata so liveness staleness tracks the configured ceiling. | [R:104-122] [O:52-57] |
+
+## Options, argv, and executable lookup
+
+- Only known option is `timeout`; default is 20 minutes. Accepts `ms`, `s`, `m`, `h`, or bare minutes; rejects malformed, zero/negative, non-finite, over-24-hour values and unknown keys. Unknown keys are not silently accepted. [O:1-57] [R:104-122]
+- `validateOpts()` runs before billed work; `timeoutMs()` informs lock staleness. The engine-side resolver calls the optional exports and validates returned values. Registry helpers are in [registry.js:49-63](../../../skills/agent-new/assets/lib/foundation/state/registry.js#L49).
+- All arguments are quoted because `shell:true` uses `cmd.exe` on Windows. `%` is rejected on Windows; newline in any CLI arg is rejected because it can break parsing and silently drop `--resume`. User message goes on stdin, not argv. [A:1-56] [C:52-90] [R:139-146]
+- Resolve executable before spawn. Windows searches allowed PATHEXT entries in PATH order; POSIX requires executable regular file. Relative PATH entries become absolute and entries equal to `cwd` are skipped. Spawn uses that exact absolute path, rather than allowing shell re-resolution from the writable cell cwd. [X:5-37] [C:37-50,79-90]
+- Retry only spawn-level `ETIMEDOUT`/`EAGAIN` when status and signal are both null: up to three retries with 500/1000/2000 ms backoff. A timeout-killed process is not retried, and neither is a possible orphan. [C:91-110]
+- Nonzero exit/signal is failed-after-running, not `launchFailed`; malformed JSON and CLI error JSON are also failed turns. Numeric `total_cost_usd` is treated as available even if it is zero; this is a mapping rule, not proof that every account tier’s zero is a true free call. [C:111-173]
+
+### Failure classification at a glance
+
+| Observation at backend boundary | Interpretation | Expected downstream consequence |
+|---|---|---|
+| Resolver returns no Claude executable | No child attempted. `call()` returns `isError:true, launchFailed:true`. | Engine does not salvage or book a ran call. [C:37-50] [R:75-82] |
+| Worker constructor throws | Synchronous proof that worker was never created; safe pre-call throw. | `callBackend()` writes a rejected run; there is no child to orphan. [H:47-55] [I:34-42] |
+| Worker starts but no report / heartbeat lost | Child may have been launched; return typed possible-orphan. | Keep session blocked for human reconciliation; do not auto-retry the turn. [H:75-90] [C:91-96] [R:83-102] |
+| Timeout tree kill confirmed | Process ran; response is failed, with `orphanPossible:false`. | Normal failed-turn salvage can run, and session lock may release. [W:146-167] [C:129-136] [claude-orphan-verdict.test.js:36-93](../../../dev/test/unit/backend/claude-orphan-verdict.test.js#L36) |
+| Timeout tree kill not confirmed | Process ran; response is failed, with `orphanPossible:true`. | Retain suspected-orphan lock; human verifies process is gone before forced release. [W:146-167] [R:83-102] |
+| Child exits nonzero without our timeout | Abnormal completed process, not missing launch. | Failed turn with stdout/stderr retained in result text. [C:138-146] |
+
+These are not interchangeable error labels. In particular, do not infer `launchFailed` from stderr text, exit 127/9009, or a timeout sentence after a child existed; README explains that shell error text can also be produced by an agent’s own command. [R:75-82] [C:37-50,111-145]
+
+### Permission boundary and failure classification
+
+- Backend receives `cwd` as the cell, `addDir` as project work area, and `agentsRootAbs` so it can deny `_meta/**`; it is the backend’s job to honor those arguments. [R:124-146] [I:22-33]
+- The reference backend labels itself `path-scoped`, but that label is self-reported and engine does not enforce it. Claude allows Bash intentionally; its textual Bash denies are accident guard rails, not a containment boundary. Do not read the permission label as proof that arbitrary shell commands cannot reach siblings or project files. [R:25-35] [E:5-31]
+- In particular, the reported `_meta` read denial applies to tool permissions checked in the empirical setup; it does not establish a general filesystem sandbox for Bash. Verify read and write boundaries separately and record which tool path was exercised. [R:162-167] [E:21-31]
+
+## Supervision sequence and verdicts
+
+`call()` must remain synchronous at its public boundary, while `spawn()` and its timer run in a Worker. The host thread waits in 500 ms `Atomics.wait` iterations; worker reports output through a unique temp JSON file, sets a done flag, and notifies. Worker drains stdout/stderr so a blocked host does not leave a pipe full. [W:1-18,20-42,117-175] [H:44-45,57-74,93-105]
+
+Heartbeat details matter:
+
+- Worker’s first statement sets heartbeat; an interval refreshes it every 250 ms. Main thread sees integer-second heartbeat values, checks done first, and counts **quiet loop iterations** (500 ms each), not elapsed wall time. This avoids treating machine sleep alone as worker silence. [W:22-27] [H:8-17,57-90]
+- Startup deadline is 10 seconds; heartbeat-stall budget is 10 seconds, about 20 quiet 500-ms loop iterations (the heartbeat interval is 250 ms, so that is about 40 missed heartbeat intervals). These are watchdog limits, separate from the configured call timeout. [H:8-17,60-90]
+- **Do not interpret heartbeat as proof the child spawned.** The heartbeat is written before `spawn()` (`W:26,35-42`). It proves worker execution, not child creation. If the worker gives no first heartbeat before startup expiry, termination is asynchronous, so code conservatively reports a possible orphan rather than claiming never-started. [H:83-90]
+- **Comment/source discrepancy:** `run-via-worker.js:8-12` says heartbeat before spawn proves the child launched; the source order above disproves that claim. Avoid copying the stronger wording into docs or code assumptions.
+
+At call timeout (default 20 minutes; `timeout` override at most 24 hours), worker attempts a process-tree kill and reserves a further 15 seconds before force-finish reporting if child close never arrives. Timeout produces `ETIMEDOUT` + `SIGTERM` in the spawnSync-shaped result. [O:1-17] [W:127-175] [C:33-36,120-145]
+
+| Platform | Kill attempt | Confirmation | Residual / fallback |
+|---|---|---|---|
+| Windows | Resolve `taskkill.exe` from Node loader’s `kernel32.dll` directory, hardcoded system path as last resort; invoke `/PID <spawned-root> /T /F`. Never resolve through cwd, PATH, or environment variables. | Independently poll the spawned root PID; only `ESRCH` proves gone. `taskkill` status is diagnostic only: both zero/no-op and nonzero/leaf-first races are possible. | Confirmation is root-only. A surviving chain-intact descendant beside a dead root is an explicitly accepted residual risk. If taskkill cannot run or root remains alive after poll, direct-child SIGKILL is only best effort and verdict stays unconfirmed. [W:179-224,52-73,80-115] |
+| POSIX | Spawn child detached as process-group leader; `kill(-pid, 'SIGKILL')` attempts the group. | Successful group signal is marked confirmed; unlike the Windows path, code does not independently poll every member afterward. | If group kill throws, direct-child SIGKILL fallback does not establish whole-group death; verdict remains unconfirmed. [W:35-42,103-115] |
+
+Root-only Windows confirmation is an intentional limit, not a blanket assertion that all descendants were independently enumerated. Source says whole-tree confirmation was built and reverted because dependency-free Windows enumeration was not accepted; this is the source’s explanation, not independent inspection of the discarded implementation. [W:87-92]
+
+**Do not signal again after a confirmed verdict.** Code only attempts direct-child fallback inside `if (!killedByUs.confirmed)`; a confirmed kill skips that fallback. This avoids re-signaling a PID after its death has been established. PIDs can be reused on Windows, so re-signaling a confirmed-dead PID can signal an unrelated process belonging to the user. Test fixtures must consume/forget the dead PID. The helper’s `ESRCH forgets an owned dead PID and repeated stops never probe or signal a reused target` models this without signaling anyone. [W:107-115] [process cleanup test:176-204](../../../dev/test/process/accounting/process-cleanup.test.js#L176) [KG:217-225]
+
+On an unconfirmed verdict, the fallback is deliberately described as best-effort: it reaches only the direct shell/child, not necessarily descendants. A correct safety report must leave confirmation false even if the fallback signal call itself returns without throwing. [W:107-115] [G:247-252]
+
+A confirmed timeout sets `killConfirmed:true` in worker report; `runViaWorker` forwards it; `call()` maps it to explicit `orphanPossible:false`. An unconfirmed kill sets `orphanPossible:true`. Lost worker likewise returns typed possible-orphan; call returns without retry. [W:146-167] [H:96-102] [C:91-110,129-136]
+
+### Reading a timeout result
+
+1. `launchFailed:true` means pre-spawn failure; there is no turn to salvage. The missing-binary branch resolves this before `runViaWorker()`. [C:37-50]
+2. `isError:true` plus `orphanPossible:false` means the turn ran, failed, but its timeout kill has a positive typed death verdict. Do not infer that from descriptive text alone. [C:120-136] [I:63-74]
+3. `isError:true` plus `orphanPossible:true` means process may still run; operator intervention is required before same-session retry. The engine retains the lock in suspected-orphan state. [R:83-102] [I:63-74]
+4. Missing `orphanPossible` is not the same as explicit false. It remains a legacy-compatible response; engine’s timeout-text fallback exists only when field is absent. [R:92-98] [skills/agent-new/assets/lib/coordination/locks-core/session.js:192-220](../../../skills/agent-new/assets/lib/coordination/locks-core/session.js#L192)
+
+**Inferred risk, not reproduced:** synchronous `spawnSync(taskkillPath, ...)` has no timeout (`W:93-102`). It blocks the worker’s event loop before the confirmation poll starts, so heartbeat refresh is paused; under contention this could trigger the main thread’s 10-second stall watchdog. The later PID poll refreshes heartbeat (`W:65-70`), but only after taskkill returns. This is a source-derived risk, not a recorded failure.
+
+## Git runner is related, not the same backend
+
+Git supervision protects engine-owned per-cell init/config/add/diff/commit work. It is adjacent under `lib/foundation/git/runner.js`, not part of `claude.call()`. Each Git invocation runs under a synchronous `spawnSync(node, ['-e', supervisor])`; supervisor owns direct `git` spawn, writes a temp report, and caller maps it back to spawnSync-like shape. [G:1-8,288-345]
+
+| Difference | Claude backend | Git runner |
+|---|---|---|
+| Outer supervisor | Node Worker; main thread blocks on shared Atomics flags. | Separate Node supervisor child launched with `spawnSync`; report read after process returns. [H:1-6,34-45] [G:39-70,307-345] |
+| Spawn form | One manually quoted command string, `shell:true`, because Windows must run `.cmd`; stdin carries user message. | `spawn('git', args)` without shell; empty stdin for noninteractive engine commands. [A:1-14] [W:35-42,127] [G:82-100] |
+| Tree strategy | POSIX detached group; Windows taskkill. | Same broad OS kill approach for owned Git child. [W:35-42,80-105] [G:82-88,208-253] |
+| Output buffer bounds | stdout and stderr each independently capped at 64 MiB by `call()`/workerData. | stdout and stderr each independently capped at 1 MiB inside the supervisor. [C:90] [W:117-125] [G:89-100,297-305] |
+| Time budget | Claude: default 20m, configurable up to 24h; force finish 15s after call deadline. | Git: default 30s (`AT_GIT_TIMEOUT_MS` test seam); force finish +15s; outer supervisor watchdog +25s. [O:1-17] [W:130-135] [G:62-70,254-255,301-312] |
+| Main-thread/watchdog | Worker heartbeat every 250ms; 10-second startup/stall budgets and quiet-iteration clock. | No worker heartbeat. SpawnSync watchdog is `timeout + 25s`; if report missing, return `killConfirmed:false`. [H:8-17,60-90] [G:62-70,319-345] |
+| Root-PID confirmation poll | Windows poll is 100 iterations plus a final probe; sleeps 5×20 ms + 95×200 ms (~19.1s worst case); Claude refreshes heartbeat each sleep iteration. | Same 100 iterations plus final probe and sleep schedule; Git has no worker heartbeat to refresh. [W:57-73] [G:173-201] |
+| Result / engine action | `killConfirmed` maps to contract `orphanPossible:false` when confirmed; unconfirmed backend results retain session locks as suspected-orphan. [C:129-136] [R:83-102] | Result keeps `killConfirmed`; unconfirmed kill halts Git pipeline, writes cell git-orphan marker/fallback, and refuses later Git work. [G:319-345] [Q:110-131,194-220] |
+| Test seam | Explicit injected worker source/path for backend unit tests. | Process tests patch only their temporary sandbox copy of runner source; production environment does not get an override seam. [H:34-43,109-114] [KG:55-65,140-173] |
+
+The timeout kill guard, taskkill resolver, PID poll, output diagnostics, and `0/null` normal-close race handling are near-duplicated in the two embedded supervisors, with separate implementations. Both have per-stream ENOBUFS thresholds. Git also pins only its automatic commits with `-c commit.gpgsign=false -c core.hooksPath=`; the Claude backend has no equivalent commit step. [W:52-73,74-115,146-169] [G:168-253,267-282,288-305]
+
+**Stale comment to avoid copying:** `G:48-50` says taskkill exit status is the only confirmation. Actual code at `G:232-240` requires no spawn error and independent root-PID confirmation; `G:208-231` says status decides nothing. Changelog also records this correction. [CHANGELOG:64-79]
+
+Why status is not a verdict: a no-op executable can return 0 without killing anything. Conversely, `taskkill /T` walks leaf-first, so Git or a filter shell can exit on its own after a child dies but before taskkill reaches it. The recorded `ACCESS_DENIED` / status 255 therefore coexisted with a dead tree. Requiring status 0 short-circuited independent death confirmation and falsely wedged cells. Keep status/output for diagnosis; use `!tk.error && confirmTreeGone(pid)`. [W:80-102] [G:208-240] [CHANGELOG:64-79] [a2c6666]
+
+When Git kill cannot be confirmed, primary marker is under `_meta/<address>`; fallback is a project/address-owned sidecar in OS temp. Marker write failure is a checkable result; if both fail, the caller must fail closed. [Q:9-33,47-66,110-131,194-220] See `KD` for lock protection when both markers fail.
+
+The Git repository orchestrator calls the runner through `gitCellChecked()`, `initCellGit()`, and `commitCell()` in `repository.js`; those are the pipeline entry points that consume kill verdicts and stop before the next Git step. On later admission, `refuseIfCellGitOrphanSuspected()` blocks the cell until an operator confirms death and clears the marker. [repository.js:83-90,103-132,142-182](../../../skills/agent-new/assets/lib/foundation/git/repository.js#L83) [Q:185-220]
+
+Git orphan markers are deliberately separate from backend session-lock orphan flags. Similar operational meaning (uncertain writer may still mutate state), but different protected resource, marker path, caller, and recovery command. Do not clear one kind of marker as though it reconciles the other. [R:83-102] [Q:9-33,185-220] [G:319-345]
+
+The process tests use a sandbox copy when patching Git taskkill resolution. The patch seam is file rewriting in test setup; it is not a runtime environment override a deployed caller can set. Claude tests instead inject a fixed worker source through an explicit test-only call seam. [KG:55-65,140-173] [W:228-239] [H:34-43,109-114]
+
+## Tests and what they establish
+
+These files describe different layers of evidence: injected unit tests exercise module decisions without a real Claude install; process tests use real local Git but replace the backend with a stub; only the commit’s reported CLI checks exercised the real Claude program. Keep those categories separate when interpreting a passing test or a historical verification note. [claude-units.test.js:1-7](../../../dev/test/unit/backend/claude-units.test.js#L1) [stub harness:1-5](../../../dev/test/helpers/backend-harness.js#L1) [P:3-7] [a2c6666]
+
+A test that observes `orphanPossible:false` verifies backend verdict mapping, not descendant completeness: Windows confirms only root PID. The engine-level lock-release assertions now target the real lock path and verify that the session lock and suspected-orphan sidecar are absent after confirmed kill. Separate fixture PID probes are evidence only for those recorded fixture processes. [UVerdict:36-93] [KG:202-225] [W:87-92]
+
+| Test file / case | Main assertion | Evidence |
+|---|---|---|
+| `claude-units.test.js` — `entry surface: name, permissionModel, and the full export set`; `timeout parsing and validation: units, bare-number minutes, and the error ladder`; `call maps a successful JSON envelope and forwards resume/fork/model arguments`; `a killConfirmed result yields the contract typed orphanPossible:false` | API shape, opts, synthetic call results and typed verdicts. | [UUnits:39-313] |
+| `claude-watchdog.test.js` — `lost-after-spawn: a stalled worker that already heartbeated returns a typed orphanPossible result, not a throw`; `never-started: a worker that never heartbeats hits the absolute startup deadline and is reported as a possible orphan, not a clean pre-call failure`; `an unconfirmed taskkill (nonzero exit) reports UNCONFIRMED and sets orphanPossible, never claiming a confirmed tree kill`; startup TOCTOU; resumed heartbeat | Typed uncertainty and watchdog time semantics; taskkill cases are Windows-only. | [UWatch:35-386] |
+| `claude-timeout-kill.test.js` — `call timeout kills the whole process tree, not just the shell`; `missing claude binary is launchFailed, not a ran-and-died turn`; `normal completion still parses the JSON envelope end to end` | Fake process tree, launch classification and JSON mapping. | [UKill:31-127] |
+| `claude-orphan-verdict.test.js` — `a confirmed timeout tree-kill returns the typed orphanPossible:false verdict with the timeout in configured units`; engine-level lock-release case (real-path assertions verify neither lock nor orphan sidecar remains); priced/unpriced error JSON | Backend verdict mapping, lock release and cost fields. | [UVerdict:36-154] |
+| `claude-exe-hijack.test.js` — `win32: a claude.cmd planted in the spawn cwd loses to the PATH-resolved absolute path (.cmd, path with spaces)`; `win32: a .exe resolved from a PATH dir with spaces is quoted and beats a planted cwd claude.cmd (robocopy provenance)`; PATHEXT and POSIX executable checks | Windows absolute PATH resolution and quoting; platform-specific resolution coverage. | [UExe:28-160] |
+| `lib-git.kill-confirmation.test.js` — `bug 1`, `bug 2`, `bug 3`; durable marker fallback | PATH shim, unconfirmed path, status-zero no-op, marker durability. | [KG:175-365,393-474] |
+| `runtime.git-orphan-double-fail.test.js` — `a marker-unrecorded commit failure leaves the still-held session lock durably flagged suspected-orphan, and a fresh process is refused with zero backend starts` | Still-held suspected-orphan lock blocks next process. | [KD:58-124] |
+| `runtime.p3-polish.test.js` — `gitCell fails fast past AT_GIT_TIMEOUT_MS on a slow clean filter, and the filter process is CONFIRMED dead before cleanup (no leaked descendant)` | Git invocation timeout and descendant liveness. | [Git runtime timeout test:227-313](../../../dev/test/process/kill-tree/runtime.p3-polish.test.js#L227) |
+| `runtime.sysdir-resolution.test.js` — `claude worker: with the last-resort literal sabotaged to a nonexistent drive, a real timeout tree-kill is still CONFIRMED (loader-derived resolution)`; `git supervisor: with the last-resort literal sabotaged, the slow filter still dies and the kill reads CONFIRMED (loader-derived resolution)` | Loader-derived system directory resolution; Git case is Windows-only. | [KS:74-221] |
+
+The engine-level test checks the real lock location, `.agents/_meta/a/locks/main.json`, and verifies both that it is absent and that `.agents/_meta/a/locks/main.json.orphan-suspected` is absent after confirmed kill. The sandbox helper sets `agentsRoot` to `<tmp>/.agents` (`backend-harness.js:54-62`); `metaDir('a')` and `lockPath()` construct the location (`state/paths.js:16-18,216,219`; `locks-core/session.js:8-10`). [UVerdict:63-93] [stub harness:54-62](../../../dev/test/helpers/backend-harness.js#L54) [state paths:16-18,216,219](../../../skills/agent-new/assets/lib/foundation/state/paths.js#L16) [session locks:8-10](../../../skills/agent-new/assets/lib/coordination/locks-core/session.js#L8)
+
+**Known weak oracle (inference from fixture):** `call timeout kills the whole process tree` has no readiness handshake proving the grandchild spawned before its parent’s 1-second timeout; it waits for a marker that the grandchild would write 2.5 seconds after its own start. If it never launched, missing marker alone would pass. This is not an observed test failure or runtime assertion. [UKill:32-66]
+
+Load matters to timing assertions: history says process tests ran slowly under CPU caps; `675f9db` raised process-test/cleanup deadlines, and `023fe92` widened slow-filter startup windows from 3s to 20s and p3-polish from 1.2s to 8s (with a matching upper bound) after timeout preceded PID-file readiness. These are test-fixture timing fixes, not proof of a product regression. [675f9db,023fe92] The Git runtime tests explicitly capture PID and verify death before cleanup, and caution never to signal a confirmed-dead PID again. [KG:202-225] [KS:136-150]
+
+## Real CLI due diligence: report only what is known
+
+The checklist has five empirical items, and applies to Claude too. `a2c6666` reports six real CLI calls by its implementing agent (about $0.02): session continuity after changing cwd, refusal of writes outside the cell and reads in `_meta`, a reported cost, `launchFailed`, and `orphanPossible:false` after forced kill. These are historical agent-reported checks, not independently rerun here; `CONTRIBUTING` and `SECURITY` explicitly limit the claim. [R:148-190] [CONTRIBUTING:85-95] [SECURITY:27-34] [a2c6666]
+
+| Checklist | Evidence status; do not overclaim |
+|---|---|
+| 1. Session continuity | Partial reported check: continuity after cwd change. No record of testing mangled IDs, fork semantics, or current native-session migration; no adapter-side continuity probe is visible. [R:154-160] [C:73-76,163-173] [a2c6666] |
+| 2. Restricted-mode containment | Partial reported check: outside-cell write and `_meta` read refusal. Not a comprehensive sibling relative-path read and write matrix, and not proof of Bash boundary assurance. Backend header calls Bash denies accident guard rails, not a security boundary. [R:162-167] [E:10-31] [a2c6666] |
+| 3. Reported cost | Partial reported numeric cost. `call.js` marks `costAvailable` true for any numeric value, including 0; no recorded test of subscription/flat-rate structural zero under production billing. [R:169-173] [C:151-173] [a2c6666] |
+| 4. Hard timeout | Selected reported `launchFailed` and confirmed forced-kill verdict. No record of full mid-write salvage behavior on each platform or every timeout/failure mode. [R:175-181] [C:37-50,111-145] [a2c6666] |
+| 5. Concrete model used | Unverified. Response has no observed-model field; it returns the requested model only to CLI args and maps no actual-used model from JSON. README’s blanket “satisfies every item” at `R:189-190` is unsupported by this item and conflicts with `R:183-187`. [C:52-56,163-173] |
+
+For a future empirical record, retain the five checklist items as separate rows and identify exactly what was exercised. A test of session resume is not a test of fork; a numeric cost is not a test of structural zero; tool-level path denial is not a test of Bash containment; a kill verdict is not a complete cross-platform salvage test; requested model is not observed model. The checklist itself defines those distinctions. [R:154-187]
+
+Do not turn the `a2c6666` record into “all five checks passed”: the commit only lists selected checks, and repository contributor/security documentation explicitly says the full checklist is not empirically verified. [a2c6666] [CONTRIBUTING:85-95] [SECURITY:27-34]
+
+Continuity history is mixed-era evidence: current `a2c6666` reports a successful cross-cwd check, while historical plan §23.2 describes a failed move because native Claude session files were cwd-keyed and manually copied. The plan itself says it predates current code; versions and exact setups are not documented enough to reconcile them. Do not treat either as universal: backend does not implement migration or probe continuity. [plan:1314-1343] [design README:3-10] [a2c6666] The current CLI receives `--resume <id>` and optional `--fork-session`; that shows requested behavior, not proof of migration or continuity in every environment. [C:73-76]
+
+## History: fixes and source discrepancies
+
+- `bd7721f3abc073551d8e91059d386b323e0f7018` is the recovered engine baseline; its Git runner already contains `!tk.error && confirmTreeGone(pid)`. There are no separate Git Round 17–19 commits in the runner’s `--follow` history. Do not invent per-round hashes. [bd7721f] [G:232-240]
+- `a2c6666a27314056f5c45ae33058875d1337c9a7` restores the protected Claude backend from transcripts and splits modules; its commit says the recovered version had regressed to `taskkill status === 0 && confirmTreeGone`, and fixes this to independent PID confirmation. This was a replayed-source fix, not a separate Git implementation commit. [a2c6666] [E:33-45] [W:80-102]
+- `15166bddbad69d754308ac6a382e0e76c8e30a75` centralizes owned-process cleanup and documents why confirmed-dead Windows PIDs must never be signaled again. [15166bd] [dev/test/helpers/process-cleanup.js:51-73,86-133]
+- `f45fd2eab0e3cdc4a85ab135af00c39ef75272e0` fixes the orphan-verdict test’s lock path after page review found its release assertions checked the wrong location. [f45fd2e]
+- `96f23960897d1519278d723674b3bc9ba657b952` sets `pids.claude = 0` after confirmed ESRCH, so `finally` skips signaling a potentially reused PID. [96f2396]
+- `675f9db18624f6e044577a0b608a9dffe34eba7d` increases time budgets under machine contention; `023fe92ceb2eee9c8055c1224601ab94b93725cc` gives Git filter fixtures time to report readiness: 3s to 20s, and p3-polish 1.2s to 8s with a matching upper bound. [675f9db] [023fe92]
+- `c6566172315ed8053553f4ebef654648c470bfcd` raises CI job timeout to 30 minutes after a historically recorded 583s (9.7m) full suite on hosted Linux Node 24; Windows was slower. This is recorded duration, not a measurement for this page. [c656617]
+- Git resolver history is documented in current source and `CHANGELOG`; current taskkill path comes from loader records, not `SystemRoot`, PATH, cwd or a runtime env override. [G:101-167] [W:179-224] [CHANGELOG:64-79]
+- `opts.js:23-28` says a very large literal overflows to Infinity; its test explicitly notes `999999999999h` is finite and instead exceeds the 24-hour cap. Actual overflow case is generated from 309 digits. Follow behavior/test, not the inaccurate example comment. [O:19-35] [UUnits:56-64]
+- Historical design notes are reasoning only; their preamble calls paths and implementation details outdated. [design README:3-10] [plan:1-36]
+
+## Focused verification commands (not run for this page)
+
+Use only when a future change warrants them. Process tests may be slow and Windows-specific; the suite README recommends sequential execution and a capped wrapper on Windows. Do not point tests at a user tree or invoke a paid backend. [P:18-31] [CONTRIBUTING:24-39]
+
+```sh
+node --test dev/test/unit/backend/claude-units.test.js
+node --test dev/test/unit/backend/claude-watchdog.test.js
+node --test dev/test/unit/backend/claude-timeout-kill.test.js
+node --test dev/test/unit/backend/claude-orphan-verdict.test.js
+node --test dev/test/unit/backend/claude-exe-hijack.test.js
+node --test dev/test/process/kill-tree/lib-git.kill-confirmation.test.js
+node --test dev/test/process/kill-tree/runtime.p3-polish.test.js
+node --test dev/test/process/kill-tree/runtime.git-orphan-double-fail.test.js
+node --test dev/test/process/kill-tree/runtime.sysdir-resolution.test.js
+node --test dev/test/process/accounting/process-cleanup.test.js
+```
+
+These are suggested future commands, not results. A real-Claude checklist run is separately billed, environment-specific empirical work; record CLI version, OS, exact checklist legs, outcomes, and whether independently rerun. Do not infer certification from stub tests, unit coverage, or CI configuration. [CONTRIBUTING:33-39,85-95] [SECURITY:27-34]
+
+Before a backend/supervisor change, map which owner holds the invariant: backend contract/worker for CLI calls, Git runner/orphan module for bookkeeping Git, lifecycle/locks for admission and recovery. Keep their duplicated tree-kill logic and output contracts synchronized only when the change truly applies to both; do not mechanically copy one implementation’s test seam or watchdog shape into the other. [E:33-37] [C:91-136] [G:1-8,319-345] [Q:194-220]
+
+A safe change review should verify the pre-call versus post-spawn classification, the exact kill verdict propagation, the no-signal-after-confirmed-death rule, and the matching unit plus real-process fixture. Windows-only taskkill behavior needs Windows evidence; POSIX process-group behavior needs POSIX evidence. A skipped platform leg is not a verified leg. [R:75-102] [W:80-115] [UWatch:35-386] [P:18-23]
+
+Keep tests deterministic and scoped to owned temporary children. For kill tests, use a readiness signal before timeout and an owned PID liveness check after the claimed kill; never make absence of a later side effect the only proof that a grandchild existed. Existing timeout test has the readiness gap noted above. [dev/test/helpers/process-cleanup.js:1-3,51-73](../../../dev/test/helpers/process-cleanup.js#L1) [UKill:32-66]
+
+## Updating this page
+
+Update this guide when contract, entrypoint/module layout, supervision, Git runner behavior, or empirical evidence changes. Recheck both embedded worker sources and their separate test paths; do not assume the two kill implementations remain identical. Keep observed results separate from inference, and scope real-CLI claims to exact version/platform/checklist legs. The embedded worker source is not included in coverage; `check:embedded` parses embedded JavaScript but is not a runtime kill test. [CONTRIBUTING:33-39] [W:1-239] [G:70-287]

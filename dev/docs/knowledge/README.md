@@ -1,0 +1,38 @@
+# Module knowledge pages
+
+One page per area, written for a developer who is about to change that area and has not seen the
+project's history. They hold what the code and tests do not say by themselves: invariants and what
+protects them, traps, why decisions were made, how to check a change, and what is still unknown.
+
+| Page | Area |
+| --- | --- |
+| [coordination.md](coordination.md) | Session locks, process identity and reclaim, cost journal, metadata, orphan outcome |
+| [backend.md](backend.md) | Claude CLI adapter, process supervision and tree kill, the Git runner next to it |
+| [tests.md](tests.md) | Test runner, coverage and structure gates, process-test cleanup and timing, CI lessons |
+
+## Rules for a page
+
+- Every claim points at something checkable: file and lines, a test name, or a commit hash. What is
+  not confirmed is written as unknown, not smoothed over.
+- A page is at most 300 lines. Source and test references that are line ranges go stale first; fix
+  them when you touch the page.
+- No machine-specific paths.
+- Pages are English like the rest of the public documentation. `../design/` holds older notes in
+  Russian; they are history, and a page must say so when it relies on them.
+
+## Keeping a page current
+
+- A change that alters an invariant, a platform behavior, a timing, or a gate updates the page in
+  the same commit, or in the next one.
+- A page review that finds the code or a test disagreeing with its own comment is a finding, not a
+  footnote: fix it with a regression test first, then record the history on the page. The first
+  reviews produced three fixes this way: the next-call budget estimate, a lock-release assertion
+  that looked at the wrong path, and a cleanup that signaled an already dead PID.
+- Verification commands on a page are pointers. Do not claim a result that was not run, and keep
+  platform and CI evidence apart from source reading.
+
+## Driving a keeper agent
+
+A page can be maintained by a long-lived agent that owns the area. Tell it what changed by commit
+hash and ask it to bring the page in line; it reads the diff itself. Keep its scope to its own page:
+it reads product code and tests but does not edit them, and the parent verifies and commits.

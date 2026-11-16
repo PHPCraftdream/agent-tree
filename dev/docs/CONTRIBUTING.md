@@ -65,6 +65,9 @@ ignored local tool-data directories at the repository root.
 - `dev/scripts/` contains test discovery and repository checks; tests live under
   `dev/test/`. `dev/archive/system-install.zip` and the design notes in
   `dev/docs/design/` are historical references.
+- `dev/docs/knowledge/` has one page per area (coordination, backend, tests):
+  invariants, traps, decisions, and how to check a change. Read the page before
+  changing that area and update it with the change; its README lists the rules.
 
 ## Verification record
 

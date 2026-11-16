@@ -1,0 +1,300 @@
+# Coordination module: newcomer guide
+
+This page describes the current implementation and separates it from recovered history. Coordination
+protects per-session ownership, shared cell metadata, and cost accounting. Paths that own an admission
+or money decision refuse when required state cannot be established; observational reads and some
+bookkeeping are best-effort, so this is not a universal I/O guarantee.
+
+## Map and boundaries
+
+The coordination layer has three public facades: [locks-core][locks], [journal][journal], and
+[meta][meta-facade]. The lock implementation depends on foundation state and does not import passport
+or journal I/O. The journal uses lock primitives; metadata uses cell and root mutexes; journal storage
+uses metadata only for one-way legacy migration. Keep those directions: reversing them risks import
+cycles and duplicate shared state. The implementation boundary is documented in the
+[lock-core header][lock-header], not just in the facade.
+
+Lifecycle callers include [birth][birth], [wake/send][wake], session creation in [sessions][sessions],
+retire, close, and [compact][compact]. Paid backend calls run outside the short cell-mutex sections.
+Repository operations also take the cell mutex through [Git coordination][git-repository]. Task-brief
+read/modify/write work uses that same mutex through [work/tasks][tasks]. Lock display and force-release
+commands are separate from lock acquisition: [display classification][display-locks] and
+[command dispatch][lock-commands] live under views.
+
+`updateMeta` rereads the passport while holding the cell mutex. Mutation callbacks should apply a
+delta to that fresh state, not overwrite it with a snapshot read before the lock. `recomputeLedger`
+derives aggregate counters from sessions; last cache-read tokens are latest-observation fields, not
+sums ([metadata implementation][meta-impl]).
+
+## Lock scopes and admission
+
+A session lock protects one conversation, not the whole address. Different sessions in one cell may
+run concurrently. A lock records its backend timeout plus grace, so a long configured call is not
+mistaken for a corpse by a shorter fixed ceiling ([lock timing][lock-timing]). Acquisition uses
+exclusive `wx`. After `EEXIST`, the engine rereads for up to 200 ms, in 20 ms intervals, before
+judging content; this avoids mistaking the winner's brief empty-file window for a torn lock.
+
+A well-formed lock with a valid timestamp is reclaimable only after its ceiling and when its owner is
+proven dead. Malformed or torn content is a separate case: after the reread window it is treated as
+torn and reclaimable, including valid JSON whose `started_at` is absent or invalid. A suspected-orphan
+flag bypasses both classifications and refuses admission ([session admission][session-admission]).
+
+Cell mutexes protect shared passport and Git work; root and config mutexes protect tree-wide work
+without a cell scope. Keep these critical sections short and do not hold them across backend calls.
+Lifecycle mutexes immediately refuse with busy/exit 7 for session create or retire. Session creation
+holds its lifecycle mutex through its backend call, serializing create/retire for that cell. Birth
+holds the parent lifecycle mutex only while checking the parent and creating a per-child in-flight
+marker; the backend call runs unlocked, so sibling births can remain parallel while retire sees the
+marker and refuses. A separate root/parent mutex protects fanout and address reservation, not the
+birth call ([lifecycle callers][sessions], [birth markers][birth], [birth admission][birth-admission], [mutexes][mutex]).
+
+`withMutexAt` checks its deadline on every loop, including lost-reclaim retries. Its default timeout
+throws `MutexTimeoutError` (exit 7); `failClosed: true` returns `MUTEX_TIMEOUT` so check-then-act
+callers cannot continue without the lock. The callback is synchronous and release runs in `finally`.
+Defaults are a 30 s wait, 2 min mutex stale ceiling, 5 min lock grace, and 25 min fallback lock
+ceiling; `AT_MUTEX_WAIT_MS` is a test seam ([timing defaults][state-timing], [mutex implementation][mutex]).
+The args comment describes age-only lock staleness; admission additionally requires owner-death proof
+for a well-formed lock ([session admission][session-admission]). A timeout alone never proves the owner dead.
+
+## Process identity and reclaim
+
+Identity is tri-state: `alive`, `dead`, or `unknown`. Unknown is treated as alive. `kill(pid, 0)` with
+`ESRCH` proves the PID is absent; `EPERM` and other failures are unknown. A comparable Linux start
+time mismatch proves PID reuse. On Linux, the engine normally reads `/proc/<pid>/stat` field 22 and
+writes a v2 token when that fingerprint is available. If the fingerprint is unavailable, it falls
+back to v1 (`pid-hrtime`). Windows and other platforms also use native v1 because Node has no
+dependency-free process-start probe ([process identity][process-identity]).
+
+A native v1 token whose PID is still live reports `alive`: the engine cannot distinguish its owner
+from a reused PID. By contrast, an imported token with an uncheckable suffix, such as a legacy
+`-pin` suffix, reports `unknown` on a non-Linux platform. On Linux, a legacy suffix is compared
+with the numeric `/proc` fingerprint and a mismatch can be classified as dead.
+
+| Case | Native token or probe | Live PID classification |
+| --- | --- | --- |
+| Linux, fingerprint available | v2: `pid-hrtime-start` | `alive` if matched; `dead` if reused/mismatched |
+| Linux, fingerprint unavailable | v1 fallback: `pid-hrtime` | `alive`; PID reuse is indistinguishable |
+| Windows or other platform | native v1: `pid-hrtime` | `alive`; PID reuse is indistinguishable |
+| Imported suffixed token, non-Linux | start fingerprint cannot be checked | `unknown`, treated as alive |
+| Imported suffixed token, Linux | compare with `/proc` | mismatch may mean `dead` |
+
+A successful `kill(pid, 0)` does not make a later Linux `/proc` `ENOENT` proof of death: the
+per-invocation probe cache collapses that result to unknown. Do not describe this race as automatic
+dead-owner recovery.
+
+Reclaim creates `<path>.reclaim` with `wx`, rereads the original lock under that guard, compares the
+token, removes only the judged corpse, and recreates with `wx`. Only the guard owner releases it.
+Token-checked release prevents a second `finally` from deleting a later acquisition. This is not
+general filesystem compare-and-swap: unlink-then-create and compare-before-unlink still have races.
+The source documents why rename-as-claim was rejected after concurrent Windows renames returned
+success with empty destinations ([claim implementation][claim-path], [token release][token-release]).
+
+A hard kill inside the reclaim guard's tiny critical section can leave `.reclaim`. A parseable guard
+for the matching target can now be recovered when its owner is proven dead by `ESRCH`; this recovery
+deliberately does not verify a v2 fingerprint. A live or undeterminable owner, or a malformed guard,
+remains for inspection. One old comment still says a stranded guard is manual-only; later code
+implements the automatic dead-owner recovery, so the comment is stale ([old comment][reclaim-comment],
+[recovery][reclaim-recovery]).
+
+`.reserving` is read and written under the same parent/root mutex; malformed content is reclaimable
+because no live writer can be observed mid-write. Birth-in-flight markers are per child; dead ones
+are ignored and evicted on the next birth of that child ([markers][markers]).
+
+## Suspected-orphan outcome
+
+The orphan verdict is distinct from ordinary lock age and PID reclaim. For a backend error,
+`orphanPossible: true` means the process may still be running: mark the session lock suspected-orphan
+and keep it held. An explicit `orphanPossible: false` wins over the timeout-text fallback; the text
+fallback is used only when the field is absent, for older backends. A malformed backend return can
+still carry the raw `orphanPossible: true` signal and be classified as suspect. A normal confirmed
+failure releases the lock. Suspected-orphan state is never reclaimed automatically by age or PID
+liveness; it requires inspection and a deliberate force action ([orphan classification][orphan-result],
+[mark/release behavior][orphan-release], [manual command][lock-commands]).
+
+The two durable signals are the lock's `suspectedOrphan` field and a `<lock>.orphan-suspected`
+sidecar. If neither can be written, the lock is still left unreleased, but its on-disk state no longer
+proves the risk; the warning says not to treat the scope as safe ([orphan marking][orphan-mark]).
+Marking writes the sidecar with exclusive `wx` first, then rewrites the lock JSON; admission honors
+the sidecar even if the main lock is missing, and force-release removes both artifacts
+([sidecar admission][session-admission], [mark/release behavior][orphan-mark], [force release][lock-commands]).
+
+## Journal and metadata contracts
+
+`_meta/cost-journal.jsonl` is the source of truth for spend and unknown-cost taint. Passport ledgers
+and orphan counters are compatibility/display mirrors. A billed call gets an intent before backend
+work and a settlement afterward. An unpaired intent owned by a dead process means unknown cost;
+alive or undeterminable owners stay pending. Addressless migrated orphans and root-birth unknowns
+taint every scope ([journal contract][journal-storage], [pending classification][journal-readers], [scope readers][journal-scope-readers]).
+
+Budget admission checks trust, spend, and reservations, then appends its intent under one short
+journal-mutex hold; backend work runs after release. Migration failure, replay failure, corruption,
+unknown cost, or reservation-append failure refuses before paid work. Pending reservations count
+toward headroom. The next-call estimate averages up to eight latest settled, non-unknown, non-import
+entries in scope, floored at $0.01; it is an estimate, not a hard billing cap ([budget gate][budget]).
+
+Fixed in `cd27db7`: the estimator excludes `ack === 'accepted'` (`--unknown-accepted`) although readers
+clear unknown taint: accepted zero-cost entries no longer dilute the average, while `--cost` overrides
+count. Source: `cd27db7:skills/agent-new/assets/lib/coordination/journal/budget.js:46-52`;
+regression coverage: `cd27db7:dev/test/unit/core/budget-estimate.test.js:7-17`; [reader override][journal-override]
+still clears the unknown taint.
+
+Settlement dedupe belongs inside the append mutex; an outbox pre-check is a separate acquisition and
+can race. Replay runs before admissions and cost reads, but not under the journal mutex because
+settlement reacquires it. A first mutex timeout aborts the replay pass; a failed replay gates budget
+admission. Sidecars preserve undefined or malformed-return state, but malformed sidecars are silently
+skipped, which is a recovery risk ([outbox][outbox]).
+
+Migration publishes a marker and imports atomically. Deterministic keys make same-version partial
+completion idempotent; known spend and unknown taint import separately. There is no `fsync`; temp-file
+plus rename is the documented durability bar. An older mixed record shape has no tested cross-version
+partial-import path and may hide known spend ([migration][journal-migration]). Readers ignore an invalid
+last nonblank line, terminated or not, but invalid middle lines are corruption. Before appending, the
+writer truncates invalid unterminated garbage and preserves a valid record missing only its newline.
+It does not repair an invalid terminated tail; a later row makes it interior corruption
+([tail handling][journal-tail]).
+
+`readMeta` synthesizes legacy `sessions.main` in memory; writes preserve `session_id` as a mirror.
+Sessions use a null-prototype map. `postCallCellRetry` retries one mutex timeout. `runs.jsonl` records
+what the wrapper observed, so a missing end record does not prove the backend did not finish
+([metadata implementation][meta-impl], [runs ledger][meta-runs]).
+
+## Recovered pin proposal and three adjudicated todos
+
+The historical pin proposal was a held-open, exclusive `.pin` sidecar kernel handle, intended to
+prove owner death by closing on process exit without an OS start-time probe. Its token shape was
+`pid-hrtime-pin`. The historical test header is at
+`b54ae1e^:dev/test/process/locks/runtime.pin-lock.test.js`; this was an unmerged former-home branch,
+not current implementation. The engine today writes native v1/v2 tokens and no `.pin` sidecar
+([current test header][pin-test-header], [process tests README][process-readme]).
+
+Commit `381c78d` restored the recovered expectations as three todos. Commit `b54ae1e` adjudicated
+them, removed the todos, and changed tests rather than product code; the same behavior was already
+present in `bd7721f`. The current process-test inventory has no open todos here. These findings are
+not a new regression ([adjudication][process-readme]).
+
+In `b38802c`, pin fixtures changed from waiting for pid-file existence to waiting for the numeric
+PID via [`readPidFile`][process-cleanup-helper] (`b38802c:dev/test/helpers/process-cleanup.js:170-181`).
+The file is created before content lands; on slow Windows/Node 18, an empty read became `Number('') === 0`
+and `locks list` called the owner reclaimable instead of unknown. Thus the live-pin `unknown` case was
+fixture-race susceptible, not a production liveness regression (`b38802c:dev/test/process/locks/runtime.pin-lock.test.js:143-175`). These commit-qualified references describe those revisions, not this older checkout.
+
+1. **Fresh lock format.** The recovered case expected a fresh `-pin` token and a `.pin` sidecar.
+   Current locks use native v1/v2 tokens and create no sidecar.
+2. **Live PID with a legacy `-pin` token and no holder.** The recovered case expected reclaim. On
+   non-Linux, the uncheckable suffix makes liveness `unknown`, so admission returns busy/exit 7,
+   leaves the lock bytes untouched, and makes no backend call. Linux skips this expectation because
+   its numeric `/proc` fingerprint comparison can classify the suffix mismatch as dead. The test
+   now uses an ordinary live process, then kills it and checks reclaim. The two pin-downgrade/hook
+   tests were removed because `AT_PIN_NOT_ENFORCED` does not exist and those tests were vacuous.
+3. **Compact after identity persistence times out twice.** The recovered exit-0 expectation was
+   unsafe. A successful archive retry does not restore the rebirth identity: the old ID is archived
+   but remains current in the passport, while the paid rebirth has a distinct ID. Compact exits 9,
+   keeps a suspected-orphan lock, and the next send is refused with exit 7 and no paid call. The
+   scenario uses a third-deadline schedule, freeing the holder at about T0+91.5 s for the archive
+   retry; CPU load can shift the wall-clock timing ([compact recovery][compact],
+   [compact process test][compact-test], [process-test findings][process-readme]).
+
+The design plan's older description says Windows/PowerShell and POSIX `ps` provide start-time
+fingerprints. That is historical plan text, not the current dependency-free implementation: current
+`process.js` uses Linux `/proc` only and falls back to v1 elsewhere ([plan discrepancy][plan],
+[current probe][process-identity]).
+
+## Verification map (not run for this page)
+
+These are navigation aids, not a claim that the tests were executed now. Unit tests inject dependencies;
+process and end-to-end tests use temporary sandboxes and a local stub backend. They do not run against
+a user's agent tree or a paid backend ([contributor test safety][contributing],
+[process test setup][process-readme]).
+
+- **Unit:** process identity and token behavior in [identity.test.js][identity-test]; lock acquire,
+  orphan classification, mutexes, and reclaim in [locks.test.js][locks-test] and
+  [reclaim.test.js][reclaim-test]. Journal, metadata, and helper coverage live in
+  [journal-integration.test.js][journal-test], [meta.test.js][meta-test], and
+  [core-modules.test.js][core-modules-test]. Budget-estimator regression coverage is in
+  `cd27db7:dev/test/unit/core/budget-estimate.test.js:7-17` (that file is not in this checkout).
+- **Real-process:** session lock behavior and races in [runtime.locks.test.js][runtime-lock-test],
+  admission and retire race files under `dev/test/process/locks/`, accounting files under
+  `dev/test/process/accounting/` and `dev/test/process/cost/`, and post-call/compact scenarios under
+  `dev/test/process/postcall/`. The three adjudicated cases are in
+  [runtime.pin-lock.test.js][pin-test] and [postcall-birth-session-compact.test.js][compact-test].
+  Unit/injected coverage is not evidence that a process race was exercised.
+- **End-to-end:** lifecycle workflows with a local stub in [stub-engine.test.js][stub-e2e-test]; lock
+  display and force-release coverage is in [display-commands.test.js][display-test].
+
+The process README lists unrecovered real-process gaps, including outbox drain/bounded replay,
+uncapped-intent refusal, and mutex guard visibility ([process-test gaps][process-readme]).
+
+To run one file (not run for this page), use `node --test <specific-file>`. `npm run test:unit` and
+`npm run test:e2e` select only those respective directories; neither includes process tests. The test
+runner's `--unit` and `--e2e` scopes confirm this ([package scripts][package-tests],
+[test runner scopes][test-runner]). Process files should be run sequentially: the README also
+prescribes the capped Windows wrapper, `capc 10 node --test <file>`, and notes that compact takes
+about 100 seconds and a full file can take about 200 seconds ([process test instructions][process-run]).
+
+Historical evidence only: on Windows / Node 24, commit `b54ae1e` reports pin tests 4/4 and compact
+3/3 in about 204 seconds; Linux was not run. This is not Linux evidence and not a test run for this
+page ([reported history][process-history]). No tests, builds, linters, or runtime checks were run for
+this documentation edit.
+
+## Updating this page
+
+When lock format, platform probes, or timeouts change, update the identity/reclaim table and its tests.
+When admission, migration, or outbox behavior changes, update the money invariants and recovery gaps.
+Refresh changed line references, and record platform and run history separately from source claims.
+
+[locks]: ../../../skills/agent-new/assets/lib/coordination/locks-core.js#L1-L5
+[journal]: ../../../skills/agent-new/assets/lib/coordination/journal.js#L1-L4
+[meta-facade]: ../../../skills/agent-new/assets/lib/coordination/meta.js#L1
+[lock-header]: ../../../skills/agent-new/assets/lib/coordination/locks-core/process.js#L1-L6
+[lock-timing]: ../../../skills/agent-new/assets/lib/coordination/locks-core/process.js#L28-L40
+[state-timing]: ../../../skills/agent-new/assets/lib/foundation/state/args.js#L22-L39
+[process-identity]: ../../../skills/agent-new/assets/lib/coordination/locks-core/process.js#L69-L194
+[session-admission]: ../../../skills/agent-new/assets/lib/coordination/locks-core/session.js#L11-L81
+[mutex]: ../../../skills/agent-new/assets/lib/coordination/locks-core/mutex.js#L90-L239
+[claim-path]: ../../../skills/agent-new/assets/lib/coordination/locks-core/process.js#L197-L315
+[token-release]: ../../../skills/agent-new/assets/lib/coordination/locks-core/process.js#L382-L386
+[reclaim-comment]: ../../../skills/agent-new/assets/lib/coordination/locks-core/process.js#L232-L235
+[reclaim-recovery]: ../../../skills/agent-new/assets/lib/coordination/locks-core/process.js#L265-L379
+[markers]: ../../../skills/agent-new/assets/lib/coordination/locks-core/markers.js#L8-L99
+[orphan-result]: ../../../skills/agent-new/assets/lib/coordination/locks-core/session.js#L189-L220
+[orphan-release]: ../../../skills/agent-new/assets/lib/coordination/locks-core/session.js#L223-L246
+[orphan-mark]: ../../../skills/agent-new/assets/lib/coordination/locks-core/session.js#L149-L187
+[lock-commands]: ../../../skills/agent-new/assets/lib/views/display/locks.js#L42-L190
+[meta-impl]: ../../../skills/agent-new/assets/lib/coordination/meta/impl.js#L20-L157
+[meta-runs]: ../../../skills/agent-new/assets/lib/coordination/meta/impl.js#L305-L376
+[journal-storage]: ../../../skills/agent-new/assets/lib/coordination/journal/storage.js#L9-L49
+[journal-migration]: ../../../skills/agent-new/assets/lib/coordination/journal/storage.js#L145-L359
+[journal-tail]: ../../../skills/agent-new/assets/lib/coordination/journal/storage.js#L96-L323
+[journal-readers]: ../../../skills/agent-new/assets/lib/coordination/journal/readers.js#L171-L225
+[journal-scope-readers]: ../../../skills/agent-new/assets/lib/coordination/journal/readers.js#L31-L45
+[journal-override]: ../../../skills/agent-new/assets/lib/coordination/journal/readers.js#L231-L258
+[budget]: ../../../skills/agent-new/assets/lib/coordination/journal/budget.js#L33-L125
+[outbox]: ../../../skills/agent-new/assets/lib/coordination/journal/outbox.js#L33-L141
+[birth]: ../../../skills/agent-new/assets/lib/lifecycle/birth/impl.js#L52-L191
+[birth-admission]: ../../../skills/agent-new/assets/lib/lifecycle/birth/impl.js#L296-L336
+[wake]: ../../../skills/agent-new/assets/lib/lifecycle/wake/core.js#L78-L96
+[sessions]: ../../../skills/agent-new/assets/lib/lifecycle/session-lifecycle/sessions.js#L99-L246
+[compact]: ../../../skills/agent-new/assets/lib/lifecycle/session-lifecycle/compact.js#L8-L114
+[git-repository]: ../../../skills/agent-new/assets/lib/foundation/git/repository.js#L1-L8
+[tasks]: ../../../skills/agent-new/assets/lib/work/tasks/impl.js#L1-L14
+[display-locks]: ../../../skills/agent-new/assets/lib/views/locks-display/core.js#L16-L55
+[plan]: ../design/plan-agent-tree.md#L1399-L1410
+[pin-test-header]: ../../test/process/locks/runtime.pin-lock.test.js#L1-L2
+[pin-test]: ../../test/process/locks/runtime.pin-lock.test.js#L61-L205
+[compact-test]: ../../test/process/postcall/postcall-birth-session-compact.test.js#L225-L302
+[process-cleanup-helper]: ../../test/helpers/process-cleanup.js
+[process-readme]: ../../test/process/README.md#L3-L144
+[process-run]: ../../test/process/README.md#L18-L23
+[process-history]: ../../test/process/README.md#L123-L148
+[identity-test]: ../../test/unit/core/process/identity.test.js#L5-L30
+[locks-test]: ../../test/unit/core/process/locks.test.js#L16-L202
+[reclaim-test]: ../../test/unit/core/process/reclaim.test.js#L15-L66
+[journal-test]: ../../test/unit/core/journal-integration.test.js
+[meta-test]: ../../test/unit/lifecycle/meta.test.js
+[core-modules-test]: ../../test/unit/core/core-modules.test.js
+[runtime-lock-test]: ../../test/process/locks/runtime.locks.test.js#L65-L149
+[stub-e2e-test]: ../../test/e2e/lifecycle/stub-engine.test.js#L34-L78
+[display-test]: ../../test/e2e/interface/display-commands.test.js
+[package-tests]: ../../../package.json#L24-L31
+[test-runner]: ../../scripts/tests.js#L6-L17
+[contributing]: ../CONTRIBUTING.md#L24-L31
