@@ -89,8 +89,10 @@ export function dispatchAskReplies(result, address, meta, deps = defaultDispatch
   }
 }
 
-function taskDispatch(address, session, parsedArgs, argv, deps) {
+function taskDispatch(address, parsedArgs, argv, deps) {
   let message = deps.readStdin();
+  const session = deps.resolveSessionFlag();
+  deps.assertValidName(session);
   const briefFlags = ['task', 'task-resume', 'task-file'].filter((flag) => parsedArgs[flag] !== undefined);
   if (briefFlags.length > 1) die(`--${briefFlags.join(' / --')} are mutually exclusive: --task opens a new brief, `
     + '--task-file dispatches one `task open` already wrote, --task-resume appends a round to an open one.', 1);
@@ -182,12 +184,7 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
   validate(commandName, subName, parsedArgs, { readAgent: deps.readMeta });
   switch (commandName) {
     case 'new': return deps.cmdNew();
-    case 'send': {
-      const address = parsedArgs._[0];
-      const session = deps.resolveSessionFlag();
-      deps.assertValidName(session);
-      return taskDispatch(address, session, parsedArgs, argv, deps);
-    }
+    case 'send': return taskDispatch(parsedArgs._[0], parsedArgs, argv, deps);
     case 'up': return deps.cmdUp();
     case 'relay': return deps.cmdRelay();
     case 'tree': return deps.cmdTree();
