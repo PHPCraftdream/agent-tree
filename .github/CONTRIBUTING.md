@@ -108,5 +108,6 @@ has been empirically verified.
   a platform behavior, a timing, or a gate.
 - Do not add dependencies, lockfiles, machine-specific paths, or secrets.
 - Do not bump versions or publish; releases are the maintainer's decision.
+- Contributions are dual licensed under MIT OR Apache-2.0, as stated in the README.
 - Commit messages follow `type(scope): summary` (for example `fix(budget): ...`).
 - Report suspected vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
