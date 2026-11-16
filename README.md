@@ -1,45 +1,107 @@
 # Agent Tree
 
-This is a new repository built from the surviving Claude Code skills and engine
-sources. Its history and former npm installer were not recovered. The project is
-private and is not configured for publication.
+Agent Tree provides a persistent sub-agent engine, the Claude Code `/agent` and
+`/agent-new` skills, and the `subagent-tree` skill installer. The skills are
+instructions for Claude Code; the installer copies them into a Claude Code skills
+directory. The engine source is in `skills/agent-new/assets/` and is shared by
+both skills. The [`/agent` skill](skills/agent/SKILL.md) operates existing nodes;
+`/agent-new` creates them. Read the [`agent` skill](skills/agent/SKILL.md) and
+[`agent-new` skill](skills/agent-new/SKILL.md) for their workflows.
 
-The engine entry point is `skills/agent-new/assets/agent-tree.js`. Its modules
-live in `assets/lib/`; the default backend is `assets/backends/claude.js`.
-`skills/agent/SKILL.md` and `skills/agent-new/SKILL.md` are the Claude Code skill
-instructions. A byte-for-byte snapshot of the system installation is kept in
-`dev/archive/system-install.zip`. That installation contains an older monolithic
-engine, so the snapshot is a reference, not the current engine source.
+This private repository reconstructs the project from surviving engine and skill
+sources and recovered history. `dev/archive/system-install.zip` is an older
+monolithic installation kept as historical reference, not current source. The
+package is intentionally private; there is no publication or release workflow.
+
+## Requirements and backend calls
+
+Node.js >= 18.17.0 is required. Runtime code uses Node builtins only; there are
+no package dependencies. Engine operations that call the default Claude backend
+also require Git and the real Claude Code CLI (`claude`) on `PATH`. Those calls
+can incur charges. Inspection and other engine commands that do not invoke a
+backend do not make backend calls.
+
+## License
+
+Dual-licensed under [MIT](dev/docs/LICENSE-MIT) OR
+[Apache-2.0](dev/docs/LICENSE-APACHE).
+
+## Installer
+
+From a source checkout, these examples target a disposable directory outside the
+repository. They are examples only; no installer command is run as part of this
+documentation:
+
+```sh
+node installer/bin/subagent-tree.js install --cwd ../agent-tree-sandbox
+node installer/bin/subagent-tree.js list --cwd ../agent-tree-sandbox --json
+node installer/bin/subagent-tree.js doctor --cwd ../agent-tree-sandbox
+node installer/bin/subagent-tree.js uninstall --cwd ../agent-tree-sandbox
+```
+
+The installer CLI is separate from the engine CLI. `--cwd PATH` selects
+`PATH/.claude/skills/` and implies local scope; it may create `.claude/` there.
+`--local` is stricter and refuses unless the selected directory already has a
+`.claude/` directory. Without a scope flag, the installer defaults to the global
+`~/.claude/skills/` directory. `--global` conflicts with `--local` and `--cwd`;
+`--global` and `--local` cannot be combined.
+
+Ownership is marked by a sentinel in each skill's `SKILL.md`. A foreign skill is
+skipped, never overwritten. For a skill marked as owned, bundled files are
+atomically overwritten; extra user files are preserved. `doctor` exits `0` when
+healthy, `1` when expected files are missing, or `2` when a foreign manifest
+blocks installation; foreign status takes precedence. It checks the ownership
+marker and file presence, not file content integrity or whether a real backend
+works.
 
 ## Development
-
-Requires Node.js >= 18.17.0. There are no package dependencies.
 
 ```sh
 npm test
 npm run test:unit
 npm run test:e2e
+npm run test:coverage
 npm run check:tests
 npm run check:embedded
 npm run check:structure
-npm run test:coverage
 ```
 
-Tests are discovered recursively under `dev/test/`. Unit tests cover command
-handlers, state, budgets, journals, locks, process outcomes and lifecycle
-transitions. E2E tests invoke the real engine in temporary projects with a stub
-backend. They do not call the real Claude CLI or incur API charges.
+The runner recursively discovers `*.test.js` under `dev/test/`; tests need no
+separate registration. Unit tests exercise modules and injected failures. E2E
+tests use temporary projects and stub backends, not the real Claude CLI, so they
+do not incur backend charges. `check:tests` lists the discovered files.
 
-On Node.js 22+, the complete `test:coverage` run requires 100% line and function
-coverage for engine code and development scripts. Branch coverage is reported
-separately. Older supported Node versions still run tests and report coverage.
+On Node.js 22 and later, the complete coverage run enforces 100% line and function
+coverage for JavaScript under `skills/`, `dev/scripts/`, and `installer/lib/`.
+Embedded worker code stored inside strings and the `installer/bin/` entry point
+are not measured; branch coverage is reported separately. Older supported Node
+versions run coverage without that full-run threshold.
 
-Each code file is limited to 500 physical lines and each source directory to
-7 immediate entries. `check:structure` enforces both limits; Git metadata,
-dependencies, generated coverage files and the root-level `.rush/`,
-`worktrees/`, `.claude/` and `.agents/` folders (local tool data, ignored by
-Git) are excluded. See
-[development notes](dev/docs/CONTRIBUTING.md) for the module layout and checks.
+CI is configured for Ubuntu and Windows with Node 18.17, 20, 22, and 24. Windows
+is necessary for Windows-specific process-tree, executable-hijack, and orphan
+handling tests; some tests are platform-specific. This describes the configured
+matrix, not results from a CI run.
 
-The former installer CLI and release history are absent; this repository does
-not publish or install skills.
+`check:structure` enforces at most 500 physical lines per JavaScript/TypeScript
+file and seven immediate entries per directory. The root has exactly seven
+counted entries: `.github/`, `.gitignore`, `README.md`, `dev/`, `installer/`,
+`package.json`, and `skills/`. `dev/docs/` has six immediate entries, including
+the two license texts and changelog, within the same limit. Generated files and
+local root `.rush/`, `worktrees/`, `.claude/`, and `.agents/` data are excluded.
+
+## Source layout
+
+- `skills/agent/SKILL.md` and `skills/agent-new/SKILL.md`: Claude Code instructions.
+- `skills/agent-new/assets/agent-tree.js`: shared engine entry point.
+- `skills/agent-new/assets/commands/`: command dispatch.
+- `skills/agent-new/assets/lib/`: state, coordination, lifecycle, views, and work.
+- `skills/agent-new/assets/backends/`: backend contract and Claude implementation,
+  including its worker modules.
+- `installer/bin/` and `installer/lib/`: installer entry point and scope, source,
+  sentinel, filesystem, installation, and CLI modules.
+- `dev/test/` and `dev/scripts/`: tests and repository checks.
+- `dev/docs/`: contribution and security guidance, changelog, licenses, and
+  historical design notes.
+
+See [contributing](dev/docs/CONTRIBUTING.md), [security](dev/docs/SECURITY.md),
+and [changelog](dev/docs/CHANGELOG.md).
