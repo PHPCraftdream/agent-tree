@@ -227,9 +227,13 @@ export function sessionNew() {
       }
     }
     if (bookkeepingCause) {
-      console.error(`[agent-tree] POST-CALL BOOKKEEPING DID NOT LAND for session-new on ${address}, session "${name}" — the backend call genuinely answered and its cost is settled in the journal, but the session-identity write timed out twice against a live mutex holder: "${name}" is NOT recorded in the passport and the paid session id is recoverable only from the journal and runs.jsonl. A retry of session new with the same name will be admitted again and PAY AGAIN (the recorded identity it would clash with was never written) — that is the honest state, reported here rather than hidden. Underlying: ${bookkeepingCause.message}`);
+      if (bookkeeping.ok) {
+        console.error(`[agent-tree] POST-CALL BOOKKEEPING PARTIALLY LANDED for session-new on ${address}, session "${name}" — the backend genuinely answered, its cost is settled in the journal, and the paid call result is kept; the passport identity IS recorded. The separate cell git commit timed out twice against a live mutex holder. Session "${name}" already exists, so retrying session new with the same name will be rejected as 'already exists' without another backend call; work with the existing session. Underlying: ${bookkeepingCause.message}`);
+      } else {
+        console.error(`[agent-tree] POST-CALL BOOKKEEPING DID NOT LAND for session-new on ${address}, session "${name}" — the backend call genuinely answered and its cost is settled in the journal, but the session-identity write timed out twice against a live mutex holder: "${name}" is NOT recorded in the passport and the paid session id is recoverable only from the journal and runs.jsonl. A retry of session new with the same name will be admitted again and PAY AGAIN (the recorded identity it would clash with was never written) — that is the honest state, reported here rather than hidden. Underlying: ${bookkeepingCause.message}`);
+      }
 
-      die('[session new: DEGRADED — identity NOT recorded, backend call already paid, see warning above]', 9);
+      die(`[session new: DEGRADED — identity ${bookkeeping.ok ? 'recorded' : 'NOT recorded'}, backend call already paid, see warning above]`, 9);
     }
 
     releaseLock(address, name, sessionLockToken);
