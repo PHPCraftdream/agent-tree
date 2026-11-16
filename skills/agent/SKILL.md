@@ -148,7 +148,7 @@ with `send --task` or `task open`. Missing and unused variables are refused.
   and a contact is refused. Peer consultation targets the peer's `main` session;
   `--session` selects the caller/parent session.
 - If a consultation is partial, keep the already-paid answer. Repeating the
-  same `up`/`relay` calls the peer again; it does not deliver the saved answer.
+  same `up`/`relay` calls the peer again; it does not deliver the saved answer. See [partial-results.md](references/partial-results.md).
 - After uncertain completion, inspect `runs`, `log`, `status` and `locks list`
   before resubmitting. `UNKNOWN` means no terminal record, not proof of failure.
   A failed birth may have runs and cost records without a visible node in `tree`.
@@ -172,16 +172,16 @@ Claude adapter can leave process termination uncertain. Do not blindly repeat
 the call or force-release its lock. Administrative recovery, after the relevant
 owner is confirmed gone and the action is authorized, uses
 `locks release <address> <session-or-mutex> --force` or
-`locks clear-git-orphan <address> --force`; read the specific diagnostic first.
+`locks clear-git-orphan <address> --force`; read the specific diagnostic first. Details: [recovery.md](references/recovery.md).
 
 Unknown cost is not zero: totals are a lower bound and a capped scope can refuse
 further calls. Reconcile only with evidence using
 `cost acknowledge <id> --cost <amount>` or explicitly accepted uncertainty via
 `cost acknowledge <id> --unknown-accepted`. A failed call with a reported price
-can still be counted. Never invent a price to unblock a budget.
+can still be counted. Never invent a price to unblock a budget. Details: [cost-and-limits.md](references/cost-and-limits.md).
 
 Backend choice is fixed per session. A new named session can choose another
-backend; `compact --backend-opt` can change options for the reborn session.
+backend; `compact --backend-opt` can change options for the reborn session. See [sessions-and-compact.md](references/sessions-and-compact.md).
 Do not edit live passports or locks by hand. Use the engine's inspection and
 mutation commands. Node cells are Git-backed working directories, not a hard
 OS sandbox: backend shell access is not confined by the directory layout.
