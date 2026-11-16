@@ -1,6 +1,6 @@
 # Backend internals: Claude CLI and Git supervision
 
-Practical map of the shipped backend, its process boundary, and the separate Git bookkeeping supervisor. Current code and the backend contract are authoritative; the recovered design notes preserve reasoning, not current behavior. Evidence citations below use the aliases in the legend; line ranges refer to the checked-in files, not to this page. This page incorporates upstream fixes f45fd2e and 96f2396 read via `git show`, although this checkout may predate them; UWatch and KD citations refer to the 96f2396 snapshot, UVerdict citations to f45fd2e, and other citations to checked-in files.
+Practical map of the shipped backend, its process boundary, and the separate Git bookkeeping supervisor. Current code and the backend contract are authoritative; the recovered design notes preserve reasoning, not current behavior. Evidence citations below use the aliases in the legend; line ranges refer to the checked-in files, not to this page. This page incorporates upstream fixes fc9e2a7 and b209379 read via `git show`, although this checkout may predate them; UWatch and KD citations refer to the b209379 snapshot, UVerdict citations to fc9e2a7, and other citations to checked-in files.
 
 ## Evidence key
 
@@ -175,7 +175,7 @@ The engine-level test checks the real lock location, `.agents/_meta/a/locks/main
 
 **Known weak oracle (inference from fixture):** `call timeout kills the whole process tree` has no readiness handshake proving the grandchild spawned before its parent’s 1-second timeout; it waits for a marker that the grandchild would write 2.5 seconds after its own start. If it never launched, missing marker alone would pass. This is not an observed test failure or runtime assertion. [UKill:32-66]
 
-Load matters to timing assertions: history says process tests ran slowly under CPU caps; `675f9db` raised process-test/cleanup deadlines, and `023fe92` widened slow-filter startup windows from 3s to 20s and p3-polish from 1.2s to 8s (with a matching upper bound) after timeout preceded PID-file readiness. These are test-fixture timing fixes, not proof of a product regression. [675f9db,023fe92] The Git runtime tests explicitly capture PID and verify death before cleanup, and caution never to signal a confirmed-dead PID again. [KG:202-225] [KS:136-150]
+Load matters to timing assertions: history says process tests ran slowly under CPU caps; `675f9db` raised process-test/cleanup deadlines, and `3fbdbea` widened slow-filter startup windows from 3s to 20s and p3-polish from 1.2s to 8s (with a matching upper bound) after timeout preceded PID-file readiness. These are test-fixture timing fixes, not proof of a product regression. [675f9db,3fbdbea] The Git runtime tests explicitly capture PID and verify death before cleanup, and caution never to signal a confirmed-dead PID again. [KG:202-225] [KS:136-150]
 
 ## Real CLI due diligence: report only what is known
 
@@ -200,10 +200,10 @@ Continuity history is mixed-era evidence: current `a2c6666` reports a successful
 - `bd7721f3abc073551d8e91059d386b323e0f7018` is the recovered engine baseline; its Git runner already contains `!tk.error && confirmTreeGone(pid)`. There are no separate Git Round 17–19 commits in the runner’s `--follow` history. Do not invent per-round hashes. [bd7721f] [G:232-240]
 - `a2c6666a27314056f5c45ae33058875d1337c9a7` restores the protected Claude backend from transcripts and splits modules; its commit says the recovered version had regressed to `taskkill status === 0 && confirmTreeGone`, and fixes this to independent PID confirmation. This was a replayed-source fix, not a separate Git implementation commit. [a2c6666] [E:33-45] [W:80-102]
 - `15166bddbad69d754308ac6a382e0e76c8e30a75` centralizes owned-process cleanup and documents why confirmed-dead Windows PIDs must never be signaled again. [15166bd] [dev/test/helpers/process-cleanup.js:51-73,86-133]
-- `f45fd2eab0e3cdc4a85ab135af00c39ef75272e0` fixes the orphan-verdict test’s lock path after page review found its release assertions checked the wrong location. [f45fd2e]
-- `96f23960897d1519278d723674b3bc9ba657b952` sets `pids.claude = 0` after confirmed ESRCH, so `finally` skips signaling a potentially reused PID. [96f2396]
-- `675f9db18624f6e044577a0b608a9dffe34eba7d` increases time budgets under machine contention; `023fe92ceb2eee9c8055c1224601ab94b93725cc` gives Git filter fixtures time to report readiness: 3s to 20s, and p3-polish 1.2s to 8s with a matching upper bound. [675f9db] [023fe92]
-- `c6566172315ed8053553f4ebef654648c470bfcd` raises CI job timeout to 30 minutes after a historically recorded 583s (9.7m) full suite on hosted Linux Node 24; Windows was slower. This is recorded duration, not a measurement for this page. [c656617]
+- `fc9e2a71c1f601f014064706a18b493c848fe6ed` fixes the orphan-verdict test’s lock path after page review found its release assertions checked the wrong location. [fc9e2a7]
+- `b209379b8dd607410a05b1c0d076b791c6a86c98` sets `pids.claude = 0` after confirmed ESRCH, so `finally` skips signaling a potentially reused PID. [b209379]
+- `675f9db18624f6e044577a0b608a9dffe34eba7d` increases time budgets under machine contention; `3fbdbeaea469910a1e09fbb2805123f8f631fd0e` gives Git filter fixtures time to report readiness: 3s to 20s, and p3-polish 1.2s to 8s with a matching upper bound. [675f9db] [3fbdbea]
+- `d053662aa0e45ed2e937f4c7aac203c90bc60b63` raises CI job timeout to 30 minutes after a historically recorded 583s (9.7m) full suite on hosted Linux Node 24; Windows was slower. This is recorded duration, not a measurement for this page. [d053662]
 - Git resolver history is documented in current source and `CHANGELOG`; current taskkill path comes from loader records, not `SystemRoot`, PATH, cwd or a runtime env override. [G:101-167] [W:179-224] [CHANGELOG:64-79]
 - `opts.js:23-28` says a very large literal overflows to Infinity; its test explicitly notes `999999999999h` is finite and instead exceeds the 24-hour cap. Actual overflow case is generated from 309 digits. Follow behavior/test, not the inaccurate example comment. [O:19-35] [UUnits:56-64]
 - Historical design notes are reasoning only; their preamble calls paths and implementation details outdated. [design README:3-10] [plan:1-36]

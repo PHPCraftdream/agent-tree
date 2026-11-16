@@ -132,10 +132,10 @@ unknown cost, or reservation-append failure refuses before paid work. Pending re
 toward headroom. The next-call estimate averages up to eight latest settled, non-unknown, non-import
 entries in scope, floored at $0.01; it is an estimate, not a hard billing cap ([budget gate][budget]).
 
-Fixed in `cd27db7`: the estimator excludes `ack === 'accepted'` (`--unknown-accepted`) although readers
+Fixed in `c882d71`: the estimator excludes `ack === 'accepted'` (`--unknown-accepted`) although readers
 clear unknown taint: accepted zero-cost entries no longer dilute the average, while `--cost` overrides
-count. Source: `cd27db7:skills/agent-new/assets/lib/coordination/journal/budget.js:46-52`;
-regression coverage: `cd27db7:dev/test/unit/core/budget-estimate.test.js:7-17`; [reader override][journal-override]
+count. Source: `c882d71:skills/agent-new/assets/lib/coordination/journal/budget.js:46-52`;
+regression coverage: `c882d71:dev/test/unit/core/budget-estimate.test.js:7-17`; [reader override][journal-override]
 still clears the unknown taint.
 
 Settlement dedupe belongs inside the append mutex; an outbox pre-check is a separate acquisition and
@@ -172,11 +172,11 @@ them, removed the todos, and changed tests rather than product code; the same be
 present in `bd7721f`. The current process-test inventory has no open todos here. These findings are
 not a new regression ([adjudication][process-readme]).
 
-In `b38802c`, pin fixtures changed from waiting for pid-file existence to waiting for the numeric
-PID via [`readPidFile`][process-cleanup-helper] (`b38802c:dev/test/helpers/process-cleanup.js:170-181`).
+In `9c6b0f0`, pin fixtures changed from waiting for pid-file existence to waiting for the numeric
+PID via [`readPidFile`][process-cleanup-helper] (`9c6b0f0:dev/test/helpers/process-cleanup.js:170-181`).
 The file is created before content lands; on slow Windows/Node 18, an empty read became `Number('') === 0`
 and `locks list` called the owner reclaimable instead of unknown. Thus the live-pin `unknown` case was
-fixture-race susceptible, not a production liveness regression (`b38802c:dev/test/process/locks/runtime.pin-lock.test.js:143-175`). These commit-qualified references describe those revisions, not this older checkout.
+fixture-race susceptible, not a production liveness regression (`9c6b0f0:dev/test/process/locks/runtime.pin-lock.test.js:143-175`). These commit-qualified references describe those revisions, not this older checkout.
 
 1. **Fresh lock format.** The recovered case expected a fresh `-pin` token and a `.pin` sidecar.
    Current locks use native v1/v2 tokens and create no sidecar.
@@ -211,7 +211,7 @@ a user's agent tree or a paid backend ([contributor test safety][contributing],
   [reclaim.test.js][reclaim-test]. Journal, metadata, and helper coverage live in
   [journal-integration.test.js][journal-test], [meta.test.js][meta-test], and
   [core-modules.test.js][core-modules-test]. Budget-estimator regression coverage is in
-  `cd27db7:dev/test/unit/core/budget-estimate.test.js:7-17` (that file is not in this checkout).
+  `c882d71:dev/test/unit/core/budget-estimate.test.js:7-17` (that file is not in this checkout).
 - **Real-process:** session lock behavior and races in [runtime.locks.test.js][runtime-lock-test],
   admission and retire race files under `dev/test/process/locks/`, accounting files under
   `dev/test/process/accounting/` and `dev/test/process/cost/`, and post-call/compact scenarios under

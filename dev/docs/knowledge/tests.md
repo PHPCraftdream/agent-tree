@@ -3,7 +3,7 @@
 This page describes the current test runner and its guardrails, not product behavior. Read
 [Contributing](../../../.github/CONTRIBUTING.md#L9-L45) first for repository-wide Node, check, and structure expectations.
 
-Source baseline: `main` at `cd27db7`; this worktree was at `81ff1e1`, so some linked lessons describe later changes.
+Source baseline: `main` at `c882d71`; this worktree was at `07085fc`, so some linked lessons describe later changes.
 
 ## Entry points and discovery
 
@@ -184,57 +184,57 @@ while racing the active engine ([setup](../../test/process/misc/wake-fresh-id.te
 [atomic write](../../test/process/misc/wake-fresh-id.test.js#L26-L36),
 [rewrite](../../test/process/misc/wake-fresh-id.test.js#L77-L85)).
 
-Commit `023fe92` records slow Git filters being killed before pidfile creation. Targeted timeout
+Commit `3fbdbea` records slow Git filters being killed before pidfile creation. Targeted timeout
 windows rose from 3,000 to 20,000ms, and in `runtime.p3-polish` from 1,200 to 8,000ms with its
 elapsed upper bound raised from 20,000 to 80,000ms. Assertions still require filter startup and
-bounded/dead process behavior ([commit](https://github.com/PHPCraftdream/agent-tree/commit/023fe92ceb2eee9c8055c1224601ab94b93725cc),
+bounded/dead process behavior ([commit](https://github.com/PHPCraftdream/agent-tree/commit/3fbdbeaea469910a1e09fbb2805123f8f631fd0e),
 [Git filter](../../test/process/kill-tree/lib-git.kill-confirmation.test.js#L196-L210),
 [p3-polish](../../test/process/kill-tree/runtime.p3-polish.test.js#L241-L284)).
 
 ### Lessons from the first CI run
 
-- **CI deadlines must reflect supported workload:** `c656617` raised the job limit from 10 to 30 minutes after
+- **CI deadlines must reflect supported workload:** `d053662` raised the job limit from 10 to 30 minutes after
   10-minute jobs were canceled; Linux/Node 24 took 583 seconds, and Windows took an operator-reported 14–17 minutes. Size the
   deadline from the slowest supported job, including process-test workload—not an idle/local sample
-  ([commit](https://github.com/PHPCraftdream/agent-tree/commit/c6566172315ed8053553f4ebef654648c470bfcd),
+  ([commit](https://github.com/PHPCraftdream/agent-tree/commit/d053662aa0e45ed2e937f4c7aac203c90bc60b63),
   [workflow](../../../.github/workflows/ci.yml#L13-L21)).
 - **Reported result, not source-derived status:** the operator's CI report says the run at
-  `81ff1e1` was 7/8 green; only Windows/Node 18.17 failed because a holder pidfile existed before
-  its PID was written. The next run's result is unknown. Commit `b38802c` adds a content-waiting
+  `07085fc` was 7/8 green; only Windows/Node 18.17 failed because a holder pidfile existed before
+  its PID was written. The next run's result is unknown. Commit `9c6b0f0` adds a content-waiting
   helper ([source](../../test/helpers/process-cleanup.js#L170-L180)).
 - **Injected Windows resolver still uses host filesystem rules:** `platform: 'win32'` selects the
   PATHEXT branch, but `accessSync(..., X_OK)` still checks host permissions; Linux fixtures without
   executable mode fail, and mode `0o755` fixes this. Platform injection does not virtualize hostFS:
   provide executable fixtures and matching lowercase PATHEXT entries, since `.EXE` yielded
   `claude.EXE` and missed the lowercase fixture on Linux
-  ([54ad9f0](https://github.com/PHPCraftdream/agent-tree/commit/54ad9f0d3439035e20789f6ffeea1520cb020952),
-  [executable-fixture fix](https://github.com/PHPCraftdream/agent-tree/commit/ed44ae36d4cad571f1d60a3928527cc3f518fcf6),
+  ([839e96f](https://github.com/PHPCraftdream/agent-tree/commit/839e96fe49aa752b55171a7a638b74a8181a148c),
+  [executable-fixture fix](https://github.com/PHPCraftdream/agent-tree/commit/869dfb314e4b11bc2cd6f61b5b1c1c8f14485550),
   [resolver](../../../skills/agent-new/assets/backends/claude/resolve-exe.js#L19-L34),
   [test](../../test/unit/backend/claude-units.test.js#L100-L116)).
 - **CRLF patch anchors:** with `autocrlf`, an LF multiline anchor matched zero times in sandbox `orphan.js`.
   Normalize CRLF to LF before `patchOnce`
-  ([81ff1e1](https://github.com/PHPCraftdream/agent-tree/commit/81ff1e1258fc0f3fb05d1028b154a1bcabd92951),
+  ([07085fc](https://github.com/PHPCraftdream/agent-tree/commit/07085fccbc365643dd99f189e2454175298e8b7b),
   [test](../../test/process/kill-tree/runtime.git-orphan-double-fail.test.js#L64-L85)).
 - **PID publication is not atomic with file creation:** `Number('')` is zero, so polling only for
   existence produced an ownerless pin-lock fixture and a `reclaimable` result instead of `unknown`.
   Wait for contents with `readPidFile`; remaining kill-tree pollers retry falsy `0`, and `trackPid` rejects
   zero, so an empty read is harmless as a signal target but can still hit the same publication race
-  ([b38802c](https://github.com/PHPCraftdream/agent-tree/commit/b38802c0227827d8b45f51a1f09f4730810dfaa6),
+  ([9c6b0f0](https://github.com/PHPCraftdream/agent-tree/commit/9c6b0f030929aee29801c42e87e207220e56cd3c),
   [helper](../../test/helpers/process-cleanup.js#L165-L181),
   [remaining readers](../../test/process/kill-tree/lib-git.kill-confirmation.test.js#L120-L125),
   [PID validation](../../test/helpers/process-cleanup.js#L165-L168),
   [also](../../test/process/kill-tree/runtime.p3-polish.test.js#L253-L261),
   [and](../../test/process/kill-tree/runtime.sysdir-resolution.test.js#L54-L61)).
-- **Assertions must target real state:** Before `f45fd2e`, the test checked `.agents/a/_meta/locks`, not the
+- **Assertions must target real state:** Before `fc9e2a7`, the test checked `.agents/a/_meta/locks`, not the
   actual `.agents/_meta/a/locks/main.json`, making “released” assertions vacuous. Negative assertions
   need real expected paths and the preconditions that make them meaningful
-  ([commit](https://github.com/PHPCraftdream/agent-tree/commit/f45fd2eab0e3cdc4a85ab135af00c39ef75272e0),
-  [corrected test](../../test/unit/backend/claude-orphan-verdict.test.js#L73-L83)). `96f2396` requires
+  ([commit](https://github.com/PHPCraftdream/agent-tree/commit/fc9e2a71c1f601f014064706a18b493c848fe6ed),
+  [corrected test](../../test/unit/backend/claude-orphan-verdict.test.js#L73-L83)). `b209379` requires
   forgetting/consuming the PID after confirmed death and forbids any later signal, including in
   `finally`, to avoid signaling a reused PID
-  ([commit](https://github.com/PHPCraftdream/agent-tree/commit/96f23960897d1519278d723674b3bc9ba657b952),
+  ([commit](https://github.com/PHPCraftdream/agent-tree/commit/b209379b8dd607410a05b1c0d076b791c6a86c98),
   [watchdog test](../../test/unit/backend/claude-watchdog.test.js#L301-L318)).
-- **New discovery changes structure headroom:** [cd27db7](https://github.com/PHPCraftdream/agent-tree/commit/cd27db770fa9f0db6f5c17e81fe3ac802a11e40b)
+- **New discovery changes structure headroom:** [c882d71](https://github.com/PHPCraftdream/agent-tree/commit/c882d71c2fbc75cbf82d6f07d0e791e0164452c6)
   adds a budget-estimate regression test; `dev/test/unit/core/` now has seven immediate children,
   its structure limit. Restructure the existing subtree rather than adding an eighth sibling
   ([test](../../test/unit/core/budget-estimate.test.js#L1-L17),
