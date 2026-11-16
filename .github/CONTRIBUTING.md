@@ -1,10 +1,10 @@
 # Contributing
 
-Thanks for helping improve Agent Tree. The repository reconstructs a persistent
-sub-agent engine, its Claude Code skills, and the `subagent-tree` installer from
-surviving source and recovered history. Preserve the current module boundaries,
-add regression tests for behavior changes, and do not treat historical material
-as the current implementation.
+Thanks for helping improve Agent Tree, a persistent sub-agent engine with its
+Claude Code skills and the `subagent-tree` installer. Preserve the current
+module boundaries, add regression tests for behavior changes, and treat
+`dev/docs/design/` and `dev/archive/` as history, not as the current
+implementation. Open an issue before a large change.
 
 Node.js >= 18.17.0 is required. Runtime code and tests use Node builtins only;
 keep runtime and tests dependency-free and do not add lockfiles.
@@ -35,8 +35,8 @@ included in coverage. On Node 22 and later, the full `test:coverage` run enforce
 100% line and function coverage across `skills/**/*.js`, `dev/scripts/*.js`, and
 `installer/lib/**/*.js`. It does not measure `installer/bin/` or embedded worker
 strings. Branch coverage is reported separately. CI is configured for Ubuntu and
-Windows on Node 18.17, 20, 22, and 24; configuration is not evidence that every
-matrix job has completed successfully.
+Windows on Node 18.17, 20, 22, and 24; the Actions tab shows the current
+results of that matrix.
 
 Keep JavaScript and TypeScript files within 500 physical lines and directories
 within seven immediate entries. The root is at its seven-entry limit, so place
@@ -91,9 +91,22 @@ documentation update:
   are the commit's agent-reported checks, not an independent rerun or complete
   backend certification.
 
-CI is configured to run the checks across Ubuntu/Windows and Node 18.17/20/22/24.
-Other OS/Node 18/20/22 verification was delegated to CI; its logs were not
-inspected here. This contribution does not assert that all backends or every
-item in the [backend due-diligence checklist](../../skills/agent-new/assets/backends/README.md)
-has been empirically verified. No tests or backend checks were run for this
-documentation update.
+CI runs the checks across Ubuntu/Windows and Node 18.17/20/22/24; the Actions
+tab shows the current results and is the record for those jobs, not this file.
+Nothing here asserts that all backends or every item in the
+[backend due-diligence checklist](../skills/agent-new/assets/backends/README.md)
+has been empirically verified.
+
+## Pull requests
+
+- Open an issue first for a large or behavior-changing proposal.
+- Add or update tests for the change; fix any failing or flaky test in the same
+  change, and find the mechanism rather than raising a timeout blindly.
+- Run `npm test` and `npm run check:structure`; run `npm run test:coverage` on
+  Node 22 or later. Process tests that kill process trees are Windows-specific.
+- Update the matching page in `dev/docs/knowledge/` when you change an invariant,
+  a platform behavior, a timing, or a gate.
+- Do not add dependencies, lockfiles, machine-specific paths, or secrets.
+- Do not bump versions or publish; releases are the maintainer's decision.
+- Commit messages follow `type(scope): summary` (for example `fix(budget): ...`).
+- Report suspected vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).

@@ -297,4 +297,4 @@ Refresh changed line references, and record platform and run history separately 
 [display-test]: ../../test/e2e/interface/display-commands.test.js
 [package-tests]: ../../../package.json#L24-L31
 [test-runner]: ../../scripts/tests.js#L6-L17
-[contributing]: ../CONTRIBUTING.md#L24-L31
+[contributing]: ../../../.github/CONTRIBUTING.md#L24-L31

@@ -1,7 +1,9 @@
 # Security Policy
 
-This is a private source repository. Report suspected issues privately to the
-maintainer rather than opening a public issue.
+Report suspected vulnerabilities privately with **Report a vulnerability** on this
+repository's Security tab (GitHub private vulnerability reporting), not in a
+public issue. Only the latest `main` is supported: the project is pre-1.0 and is
+not published to npm.
 
 The engine can start backend processes, create Git repositories and files under
 an agent tree, and maintain journals and locks. A Git-backed cell is not an OS
@@ -31,4 +33,4 @@ reports selected real-Claude checks: session continuity, cost, and forced-kill
 handling. These are history-reported checks, not a blanket certification; the
 entire backend due-diligence checklist has not been empirically verified. See
 [contributing](CONTRIBUTING.md) for the verification record and the
-[backend due-diligence checklist](../../skills/agent-new/assets/backends/README.md).
+[backend due-diligence checklist](../skills/agent-new/assets/backends/README.md).

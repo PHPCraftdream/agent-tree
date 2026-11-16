@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Refreshed package-ready source, contribution, and security documentation.
 - Restored the subagent-tree installer and its unit/process tests, the agent reference files, and historical design notes.
 - Added entry-dispatch parity comparison against a transcription of the original.
+- Added per-area knowledge pages under `dev/docs/knowledge/`.
+- Added community files under `.github/`: code of conduct, issue and pull request templates, and Dependabot for GitHub Actions. `CONTRIBUTING.md` and `SECURITY.md` moved there from `dev/docs/`; CI now cancels superseded runs.
 
 ### Changed
 

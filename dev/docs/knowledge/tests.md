@@ -1,7 +1,7 @@
 # Tests infrastructure
 
 This page describes the current test runner and its guardrails, not product behavior. Read
-[Contributing](../CONTRIBUTING.md#L9-L45) first for repository-wide Node, check, and structure expectations.
+[Contributing](../../../.github/CONTRIBUTING.md#L9-L45) first for repository-wide Node, check, and structure expectations.
 
 Source baseline: `main` at `cd27db7`; this worktree was at `81ff1e1`, so some linked lessons describe later changes.
 
@@ -27,7 +27,7 @@ for a null code) ([tests.js](../../scripts/tests.js#L8-L18), [launch](../../scri
 Unit tests are under `dev/test/unit/`, CLI workflow tests under `dev/test/e2e/`, and real-engine
 child-process scenarios under `dev/test/process/`. E2E and process fixtures use local stub
 backends and temporary projects; contributor guidance forbids testing against a user's agent tree
-or invoking a paid backend ([Contributing](../CONTRIBUTING.md#L24-L31),
+or invoking a paid backend ([Contributing](../../../.github/CONTRIBUTING.md#L24-L31),
 [process README](../../test/process/README.md#L1-L16)).
 
 ## Coverage and static checks
@@ -39,7 +39,7 @@ only Node 22+ receives include patterns for `skills/**/*.js`, `dev/scripts/*.js`
 coverage on each configured Node version, but Node 18/20 do not receive those include patterns or
 thresholds. Branch coverage is reported separately; `installer/bin/` and embedded worker strings
 are outside the documented coverage set ([CI](../../../.github/workflows/ci.yml#L20-L29),
-[Contributing](../CONTRIBUTING.md#L33-L39)).
+[Contributing](../../../.github/CONTRIBUTING.md#L33-L39)).
 
 `check:embedded` parses JavaScript stored in string arrays, which ordinary source parsing cannot
 inspect. Both Git supervisor and Claude worker are required targets; missing, malformed, or
@@ -78,7 +78,7 @@ clean CI ([structure.js](../../scripts/structure.js#L6-L27),
 [b289c031](https://github.com/PHPCraftdream/agent-tree/commit/b289c0318190c56694fd5c77865eca3240e4db42),
 [c532e427](https://github.com/PHPCraftdream/agent-tree/commit/c532e427f1c8158f96d6feb7496527e537caacb4)). The root is at its seven-entry
 limit, so put additions in an existing subtree where appropriate
-([Contributing](../CONTRIBUTING.md#L41-L45)).
+([Contributing](../../../.github/CONTRIBUTING.md#L41-L45)).
 
 ## Protection / focused checks
 
@@ -266,7 +266,7 @@ partial cases, so this is an incomplete recovery inventory rather than an exhaus
 
 Documented verification commands (not run for this page) are `npm test`, `npm run test:unit`,
 `npm run test:e2e`, `npm run test:coverage`, `npm run check:tests`, `npm run check:embedded`, and
-`npm run check:structure` ([Contributing](../CONTRIBUTING.md#L12-L22)). For slow/load-sensitive
+`npm run check:structure` ([Contributing](../../../.github/CONTRIBUTING.md#L12-L22)). For slow/load-sensitive
 work, run one process file at a time; process files can take about 200 seconds, and compact
 includes roughly 100 seconds of timeout/retry work ([process README](../../test/process/README.md#L18-L23)).
 The commands below are documentation only; do not run them as part of editing this page:
@@ -281,7 +281,7 @@ capc 10 node --test dev/test/process/postcall/postcall-birth-session-compact.tes
 ```
 
 This page's research did not execute tests, builds, linters, or CI. Configuration and commit
-messages are source/history evidence, not new pass claims ([Contributing](../CONTRIBUTING.md#L69-L72),
+messages are source/history evidence, not new pass claims ([Contributing](../../../.github/CONTRIBUTING.md#L69-L72),
 [CI](../../../.github/workflows/ci.yml#L12-L30)).
 
 ## Maintenance

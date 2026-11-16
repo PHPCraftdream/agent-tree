@@ -1,5 +1,7 @@
 # Agent Tree
 
+[![CI](https://github.com/PHPCraftdream/agent-tree/actions/workflows/ci.yml/badge.svg)](https://github.com/PHPCraftdream/agent-tree/actions/workflows/ci.yml)
+
 Agent Tree provides a persistent sub-agent engine, the Claude Code `/agent` and
 `/agent-new` skills, and the `subagent-tree` skill installer. The skills are
 instructions for Claude Code; the installer copies them into a Claude Code skills
@@ -8,10 +10,30 @@ both skills. The [`/agent` skill](skills/agent/SKILL.md) operates existing nodes
 `/agent-new` creates them. Read the [`agent` skill](skills/agent/SKILL.md) and
 [`agent-new` skill](skills/agent-new/SKILL.md) for their workflows.
 
-This private repository reconstructs the project from surviving engine and skill
-sources and recovered history. `dev/archive/system-install.zip` is an older
-monolithic installation kept as historical reference, not current source. The
-package is intentionally private; there is no publication or release workflow.
+## Status
+
+Early (0.x) and developed in the open. The code was rebuilt from earlier sources;
+that history is in the [changelog](dev/docs/CHANGELOG.md) and the notes under
+`dev/docs/design/`, and `dev/archive/system-install.zip` is an older monolithic
+installation kept as reference, not current source. The package is marked
+`private` and is not published to npm; there is no release workflow yet.
+
+## What it looks like
+
+Once the skills are installed, you work through them from Claude Code. Each agent
+is a node in `.agents/` inside your project, with its own charter, notes, and
+cost and depth limits, and it keeps its Claude session between calls:
+
+```text
+/agent-new backend --role "owns backend architecture"
+/agent-new backend/db --role "owns schema and migrations"
+/agent send backend/db --task schema
+/agent tree
+/agent cost
+```
+
+Creating an agent and sending it work call a real model and can cost money; the
+[`agent` skill](skills/agent/SKILL.md) lists every command.
 
 ## Requirements and backend calls
 
@@ -79,16 +101,15 @@ Embedded worker code stored inside strings and the `installer/bin/` entry point
 are not measured; branch coverage is reported separately. Older supported Node
 versions run coverage without that full-run threshold.
 
-CI is configured for Ubuntu and Windows with Node 18.17, 20, 22, and 24. Windows
-is necessary for Windows-specific process-tree, executable-hijack, and orphan
-handling tests; some tests are platform-specific. This describes the configured
-matrix, not results from a CI run.
+CI runs on Ubuntu and Windows with Node 18.17, 20, 22, and 24 (see the badge and
+the Actions tab). Windows is necessary for the Windows-specific process-tree,
+executable-hijack, and orphan handling tests; some tests are platform-specific.
 
 `check:structure` enforces at most 500 physical lines per JavaScript/TypeScript
 file and seven immediate entries per directory. The root has exactly seven
 counted entries: `.github/`, `.gitignore`, `README.md`, `dev/`, `installer/`,
-`package.json`, and `skills/`. `dev/docs/` has seven immediate entries, including
-the two license texts, changelog, and `knowledge/`, at the same limit. Generated
+`package.json`, and `skills/`. `dev/docs/` holds the license texts, changelog,
+`design/`, and `knowledge/`. Generated
 files and local root `.rush/`, `worktrees/`, `.claude/`, `.agents/`, and `docs/`
 data are excluded.
 
@@ -103,9 +124,10 @@ data are excluded.
 - `installer/bin/` and `installer/lib/`: installer entry point and scope, source,
   sentinel, filesystem, installation, and CLI modules.
 - `dev/test/` and `dev/scripts/`: tests and repository checks.
-- `dev/docs/`: contribution and security guidance, changelog, licenses,
-  historical design notes, and `knowledge/`, per-area pages (coordination,
-  backend, tests) to read before changing that area.
+- `dev/docs/`: changelog, licenses, historical design notes, and `knowledge/`,
+  per-area pages (coordination, backend, tests) to read before changing that area.
+- `.github/`: CI, contribution and security guidance, code of conduct, and issue
+  and pull request templates.
 
-See [contributing](dev/docs/CONTRIBUTING.md), [security](dev/docs/SECURITY.md),
-and [changelog](dev/docs/CHANGELOG.md).
+See [contributing](.github/CONTRIBUTING.md), [security](.github/SECURITY.md),
+[code of conduct](.github/CODE_OF_CONDUCT.md), and [changelog](dev/docs/CHANGELOG.md).
