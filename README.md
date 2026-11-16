@@ -68,8 +68,10 @@ npm run check:structure
 
 The runner recursively discovers `*.test.js` under `dev/test/`; tests need no
 separate registration. Unit tests exercise modules and injected failures. E2E
-tests use temporary projects and stub backends, not the real Claude CLI, so they
-do not incur backend charges. `check:tests` lists the discovered files.
+and process tests use temporary projects and stub backends, not the real Claude
+CLI, so they do not incur backend charges; the process tests start the real
+engine as child processes and are slower (see `dev/test/process/README.md`).
+`check:tests` lists the discovered files.
 
 On Node.js 22 and later, the complete coverage run enforces 100% line and function
 coverage for JavaScript under `skills/`, `dev/scripts/`, and `installer/lib/`.

@@ -22,10 +22,13 @@ npm run check:structure
 ```
 
 Tests are discovered recursively under `dev/test/` by the `*.test.js` suffix;
-there is no separate registration list. Put unit tests in `dev/test/unit/` and
-CLI/process workflows in `dev/test/e2e/`. `check:tests` lists the files the runner
-finds. E2E tests use local stub backends and temporary projects. Never run tests
-against a user's agent tree or invoke a paid backend.
+there is no separate registration list. Put unit tests in `dev/test/unit/`,
+CLI workflows in `dev/test/e2e/`, and tests that run the real engine as child
+processes (tree kill, locks, accounting) in `dev/test/process/`; see its
+README. `check:tests` lists the files the runner finds. E2E and process tests use
+local stub backends and temporary projects. Fixtures signal only processes they
+started, through `dev/test/helpers/process-cleanup.js`. Never run tests against a
+user's agent tree or invoke a paid backend.
 
 `check:embedded` parses JavaScript embedded in strings; that source is not
 included in coverage. On Node 22 and later, the full `test:coverage` run enforces
