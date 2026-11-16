@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- License metadata and package file inclusion for `dev/docs/LICENSE-MIT`, `dev/docs/LICENSE-APACHE`, and this changelog.
+- License metadata and package file inclusion for `LICENSE-MIT`, `LICENSE-APACHE` (repository root), and this changelog.
+- `check:structure` now applies the seven-entry limit to folders and code files only; docs, configs, and licenses no longer count.
 - Refreshed package-ready source, contribution, and security documentation.
 - Restored the subagent-tree installer and its unit/process tests, the agent reference files, and historical design notes.
 - Added entry-dispatch parity comparison against a transcription of the original.

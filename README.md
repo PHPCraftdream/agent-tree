@@ -45,8 +45,7 @@ backend do not make backend calls.
 
 ## License
 
-Dual-licensed under [MIT](dev/docs/LICENSE-MIT) OR
-[Apache-2.0](dev/docs/LICENSE-APACHE).
+Dual-licensed under [MIT](LICENSE-MIT) OR [Apache-2.0](LICENSE-APACHE).
 
 ## Installer
 
@@ -105,13 +104,11 @@ CI runs on Ubuntu and Windows with Node 18.17, 20, 22, and 24 (see the badge and
 the Actions tab). Windows is necessary for the Windows-specific process-tree,
 executable-hijack, and orphan handling tests; some tests are platform-specific.
 
-`check:structure` enforces at most 500 physical lines per JavaScript/TypeScript
-file and seven immediate entries per directory. The root has exactly seven
-counted entries: `.github/`, `.gitignore`, `README.md`, `dev/`, `installer/`,
-`package.json`, and `skills/`. `dev/docs/` holds the license texts, changelog,
-`design/`, and `knowledge/`. Generated
-files and local root `.rush/`, `worktrees/`, `.claude/`, `.agents/`, and `docs/`
-data are excluded.
+`check:structure` enforces limits on code: at most 500 physical lines per
+JavaScript/TypeScript file and seven folders and code files per directory. Docs,
+configs, licenses, and other data files do not count toward the entry limit.
+Generated files and local root `.rush/`, `worktrees/`, `.claude/`, `.agents/`, and
+`docs/` data are excluded.
 
 ## Source layout
 
@@ -124,7 +121,7 @@ data are excluded.
 - `installer/bin/` and `installer/lib/`: installer entry point and scope, source,
   sentinel, filesystem, installation, and CLI modules.
 - `dev/test/` and `dev/scripts/`: tests and repository checks.
-- `dev/docs/`: changelog, licenses, historical design notes, and `knowledge/`,
+- `dev/docs/`: changelog, historical design notes, and `knowledge/`,
   per-area pages (coordination, backend, tests) to read before changing that area.
 - `.github/`: CI, contribution and security guidance, code of conduct, and issue
   and pull request templates.

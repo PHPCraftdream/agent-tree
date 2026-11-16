@@ -36,8 +36,8 @@
   "files": [
     "installer/",
     "skills/",
-    "dev/docs/LICENSE-MIT",
-    "dev/docs/LICENSE-APACHE",
+    "LICENSE-MIT",
+    "LICENSE-APACHE",
     "dev/docs/CHANGELOG.md"
   ],
   "engines": {

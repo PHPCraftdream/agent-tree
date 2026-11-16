@@ -38,11 +38,11 @@ strings. Branch coverage is reported separately. CI is configured for Ubuntu and
 Windows on Node 18.17, 20, 22, and 24; the Actions tab shows the current
 results of that matrix.
 
-Keep JavaScript and TypeScript files within 500 physical lines and directories
-within seven immediate entries. The root is at its seven-entry limit, so place
-new material in an appropriate existing subtree. Run `npm run check:structure`
-before handing off changes. The checker excludes generated directories and the
-ignored local tool-data directories at the repository root.
+Keep JavaScript and TypeScript files within 500 physical lines and each
+directory within seven folders and code files; docs, configs, and licenses do not
+count toward that limit. Run `npm run check:structure` before handing off
+changes. The checker excludes generated directories and the ignored local
+tool-data directories at the repository root.
 
 ## Source layout
 

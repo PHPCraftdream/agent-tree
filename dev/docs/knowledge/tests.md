@@ -64,20 +64,20 @@ imports unless isolation is needed and coverage behavior is understood.
 ## Structure guard
 
 `check:structure` walks the filesystem, not the Git index. It ignores `.git`, `node_modules`, and
-`coverage` at every depth; checks each directory's immediate counted entries against 7; and checks
+`coverage` at every depth; checks each directory's immediate folders and code files against 7 (docs, configs, licenses, and other data files are not counted); and checks
 `.js`, `.cjs`, `.mjs`, and `.ts` files against 500 physical lines. A final newline adds no line;
 empty files count as zero. Symlinks produce an error and are not traversed
-([structure.js](../../scripts/structure.js#L5-L35),
-[structure tests](../../test/unit/tooling/structure.test.js#L15-L23)).
+([structure.js](../../scripts/structure.js#L5-L40),
+[structure tests](../../test/unit/tooling/structure.test.js#L15-L34)).
 
 `.rush`, `worktrees`, `.claude`, `.agents`, and `docs` are excluded only as immediate children of
 the repository root; same-named folders deeper down are inspected. These root-only exclusions keep
 ignored local tool data from making filesystem scans fail on otherwise clean local trees, unlike
-clean CI ([structure.js](../../scripts/structure.js#L6-L27),
-[structure tests](../../test/unit/tooling/structure.test.js#L37-L47),
+clean CI ([structure.js](../../scripts/structure.js#L6-L32),
+[structure tests](../../test/unit/tooling/structure.test.js#L46-L56),
 [b289c031](https://github.com/PHPCraftdream/agent-tree/commit/b289c0318190c56694fd5c77865eca3240e4db42),
-[c532e427](https://github.com/PHPCraftdream/agent-tree/commit/c532e427f1c8158f96d6feb7496527e537caacb4)). The root is at its seven-entry
-limit, so put additions in an existing subtree where appropriate
+[c532e427](https://github.com/PHPCraftdream/agent-tree/commit/c532e427f1c8158f96d6feb7496527e537caacb4)). Only folders and code files
+are counted, so a root-level license or doc file needs no free slot
 ([Contributing](../../../.github/CONTRIBUTING.md#L41-L45)).
 
 ## Protection / focused checks
@@ -88,8 +88,8 @@ check was run for this page.
 - [runner.test.js](../../test/unit/tooling/runner.test.js#L19-L32) protects discovery/scope and
   invalid-option behavior; [lines 34–64](../../test/unit/tooling/runner.test.js#L34-L64) protect
   Node-version coverage flags, exit-code propagation, and launch errors.
-- [structure.test.js](../../test/unit/tooling/structure.test.js#L15-L35) protects file/directory
-  limits and ignored metadata; [lines 37–75](../../test/unit/tooling/structure.test.js#L37-L75)
+- [structure.test.js](../../test/unit/tooling/structure.test.js#L15-L44) protects file/directory
+  limits, what counts toward them, and ignored metadata; [lines 46–84](../../test/unit/tooling/structure.test.js#L46-L84)
   cover root-only exclusions, deterministic discovery, symlinks, and command results.
 - [embedded.test.js](../../test/unit/tooling/embedded.test.js#L10-L45) protects parsing failures,
   required production targets, and checking both embedded workers.
@@ -238,7 +238,7 @@ bounded/dead process behavior ([commit](https://github.com/PHPCraftdream/agent-t
   adds a budget-estimate regression test; `dev/test/unit/core/` now has seven immediate children,
   its structure limit. Restructure the existing subtree rather than adding an eighth sibling
   ([test](../../test/unit/core/budget-estimate.test.js#L1-L17),
-  [guard](../../scripts/structure.js#L15-L20)).
+  [guard](../../scripts/structure.js#L13-L24)).
 
 A stale comment remains: the post-call file says “300000ms leaves real headroom,” but its describe
 timeout is 900,000ms ([comment and value](../../test/process/postcall/postcall-birth-session-compact.test.js#L94-L102)).

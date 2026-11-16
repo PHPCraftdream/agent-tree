@@ -17,10 +17,19 @@ test('counts physical lines and folder entries at their boundaries', (t) => {
   for (let i = 0; i < 7; i++) writeFileSync(join(root, `${i}.js`), '// line\n'.repeat(500));
   assert.deepEqual(checkStructure(root), []);
   writeFileSync(join(root, '0.js'), '// line\n'.repeat(500) + '// last');
-  writeFileSync(join(root, 'eighth.txt'), '');
+  writeFileSync(join(root, 'eighth.js'), '');
   assert.deepEqual(checkStructure(root), [
-    '.: 8 entries (limit 7)', '0.js: 501 lines (limit 500)',
+    '.: 8 folders and code files (limit 7)', '0.js: 501 lines (limit 500)',
   ]);
+});
+
+test('the entry limit counts folders and code files, not docs or data files', (t) => {
+  const root = fixture(t);
+  for (let i = 0; i < 7; i++) mkdirSync(join(root, `dir${i}`));
+  for (const name of ['README.md', 'LICENSE-MIT', 'package.json', '.gitignore', 'data.yml']) writeFileSync(join(root, name), '');
+  assert.deepEqual(checkStructure(root), []);
+  mkdirSync(join(root, 'dir7'));
+  assert.deepEqual(checkStructure(root), ['.: 8 folders and code files (limit 7)']);
 });
 
 test('checks nested folders and ignores generated metadata', (t) => {
