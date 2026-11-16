@@ -14,7 +14,7 @@ import {
   runEngine,
   readStubCalls,
 } from '../../helpers/backend-harness.js';
-import { assertChildAlive, createChildTracker, probeChild, stopChild } from '../../helpers/process-cleanup.js';
+import { assertChildAlive, createChildTracker, probeChild, readPidFile, stopChild } from '../../helpers/process-cleanup.js';
 
 const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
 const startCalls = (sb) => readStubCalls(sb.dir).filter((r) => r.ev === 'start').length;
@@ -72,8 +72,7 @@ describe('agent-tree runtime locks', () => {
 
       // Real live holder process
       const { proc, pidFile } = spawnHolder(tracker, sb.dir, 60000);
-      await waitFor(() => existsSync(pidFile), { desc: 'holder pid file' });
-      pid = Number(readFileSync(pidFile, 'utf8').trim());
+      pid = await readPidFile(pidFile);
       assert.ok(pid > 0);
       assert.doesNotThrow(() => assertChildAlive(proc), 'holder should be alive');
 
@@ -159,8 +158,7 @@ describe('agent-tree runtime locks', () => {
       const { proc: p, pidFile } = spawnHolder(tracker, sb.dir, 50);
       proc = p;
       const holderClosed = new Promise((resolve) => proc.once('close', resolve));
-      await waitFor(() => existsSync(pidFile), { desc: 'holder pid file' });
-      const deadPid = Number(readFileSync(pidFile, 'utf8').trim());
+      const deadPid = await readPidFile(pidFile);
       await holderClosed;
       proc = null;
       try { assertChildAlive(p); assert.fail('holder should have exited'); } catch { /* gone */ }

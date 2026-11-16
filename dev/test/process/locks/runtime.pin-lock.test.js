@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeSandbox, runEngine, runEngineAsync, readStubCalls } from '../../helpers/backend-harness.js';
-import { createChildTracker, probeChild, stopChild } from '../../helpers/process-cleanup.js';
+import { createChildTracker, probeChild, readPidFile, stopChild } from '../../helpers/process-cleanup.js';
 
 const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
 const locksDir = (sb, addr) => join(sb.agentsRoot, '_meta', addr, 'locks');
@@ -70,8 +70,7 @@ describe('agent-tree runtime locks: legacy pin-token compatibility and native pr
 
       // Ordinary live process: the old token is compatibility data, not a claimed .pin handle.
       holder = spawnHolder(tracker, sb.dir, 120000);
-      await waitFor(() => existsSync(holder.pidFile), { desc: 'holder pid file' });
-      const holderPid = Number(readFileSync(holder.pidFile, 'utf8').trim());
+      const holderPid = await readPidFile(holder.pidFile);
       const lockBody = legacyPinLock(holderPid);
       mkdirSync(locksDir(sb, 'a'), { recursive: true });
       writeFileSync(lockPath(sb, 'a', 'main'), lockBody);
@@ -149,8 +148,7 @@ describe('agent-tree runtime locks: legacy pin-token compatibility and native pr
     try {
       assert.equal(runEngine(sb.dir, ['new', 'a', '--role', 'r']).status, 0);
       const holder = spawnHolder(tracker, sb.dir, 60000);
-      await waitFor(() => existsSync(holder.pidFile), { desc: 'holder pid file' });
-      const livePid = Number(readFileSync(holder.pidFile, 'utf8').trim());
+      const livePid = await readPidFile(holder.pidFile);
       mkdirSync(locksDir(sb, 'a'), { recursive: true });
       const lockBody = legacyPinLock(livePid);
       writeFileSync(lockPath(sb, 'a', 'main'), lockBody);
@@ -182,8 +180,7 @@ describe('agent-tree runtime locks: legacy pin-token compatibility and native pr
     try {
       assert.equal(runEngine(sb.dir, ['new', 'a', '--role', 'r']).status, 0);
       const { proc, pidFile } = spawnHolder(tracker, sb.dir, 60000);
-      await waitFor(() => existsSync(pidFile), { desc: 'holder pid file' });
-      const corpsePid = Number(readFileSync(pidFile, 'utf8').trim());
+      const corpsePid = await readPidFile(pidFile);
       await stopChild(proc);
       let gone = false;
       for (let i = 0; i < 50 && !gone; i++) {

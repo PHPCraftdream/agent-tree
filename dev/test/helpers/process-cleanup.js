@@ -2,6 +2,7 @@
 // caller. PID refs are ONLY for owned fixture descendants read from tmpdir
 // pidfiles whose provenance the caller has checked; they are not PID discovery.
 import { ChildProcess, spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { win32 } from 'node:path';
 import { performance } from 'node:perf_hooks';
 
@@ -164,6 +165,19 @@ export function createChildTracker() {
 function validPid(pid) {
   // Exclude zero/negative process-group targets, coercions, and this process.
   return Number.isInteger(pid) && pid > 0 && pid <= 0x7fffffff && pid !== process.pid;
+}
+
+/** A pid file exists before its content lands (create, then write): wait for the number itself. */
+export async function readPidFile(path, { cap = 30000, interval = 50 } = {}) {
+  const started = Date.now();
+  for (;;) {
+    try {
+      const text = readFileSync(path, 'utf8').trim();
+      if (/^[0-9]+$/.test(text)) return Number(text);
+    } catch { /* not created yet */ }
+    if (Date.now() - started > cap) throw new Error('timed out waiting for a pid in ' + path);
+    await new Promise((resolve) => setTimeout(resolve, interval));
+  }
 }
 
 /** Only call for an owned fixture descendant PID from a verified tmpdir file. */

@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeSandbox, runEngine } from '../../helpers/backend-harness.js';
-import { createChildTracker } from '../../helpers/process-cleanup.js';
+import { createChildTracker, readPidFile } from '../../helpers/process-cleanup.js';
 
 const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
 
@@ -56,8 +56,7 @@ describe('agent-tree runtime liveness-cost', () => {
     try {
       assert.equal(runEngine(sb.dir, ['new', 'a', '--role', 'r', '--budget', '0.05']).status, 0);
       const { pidFile } = spawnHolder(sb.dir, 60000, tracker);
-      await waitFor(() => existsSync(pidFile), { desc: 'holder pid file' });
-      const sleeperPid = Number(readFileSync(pidFile, 'utf8').trim());
+      const sleeperPid = await readPidFile(pidFile);
 
       const journal = join(sb.agentsRoot, '_meta', 'cost-journal.jsonl');
       mkdirSync(join(sb.agentsRoot, '_meta'), { recursive: true });
