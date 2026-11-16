@@ -1,0 +1,253 @@
+# Changelog
+
+All notable changes to this reconstruction are documented here.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- License metadata and package file inclusion for `dev/docs/LICENSE-MIT`, `dev/docs/LICENSE-APACHE`, and this changelog.
+- Refreshed package-ready source, contribution, and security documentation.
+- Restored the subagent-tree installer and its unit/process tests, the agent reference files, and historical design notes.
+- Added entry-dispatch parity comparison against a transcription of the original.
+
+### Changed
+
+- Modularized the engine and added structure and coverage gates.
+- Shared skill invocation and workflow documentation now describe the common engine.
+- Added `assets/package.json` so copied ES modules load on Node 18.
+- Restored the protected Claude backend. On Windows, its kill verdict uses independent spawned-root-PID death confirmation rather than `taskkill` exit status; it does not enumerate every descendant.
+- Made the embedded worker syntax check mandatory.
+
+### Fixed
+
+- Restored reading stdin before session resolution in `send`.
+
+## Prior-package Unreleased (historical; never published)
+
+The following recovered changelog is preserved as a historical prior-package record, not as a statement of current capabilities. Its old package name, release pipeline, explicit test registration, paths, and other implementation claims are historical and do not describe this reconstruction's current capabilities. The dated `0.1.0` entry below is a historical date from that record, not a publication.
+
+### Changed
+
+- **Renamed the package to `skill-subagent-tree` and the CLI command to
+  `subagent-tree`** (previously `agent-tree` for both). The plain `agent-tree`
+  name is owned on npm by an unrelated project that also targets Claude Code
+  and that also installs a binary called `agent-tree`, so keeping either name
+  meant publishing was impossible and a global install of both would silently
+  overwrite one command with the other. The on-disk sentinel is deliberately
+  unchanged (`<!-- agent-tree:v1 -->`): renaming it would make every
+  already-installed file read as foreign.
+
+### Added
+
+- Repository, homepage, bugs and keywords metadata; `CHANGELOG.md` is now part
+  of the published tarball.
+- `CONTRIBUTING.md` and `SECURITY.md`.
+- CI (`.github/workflows/ci.yml`) running the suite on Linux **and** Windows
+  across Node 18.17/20/22/24, plus a packaging job that smoke-installs from the
+  built tarball. Windows coverage is not cosmetic: the process-tree kill,
+  executable-hijack and git-orphan tests skip themselves on other platforms.
+- A release pipeline (`.github/workflows/release.yml`): publishing a GitHub
+  Release tagged `vX.Y.Z` runs the full suite on both platforms, refuses to
+  continue if the tag and `package.json` disagree or the version already
+  exists on npm, smoke-installs the exact tarball being published, and then
+  runs `npm publish --provenance`.
+- `npm run check:tests` — fails when a test file is not registered in the
+  `test` script (the script lists every file explicitly, so an unregistered
+  one would never run).
+
+### Fixed
+
+- **A successful process-tree kill could be reported as unconfirmed, failing a
+  healthy cell closed.** The verdict was `!tk.error && tk.status === 0 &&
+  confirmTreeGone(pid)`, so a nonzero `taskkill` status short-circuited the
+  independent verification entirely. But `taskkill /T` walks the tree
+  leaf-first, and an intermediate process that exits on its own once its child
+  dies (git after a failed required filter, and the shell it ran that filter
+  through) is already gone when `taskkill` reaches it — `taskkill` reports
+  ACCESS_DENIED for it and exits nonzero (observed: 255) having killed the
+  whole tree. The cell was then flagged `git-suspected-orphan` and every
+  subsequent git operation on it refused until a human ran `locks
+  clear-git-orphan --force`, for a kill that had actually succeeded. Round 18
+  established that a `0` status does not prove a kill; the mirror is equally
+  true, so the status now decides nothing in either direction and only
+  `confirmTreeGone` does. The status, spawn-error code and `taskkill` output
+  are kept and reported as diagnostics. The same one-line defect existed in the
+  `claude` backend's worker and is fixed there too.
+- **The reason a kill went unconfirmed never reached the operator.** The
+  failure path threw its own message while the supervisor's note — carrying
+  the `taskkill` status and output, or "supervision lost" — went nowhere, so
+  the instruction to confirm the process is gone and clear the flag by hand
+  came with nothing to judge from. The cause is now appended to the error.
+- **`.agents/` was not ignored by git.** Running the engine inside this
+  repository — which is a normal thing to do here — left cell memory, dialog
+  logs and the cost journal stageable by `git add .`.
+
+- **Ownership was decided per-file by byte-matching against the current
+  source tree**, so any release that touched an already-installed file made
+  `install`/`doctor` permanently misreport it as a foreign file blocking the
+  skill. Ownership is now decided solely by the manifest's sentinel — every
+  owned file is unconditionally overwritten once the manifest says the skill
+  is ours, which is what makes upgrades actually work.
+- **Pre-extraction installs used `<!-- cah-agent-tree:v1 -->`**. The standalone
+  installer now recognizes that marker as legacy ownership so `list`/`doctor`
+  do not treat the existing skills as foreign; `install` migrates them to the
+  current marker and `uninstall` can remove them safely.
+
+## [0.1.0] - 2026-09-04 (historical date; not a publication)
+
+Initial extraction from `cc-arch-hands`, the project that originally hosted
+and hardened this engine. Ships the engine as it stood after rounds of
+external review (see `docs/reviews/` for the detailed findings,
+`docs/checkpoints/` for the session-level development narrative) plus a
+fresh, self-contained installer.
+
+### Added
+
+- **`agent`/`agent-new` persistent sub-agent skills**: a backend-agnostic
+  engine that births addressable, persistently-memoried sub-agents into a
+  directory tree, each with its own git-backed cell, passport, and dialog
+  log.
+  - **Sessions**: one cell can hold many named conversations (`session
+    new`/`list`/`close`), each with its own backend and `--backend-opt` bag
+    fixed at creation; `compact` is the one place those options can change,
+    since it already mints a fresh identity under the same name.
+  - **Task lifecycle**: `task open` (prepare a brief with zero backend
+    calls), `send --task-file` (dispatch it), `send --task-resume` (append a
+    follow-up round to an open brief), `task done`/`task list`/`task
+    resolve`. A `preamble.md` (per-cell or tree-wide) is mixed into every new
+    brief, with `--task-var key=value` placeholder substitution.
+  - **Backend registry**: any `backends/<name>.js` exporting the documented
+    contract (`backends/README.md`) is auto-discovered; `claude` ships as the
+    default and reference implementation.
+  - **Run ledger** (`runs`): an append-only start/end record of every backend
+    call, distinguishing `ok`/`error`/`rejected`/`launch-failed`/`unknown`
+    outcomes — including calls whose birth failed before a passport existed.
+  - Distinct exit codes for limit refusal (2), retired/closed (6), busy (7),
+    and a name that exists on the agent but not as a session (8).
+  - `depth_max`/`fanout_max` are enforced atomically against concurrent
+    `new`: a reservation marker settles fanout and address-uniqueness under a
+    short per-parent mutex before any billed call. `budget_usd` is enforced
+    by a per-scope reservation against a durable cost journal (see below) —
+    an atomic check-and-reserve that closes the same stale-snapshot race a
+    naive check-then-call would hit, without serializing every call sharing a
+    capped scope.
+  - **Cost journal** (`_meta/cost-journal.jsonl`, tree-wide): every billed
+    call writes a paired intent (before the call) and settlement (after it
+    returns) record. An intent with no settlement is, by definition, an
+    unknown-cost call. Distinguishes a call still genuinely in flight (owning
+    process alive) from one abandoned by a crash (owning process confirmed
+    dead): only the abandoned case taints the scope's budget trust. `cost
+    acknowledge <journal-id> (--cost N | --unknown-accepted)` and `cost
+    unresolved [address] [--json]` give an operator recovery path for
+    unknown-cost entries.
+  - **`locks` CLI**: `locks list [address] [--json]` shows every open
+    session/budget/cell lock with its owning pid and a 3-state
+    live/reclaimable/unknown status; `locks release <address> <session>
+    --force` force-clears a stuck lock with no ownership check, printing a
+    loud warning naming the residual race risk; `locks clear-git-orphan
+    <address> --force` clears a cell-level git-suspected-orphan flag once an
+    operator has confirmed the possibly-orphaned process is really gone.
+  - **Lock identity is PID *and* OS-reported process start time**, not PID
+    alone — closes a PID-reuse gap where a dead process's PID could be
+    recycled by an unrelated process before a stale-lock reclaim ran.
+  - A concurrent section that's still busy after its wait ceiling **refuses**
+    (exit 7, retryable) instead of silently proceeding unguarded.
+
+### Fixed
+
+Hardening from rounds of external review, closing race conditions and
+fail-open gaps a single-process test run doesn't exercise:
+
+- **Budget gate is fail-closed, not fail-open.** `reserveBudget()`,
+  `publishJournalLocked()`, and the settlement-outbox replay all check
+  whether their journal writes actually landed and refuse the call before
+  any backend spend if they didn't.
+- **Legacy-ledger budget estimate no longer double-counts history as a
+  single call.** `budgetCallEstimateUsd()` excludes `import` settle records
+  and estimates from the average of the last 8 trusted calls instead of the
+  historical maximum.
+- **Settlement journal writes are idempotent**, closing a check-then-append
+  race where two concurrent outbox replayers could both append an identical
+  settlement line.
+- **Lock reclaim is a real single-owner protocol.** `acquireLock`/
+  `withMutexAt`/`acquireLifecycleMutex` serialize stale-lock reclaim behind
+  an exclusive-create guard file instead of a content-verify-then-unlink
+  window two concurrent reclaimers could both pass against the same corpse.
+- **A backend call that survives a Windows timeout kill (or loses its
+  supervising worker mid-call) no longer frees the session lock as cleanly
+  done.** The lock is flagged `suspected-orphan` instead — surfaced in
+  `locks list`, cleared only by `locks release --force` or `locks
+  clear-git-orphan --force`. Covers `send`, `new` (birth), and `session new`;
+  the Windows tree-kill verifies `taskkill`'s exit status instead of assuming
+  success, and resolves the system `taskkill`/PowerShell directory from the
+  OS loader (`process.report()`'s `sharedObjects`) rather than a hardcoded
+  drive letter or any environment variable, so recovery isn't tied to a `C:`
+  install.
+- A cell can be flagged **`git-suspected-orphan`** when a git supervisor
+  tree-kill during that cell's bookkeeping can't be confirmed — every
+  backend call on the address is refused before billing until an operator
+  clears it. The fallback marker (used when the primary write itself fails)
+  is scoped per-project so two different projects can never collide on it or
+  clear each other's flag, and a double marker-write failure fails closed by
+  holding the session lock as suspected-orphan rather than admitting the
+  next process next to a possibly-live orphan.
+- A concurrent writer flagging a cell mid-flight (between a call's admission
+  check and its own git commit) is caught at commit time too, not just at
+  admission — the call's already-paid answer still reaches the caller, but
+  the commit is skipped with a loud warning instead of racing an unconfirmed
+  orphan.
+- `EPERM` from a liveness probe (a live-but-inaccessible owner, e.g. a
+  privileged system process) is no longer misread as "dead" and reclaimed.
+- `session new` and `compact` whose post-call bookkeeping fails twice under
+  contention (or whose rebirth identity never lands) no longer report a
+  normal success footer for state that was never recorded — they exit 9 with
+  an explicit DEGRADED marker.
+- `up` relaying `ASK_SIBLING` to a retired/closed/busy/over-budget sibling no
+  longer discards the parent's already-paid-for answer.
+- `cost acknowledge` no longer creates a phantom `_meta/<address>/` cell for
+  a journal entry from a birth that never actually completed.
+- `tree` no longer hides root-level priced failed births behind "(no agents
+  yet)" on an otherwise-empty tree, and reports known-cost (not just
+  unknown-cost) root-level failures the same way `cost` already does.
+- **`die()`/refusals are exceptions, not `process.exit()`.** Every early-exit
+  path throws (an internal `EngineDie`, caught once at the top of CLI
+  dispatch) instead of calling `process.exit()` directly mid-function —
+  every `try/finally` (lock release, dialog salvage, passport writes) now
+  actually runs on a refusal. A launch-failed turn (the backend process never
+  even started) no longer skips this and strands a lock either.
+- **CLI flag validation is subcommand-aware.** Commands with subcommands
+  (`config`, `contacts`, `limits`, `session`, `task`) validate against a flag
+  allowlist scoped to the actual subcommand invoked.
+- **Task dispatch is admission-first.** `send --task`/`--task-resume`/
+  `--task-file` build the brief lazily, inside the same protected window as
+  the backend call itself.
+- Session maps read off a passport are defended against prototype-pollution
+  lookups (`Object.create(null)` rehydration on read, on top of the existing
+  name blacklist), and `config set`'s read-modify-write runs under its own
+  mutex, closing a lost-update race between two concurrent `config set`
+  calls.
+- **Round 10/11 hardening**: `session new`/`retire` re-check current state
+  after acquiring their lock, not just on a cold pre-lock snapshot; `retire`
+  holds every open session's lock before flipping state; `compact` passes
+  its already-held session lock through to `wake()` instead of re-acquiring
+  it; `relay`/`up` preflights the asker's own session before waking the
+  target; task-file writes reject ENOENT'd parent directories and blank
+  `--task-var` values; ask-target addresses are validated before use.
+- Smaller fixes: torn cost-journal tail normalization, atomic
+  migration-marker publish, typed post-call bookkeeping errors with one
+  bounded retry, `--cwd`/`--agents-root` relative-path resolution, and a
+  `task open` slug-clash race.
+
+No PowerShell, WMI, or any other external process is used for process-table
+enumeration anywhere in this engine — where round-19-era work briefly
+introduced one to confirm a whole process tree's death, it was reverted in
+favor of root-only confirmation (a documented, permanent tradeoff) rather
+than ship that dependency.
+
+See `docs/reviews/` for the detailed, round-by-round findings behind this
+list, and `docs/checkpoints/` for the session narrative of how each round
+was investigated and fixed.
