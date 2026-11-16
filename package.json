@@ -3,7 +3,24 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Persistent sub-agent tree engine and Claude Code skills",
+  "description": "Persistent sub-agent engine, Claude Code skills, and skill installer",
+  "author": "Marat K (PHPCraftdream)",
+  "license": "(MIT OR Apache-2.0)",
+  "keywords": [
+    "agent-tree",
+    "sub-agent",
+    "Claude Code",
+    "skills",
+    "installer"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/PHPCraftdream/agent-tree.git"
+  },
+  "bugs": {
+    "url": "https://github.com/PHPCraftdream/agent-tree/issues"
+  },
+  "homepage": "https://github.com/PHPCraftdream/agent-tree#readme",
   "scripts": {
     "test": "node dev/scripts/tests.js",
     "test:unit": "node dev/scripts/tests.js --unit",
@@ -18,7 +35,10 @@
   },
   "files": [
     "installer/",
-    "skills/"
+    "skills/",
+    "dev/docs/LICENSE-MIT",
+    "dev/docs/LICENSE-APACHE",
+    "dev/docs/CHANGELOG.md"
   ],
   "engines": {
     "node": ">=18.17.0"
