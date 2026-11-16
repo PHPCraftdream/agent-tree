@@ -307,6 +307,7 @@ describe('agent-tree backends/claude.js: spawn watchdog (heartbeat stall / start
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
       }
       assert.ok(gone, `fake claude pid ${pids.claude} is still ${lastProbe} — the planted shim was used instead of the real system taskkill`);
+      pids.claude = 0; // confirmed dead: the PID may be reused, never signal it again
     } finally {
       process.env.PATH = savedPath;
       if (savedNoCwdSearch === undefined) delete process.env.NoDefaultCurrentDirectoryInExePath;
