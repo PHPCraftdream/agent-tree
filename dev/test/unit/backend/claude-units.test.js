@@ -100,8 +100,8 @@ test('argv helpers: newline guard, abs-path comparison, sleepSync(0)', () => {
 test('findClaudeExecutable (win32 branch, any OS): PATHEXT order via injected deps', () => {
   const dir = mkdtempSync(join(tmpdir(), 'claude-resolve-inject-'));
   try {
-    writeFileSync(join(dir, 'claude.cmd'), '');
-    writeFileSync(join(dir, 'claude.exe'), '');
+    writeFileSync(join(dir, 'claude.cmd'), '', { mode: 0o755 }); // X_OK is checked on the real fs
+    writeFileSync(join(dir, 'claude.exe'), '', { mode: 0o755 });
     const deps = { env: { PATH: dir, PATHEXT: '.COM;.EXE;.BAT;.CMD' }, cwd: join(dir, '..'), platform: 'win32' };
     let r = claude.findClaudeExecutable(deps);
     // The resolver returns the PATHEXT spelling verbatim ('claude.EXE' when
