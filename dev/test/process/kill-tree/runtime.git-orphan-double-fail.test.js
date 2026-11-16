@@ -64,7 +64,8 @@ describe('agent-tree runtime: git-orphan marker double-failure fails CLOSED for 
     // Patch the sandbox's own orphan.js copy BEFORE the send under test runs:
     // (1) the primary marker write throws...
     const gitJsPath = join(sb.dir, 'assets', 'lib', 'foundation', 'git', 'orphan.js');
-    let src = readFileSync(gitJsPath, 'utf8');
+    // A Windows checkout with autocrlf has CRLF sources; the anchors below use LF.
+    let src = readFileSync(gitJsPath, 'utf8').replace(/\r\n/g, '\n');
     src = patchOnce(src,
       '    orphanDeps.writeJsonAtomic(p, body);',
       "    throw new Error('simulated EACCES: primary marker unavailable (test fault injection)');",
