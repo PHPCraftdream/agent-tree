@@ -25,7 +25,7 @@ export const AGENTS_ROOT_GLOB = toGlobPath(AGENTS_ROOT);
 // AGENTS_ROOT (verified). Not exploitable today — only the router supplies
 // addresses and already has full disk access — but agents have Bash now and
 // the deny on invoking this engine is best-effort; this is the hard
-// guarantee for the day an agent calls `new` itself (plan §7.1) — validated
+// guarantee for the day an agent calls `new` itself (dev/docs/design/plan-agent-tree.md §7.1) — validated
 // once here, not trusted to every call site.
 // Rules a name (filename or ASK(...) target) must obey beyond traversal, so
 // address segments, session names and contact aliases can't drift apart.

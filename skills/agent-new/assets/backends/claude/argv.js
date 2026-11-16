@@ -46,11 +46,11 @@ function quoteArg(a, platform = process.platform) {
 
 // Guards a bug found in testing: an embedded newline breaks cmd.exe's parsing
 // under shell:true, so flags after the \n (notably --resume) never reach claude
-// and the call quietly starts a FRESH session instead of failing (plan §9.3).
+// and the call quietly starts a FRESH session instead of failing (dev/docs/design/plan-agent-tree.md §9.3).
 function assertSingleLineArgs(claudeArgs) {
   for (const a of claudeArgs) {
     if (typeof a === 'string' && a.includes('\n')) {
-      throw new Error(`claude backend: an arg contains a newline — this breaks --resume under shell:true (see docs/plan-agent-tree.md §9.3, §17.2, §19). Arg: ${JSON.stringify(a)}`);
+      throw new Error(`claude backend: an arg contains a newline — this breaks --resume under shell:true (see dev/docs/design/plan-agent-tree.md §9.3, §17.2, §19). Arg: ${JSON.stringify(a)}`);
     }
   }
 }

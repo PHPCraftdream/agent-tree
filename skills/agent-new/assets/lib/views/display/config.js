@@ -71,7 +71,7 @@ export function cmdConfig() {
 
 // Does NOT change any limit. Only records the ask — a human (via the
 // router) decides via `limits approve`. Exit code 5 signals "pending,
-// relay upward" to whatever called this (plan §8.4).
+// relay upward" to whatever called this (dev/docs/design/plan-agent-tree.md §8.4).
 
 export function cmdRequestLimit() {
   const address = args._[0];

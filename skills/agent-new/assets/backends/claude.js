@@ -4,7 +4,7 @@
 //
 // permissionModel 'path-scoped': the only shipped backend able to grant
 // Write/Edit on one named file (charter.md) while denying the same tools on its
-// sibling in the same directory. plan §19 records why coarser classes are a real
+// sibling in the same directory. dev/docs/design/plan-agent-tree.md §19 records why coarser classes are a real
 // capability gap for this engine, not a cosmetic one.
 //
 // The REAL permission model, measured with two otherwise-identical `claude -p`

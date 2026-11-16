@@ -206,7 +206,7 @@ export function segCount(address) { return address ? address.split('/').length :
 // Walk up to the root for the nearest node that EXPLICITLY set `field`, else
 // fall back to session config. This is what lets an override at one node
 // shield its whole subtree from later `config set` changes, while nodes
-// that never set it track the session default live (plan §8.3).
+// that never set it track the session default live (dev/docs/design/plan-agent-tree.md §8.3).
 export function resolveLimit(fromAddress, field, config) {
   let cur = fromAddress;
   while (cur !== null) {
