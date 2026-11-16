@@ -3,9 +3,10 @@ import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const generated = new Set(['.git', 'node_modules', 'coverage']);
-// Git-ignored task-runner data; skipped only in the root so a real source
-// folder with the same name deeper down is still checked.
-const rootLocal = new Set(['.rush', 'worktrees']);
+// Git-ignored local tool data (task runner, Claude Code, engine agent trees);
+// skipped only in the root so a real source folder with the same name deeper
+// down is still checked.
+const rootLocal = new Set(['.rush', 'worktrees', '.claude', '.agents']);
 
 export function checkStructure(root) {
   const errors = [];

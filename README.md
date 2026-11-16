@@ -36,8 +36,9 @@ separately. Older supported Node versions still run tests and report coverage.
 
 Each code file is limited to 500 physical lines and each source directory to
 7 immediate entries. `check:structure` enforces both limits; Git metadata,
-dependencies, generated coverage files and the root-level `.rush/` and
-`worktrees/` folders (local task-runner data, ignored by Git) are excluded. See
+dependencies, generated coverage files and the root-level `.rush/`,
+`worktrees/`, `.claude/` and `.agents/` folders (local tool data, ignored by
+Git) are excluded. See
 [development notes](dev/docs/CONTRIBUTING.md) for the module layout and checks.
 
 The former installer CLI and release history are absent; this repository does

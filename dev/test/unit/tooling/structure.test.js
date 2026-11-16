@@ -36,7 +36,7 @@ test('checks nested folders and ignores generated metadata', (t) => {
 
 test('ignores local task-runner folders only at the repository root', (t) => {
   const root = fixture(t);
-  for (const name of ['.rush', 'worktrees']) {
+  for (const name of ['.rush', 'worktrees', '.claude', '.agents']) {
     mkdirSync(join(root, name));
     for (let i = 0; i < 8; i++) writeFileSync(join(root, name, `${i}.js`), '// line\n'.repeat(501));
   }
