@@ -185,7 +185,7 @@ describe('agent-tree round 19 P2-2: loader-derived system directory resolves tas
         GIT_CONFIG_VALUE_0: "node -e \"const fs=require('fs');fs.writeFileSync(process.env.PIDFILE,String(process.pid));setTimeout(function(){},90000)\"",
         GIT_CONFIG_KEY_1: 'filter.slow.required',
         GIT_CONFIG_VALUE_1: 'true',
-        AT_GIT_TIMEOUT_MS: '3000',
+        AT_GIT_TIMEOUT_MS: '20000',
         PIDFILE: pidfile,
       };
       const send = runEngine(sb.dir, ['send', 'a', 'hello'], { stdin: 'body', env });

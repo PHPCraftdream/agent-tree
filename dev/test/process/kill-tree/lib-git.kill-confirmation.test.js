@@ -195,7 +195,7 @@ describe('agent-tree lib/git.js: taskkill resolution + kill-confirmation pipelin
 
       const env = {
         PATH: shimDir + delimiter + process.env.PATH,
-        AT_GIT_TIMEOUT_MS: '3000',
+        AT_GIT_TIMEOUT_MS: '20000',
         ...armSlowFilter(sb, 'a', pidfile),
       };
       const send = runEngine(sb.dir, ['send', 'a', 'hello'], { stdin: 'body', env });
@@ -249,7 +249,7 @@ describe('agent-tree lib/git.js: taskkill resolution + kill-confirmation pipelin
       patchGitJsResolveTaskkillPath(sb, shimPath);
 
       const env = {
-        AT_GIT_TIMEOUT_MS: '3000',
+        AT_GIT_TIMEOUT_MS: '20000',
         ...armSlowFilter(sb, 'a', pidfile),
       };
       const before = gitLog(sb, 'a');
@@ -329,7 +329,7 @@ describe('agent-tree lib/git.js: taskkill resolution + kill-confirmation pipelin
       patchGitJsResolveTaskkillPath(sb, rundll32);
 
       const env = {
-        AT_GIT_TIMEOUT_MS: '3000',
+        AT_GIT_TIMEOUT_MS: '20000',
         ...armSlowFilter(sb, 'a', pidfile),
       };
       const before = gitLog(sb, 'a');

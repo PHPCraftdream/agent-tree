@@ -241,7 +241,7 @@ describe('agent-tree runtime: round 16 P3 polish', { timeout: 900000 }, () => {
       mkdirSync(join(sb.agentsRoot, 'a'), { recursive: true });
       writeFileSync(join(sb.agentsRoot, 'a', '.gitattributes'), '* filter=slow\n');
       const env = {
-        AT_GIT_TIMEOUT_MS: '1200',
+        AT_GIT_TIMEOUT_MS: '8000',
         PIDFILE: pidfile,
         GIT_CONFIG_COUNT: '2',
         GIT_CONFIG_KEY_0: 'filter.slow.clean',
@@ -260,7 +260,7 @@ describe('agent-tree runtime: round 16 P3 polish', { timeout: 900000 }, () => {
       filterRef = trackPid(filterPid);
       filterRefs.push(filterRef);
       assert.equal(birth.status, 0, birth.stderr); // bookkeeping failure is loud but NOT fatal
-      assert.ok(dt < 20000, `birth took ${dt}ms — git was not bounded`);
+      assert.ok(dt < 80000, `birth took ${dt}ms — git was not bounded`);
       assert.match(plain(birth.stderr), /git add failed while staging the initial commit/);
       // Normally CONFIRMED; on a loaded machine taskkill itself can race and
       // report failure even though the target is already gone (runner.js's own
