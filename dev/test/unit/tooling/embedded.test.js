@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseEmbedded, checkEmbedded } from '../../../scripts/check-embedded-src.js';
+import { fileURLToPath } from 'node:url';
+import { parseEmbedded, checkEmbedded, targets } from '../../../scripts/check-embedded-src.js';
 
 const anchor = 'const SRC = [';
 test('embedded source parser checks syntax and allows documented splice markers', () => {
@@ -31,4 +32,14 @@ test('embedded check reports both valid targets and failures', (t) => {
   assert.ok(messages.some((message) => message.includes('absent')));
   assert.equal(checkEmbedded(root, [['empty.js', 'SRC', anchor, true]], logger), 1);
   assert.equal(checkEmbedded(root, [['missing.js', 'SRC', anchor, true]], logger), 1);
+});
+
+test('every production embedded target is required and parses OK in the real repo', () => {
+  for (const entry of targets) assert.equal(entry[3], true, `${entry[0]} must be a required target`);
+  const root = fileURLToPath(new URL('../../../..', import.meta.url));
+  const messages = [];
+  const logger = { log: (message) => messages.push(message), error: (message) => messages.push(message) };
+  assert.equal(checkEmbedded(root, targets, logger), 0);
+  assert.equal(messages.length, targets.length);
+  for (const message of messages) assert.ok(message.includes('parses OK'), message);
 });

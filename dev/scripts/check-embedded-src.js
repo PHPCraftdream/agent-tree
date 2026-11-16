@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const targets = [
+export const targets = [
   ['skills/agent-new/assets/lib/foundation/git/runner.js', 'GIT_SUPERVISOR_SRC', 'const GIT_SUPERVISOR_SRC = [', true],
-  ['skills/agent-new/assets/backends/claude.js', 'buildWorkerSrc', 'function buildWorkerSrc(resolveTaskkillPathLines) {', false],
+  ['skills/agent-new/assets/backends/claude/worker-src.js', 'buildWorkerSrc', 'function buildWorkerSrc(resolveTaskkillPathLines) {', true],
 ];
 
 export function parseEmbedded(source, name, anchor, required = true) {
