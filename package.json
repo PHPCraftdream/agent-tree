@@ -13,6 +13,13 @@
     "check:embedded": "node dev/scripts/check-embedded-src.js",
     "check:structure": "node dev/scripts/structure.js"
   },
+  "bin": {
+    "subagent-tree": "installer/bin/subagent-tree.js"
+  },
+  "files": [
+    "installer/",
+    "skills/"
+  ],
   "engines": {
     "node": ">=18.17.0"
   }

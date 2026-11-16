@@ -1,0 +1,52 @@
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { statSync } from 'node:fs';
+
+const CLAUDE_DIR = '.claude';
+const SKILLS_SUBDIR = 'skills';
+export const SKILL_MANIFEST_LEAF = 'SKILL.md';
+
+export class StrictMissingRootError extends Error {
+  constructor(path) {
+    super(`.claude/ does not exist at the resolved working directory (refusing to create it under --local): ${path}`);
+    this.name = 'StrictMissingRootError';
+  }
+}
+
+export class Scope {
+  constructor({ global = false, strict = false, cwd = '' } = {}) {
+    this.global = global;
+    this.strict = strict;
+    this.cwd = cwd;
+  }
+
+  claudeRoot() {
+    if (this.global) {
+      return join(homedir(), CLAUDE_DIR);
+    }
+    const base = this.cwd || process.cwd();
+    const root = join(resolve(base), CLAUDE_DIR);
+    if (this.strict) {
+      let info;
+      try {
+        info = statSync(root);
+      } catch (e) {
+        if (e.code === 'ENOENT') throw new StrictMissingRootError(root);
+        throw e;
+      }
+      if (!info.isDirectory()) throw new StrictMissingRootError(root);
+    }
+    return root;
+  }
+
+  resolveSkillsDir() {
+    return join(this.claudeRoot(), SKILLS_SUBDIR);
+  }
+
+  describe() {
+    if (this.global) return 'global (~/.claude/)';
+    const base = this.cwd || '.';
+    if (this.strict) return `local-strict (${base}/.claude/, .claude must exist)`;
+    return `local (${base}/.claude/)`;
+  }
+}
