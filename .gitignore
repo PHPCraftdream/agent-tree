@@ -3,3 +3,8 @@ node_modules/
 .claude/
 coverage/
 *.tgz
+
+# /wrush task worktrees — always created here, in-tree
+/worktrees/
+# rush session data and prompt/output files
+.rush/

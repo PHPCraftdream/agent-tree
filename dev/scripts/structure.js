@@ -3,12 +3,16 @@ import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const generated = new Set(['.git', 'node_modules', 'coverage']);
+// Git-ignored task-runner data; skipped only in the root so a real source
+// folder with the same name deeper down is still checked.
+const rootLocal = new Set(['.rush', 'worktrees']);
 
 export function checkStructure(root) {
   const errors = [];
   function walk(directory) {
     const entries = readdirSync(directory, { withFileTypes: true });
-    const counted = entries.filter((entry) => !generated.has(entry.name));
+    const counted = entries.filter((entry) => !generated.has(entry.name)
+      && !(directory === root && rootLocal.has(entry.name)));
     if (counted.length > 7) {
       errors.push(`${relative(root, directory) || '.'}: ${counted.length} entries (limit 7)`);
     }

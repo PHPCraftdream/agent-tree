@@ -34,6 +34,18 @@ test('checks nested folders and ignores generated metadata', (t) => {
   assert.match(checkStructure(root)[0], /large\.cjs: 501 lines/);
 });
 
+test('ignores local task-runner folders only at the repository root', (t) => {
+  const root = fixture(t);
+  for (const name of ['.rush', 'worktrees']) {
+    mkdirSync(join(root, name));
+    for (let i = 0; i < 8; i++) writeFileSync(join(root, name, `${i}.js`), '// line\n'.repeat(501));
+  }
+  assert.deepEqual(checkStructure(root), []);
+  mkdirSync(join(root, 'nested', 'worktrees'), { recursive: true });
+  writeFileSync(join(root, 'nested', 'worktrees', 'large.js'), '// line\n'.repeat(501));
+  assert.match(checkStructure(root)[0], /nested[\\/]worktrees[\\/]large\.js: 501 lines/);
+});
+
 test('discovers nested tests deterministically', (t) => {
   const root = fixture(t);
   mkdirSync(join(root, 'nested'));
