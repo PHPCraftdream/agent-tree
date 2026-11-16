@@ -8,3 +8,5 @@ coverage/
 /worktrees/
 # rush session data and prompt/output files
 .rush/
+# local session checkpoints (checkpoint-watch); kept out of the 7-entry root
+/docs/
