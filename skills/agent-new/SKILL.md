@@ -19,8 +19,9 @@ skill.
    project's nearest ancestor containing `.claude/skills/agent-new/assets/agent-tree.js`,
    then `~/.claude/skills/agent-new/assets/agent-tree.js`. In this source repository
    it is `skills/agent-new/assets/agent-tree.js`. Reuse the chosen version for the
-   whole operation. Its `commands/`, `lib/` and `backends/` directories must also
-   be present; copying only the entrypoint is insufficient.
+   whole operation. Its `commands/`, `lib/` and `backends/` directories and the
+   adjacent `package.json` (`"type": "module"`, needed by Node before 20.19) must
+   also be present; copying only the entrypoint is insufficient.
 3. Resolve the user's target project to an absolute path called `PROJECT` and
    pass `--cwd "<PROJECT>"` on every engine command. The persistent tree lives
    in `PROJECT/.agents/`, not beside the installed skill. A relative agent address

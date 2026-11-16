@@ -21,7 +21,9 @@ run it through the host's terminal tool, and interpret its result.
    the path is `skills/agent-new/assets/agent-tree.js`. Resolve the chosen file to
    an absolute path and reuse it for the operation; do not mix installed versions.
 3. Call this resolved path `ENGINE`. The whole matching `agent-new/assets/` tree
-   is required: the entrypoint imports `commands/`, `lib/` and `backends/`.
+   is required: the entrypoint imports `commands/`, `lib/` and `backends/`, and
+   `package.json` (`"type": "module"`) must sit beside it, or Node before 20.19
+   rejects the ES-module sources.
    If the engine or its imports are missing, report the exact missing path and
    stop. Invoking `/agent-new` cannot install or repair missing engine files.
 4. Call the user's target project directory `PROJECT`. Use an explicit absolute
