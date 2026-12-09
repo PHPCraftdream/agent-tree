@@ -30,3 +30,9 @@ Two defects are yours, and the rest are probably the second one's consequence:
 If an existing test builds a tree by hand with passports and no config (it models a legacy tree), say so in your report; do not silently stamp it unless that test is about something else, in which case stamp through one shared helper. Do not touch the five slow process tests; the parent reruns the whole suite after your change and investigates whatever still fails.
 
 Report back on task #47: files changed, how the first-birth stamp decides "the tree had no nodes before" and why it is race-safe with two simultaneous first births, which tests you added, and anything unverified.
+
+---
+
+## Report (2026-12-09 16:00)
+
+Verified by the parent: merged (01b7643), format gate and migrate used live.
