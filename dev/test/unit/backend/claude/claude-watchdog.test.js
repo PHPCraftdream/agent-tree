@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-const claudeUrl = new URL('../../../../skills/agent-new/assets/backends/claude.js', import.meta.url);
+const claudeUrl = new URL('../../../../../skills/agent-new/assets/backends/claude.js', import.meta.url);
 const claude = await import(claudeUrl);
 
 const rmQuiet = (dir) => {

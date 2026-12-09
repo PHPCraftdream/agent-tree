@@ -20,18 +20,19 @@ const WORKER_STARTUP_DEADLINE_MS = 10 * 1000; // seconds are plenty for a first 
 // child demonstrably (or possibly) launched. status is null but signal is
 // deliberately non-null so it can NEVER classify as launchFailed; the
 // orphanPossible marker rides to the engine.
-function lostWorkerResult(note) {
+function lostWorkerResult(note, label) {
   return {
     status: null,
     signal: 'SIGTERM',
     stdout: '',
-    stderr: `[claude backend] ${note} — the child process may still be running.`,
-    error: Object.assign(new Error(`claude backend: ${note} — the child process may still be running.`), { code: 'EWORKERLOST' }),
+    stderr: `[${label}] ${note} — the child process may still be running.`,
+    error: Object.assign(new Error(`${label}: ${note} — the child process may still be running.`), { code: 'EWORKERLOST' }),
     orphanPossible: true,
   };
 }
 
-export function runViaWorker(cmd, { cwd, input, timeout, maxBuffer, env }, inject = {}) {
+// `label` names the calling backend in messages ("claude backend", "rush backend").
+export function runViaWorker(cmd, { cwd, input, timeout, maxBuffer, env, label = 'backend' }, inject = {}) {
   // The inject seam (round 15): the two watchdog failure modes cannot be
   // produced against a live worker — the suite injects worker source and a
   // throwing Worker constructor; production never passes it.
@@ -42,17 +43,17 @@ export function runViaWorker(cmd, { cwd, input, timeout, maxBuffer, env }, injec
     startupDeadlineMs = WORKER_STARTUP_DEADLINE_MS,
   } = inject;
   const sab = new Int32Array(new SharedArrayBuffer(16)); // [0] = done flag, [1] = worker heartbeat
-  const outPath = join(tmpdir(), `claude-backend-${randomUUID()}.json`);
+  const outPath = join(tmpdir(), `backend-call-${randomUUID()}.json`);
   let worker;
   try {
     worker = new WorkerCtor(workerSrc, {
       eval: true,
-      workerData: { cmd, cwd, input, timeout, maxBuffer, outPath, sab, env },
+      workerData: { cmd, cwd, input, timeout, maxBuffer, outPath, sab, env, label },
     });
   } catch (e) {
     // Construction failure is the one clean pre-call throw: no thread was ever
     // scheduled, provable synchronously — nothing ever ran.
-    throw new Error(`claude backend: spawn worker could not be constructed (${e.message}) — no child process was ever launched.`, { cause: e });
+    throw new Error(`${label}: spawn worker could not be constructed (${e.message}) — no child process was ever launched.`, { cause: e });
   }
   // Round 16: quiet-iteration clocks — N quiet iterations are N real intervals
   // of worker silence (LOOP_MS each). The heartbeat VALUE is integer seconds,
@@ -78,7 +79,7 @@ export function runViaWorker(cmd, { cwd, input, timeout, maxBuffer, env }, injec
           // releases the session lock while the child may still be running
           // (round-15 Finding 1). Typed possible-orphan result instead.
           worker.terminate();
-          return lostWorkerResult('spawn worker lost after spawn: heartbeat stalled without a result');
+          return lostWorkerResult('spawn worker lost after spawn: heartbeat stalled without a result', label);
         }
       } else if (quiet >= startupIterations) {
         // STARTUP DEADLINE (round 16b): terminate() is asynchronous, so "not
@@ -87,7 +88,7 @@ export function runViaWorker(cmd, { cwd, input, timeout, maxBuffer, env }, injec
         // direction; only the construction-failure throw above stays a clean
         // pre-call failure.
         worker.terminate();
-        return lostWorkerResult(`spawn worker never reported a first heartbeat within ${Math.round(startupDeadlineMs / 1000)}s — terminate() is asynchronous, so whether the worker reached its spawn cannot be proven and the child is treated as possibly launched`);
+        return lostWorkerResult(`spawn worker never reported a first heartbeat within ${Math.round(startupDeadlineMs / 1000)}s — terminate() is asynchronous, so whether the worker reached its spawn cannot be proven and the child is treated as possibly launched`, label);
       }
     }
     const r = JSON.parse(readFileSync(outPath, 'utf8'));

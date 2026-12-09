@@ -3,8 +3,8 @@
 // seam; never spawns a claude CLI. Default policy must reproduce today's argv.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as claude from '../../../../skills/agent-new/assets/backends/claude.js';
-import { systemPrompt } from '../../../../skills/agent-new/assets/lib/foundation/backend-call/prompt.js';
+import * as claude from '../../../../../skills/agent-new/assets/backends/claude.js';
+import { systemPrompt } from '../../../../../skills/agent-new/assets/lib/foundation/backend-call/prompt.js';
 
 const base = {
   cwd: 'cell', addDir: 'project', agentsRootAbs: 'project/.agents',

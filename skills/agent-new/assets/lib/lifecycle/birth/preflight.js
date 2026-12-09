@@ -4,7 +4,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  EngineDie, die, resolveBackendModule, validateBackendOpts, charterPath, metaDir,
+  EngineDie, die, resolveBackendModule, validateBackendOpts, assertRestrictionsEnforced, charterPath, metaDir,
 } from '../../foundation/state.js';
 import {
   readMeta, parentAddress, segCount, resolveLimit, readConfig, admitPolicyAtBirth,
@@ -52,6 +52,7 @@ export function preflightBirth({ address, backendName, backendOpts, forkFrom = n
   resolveBackendModule(backendName);
   validateBackendOpts(backendName, backendOpts);
   const { overrides: policyOverrides, policy: birthPolicy } = admitPolicyAtBirth(backendName, parent, config, policyArgv);
+  assertRestrictionsEnforced(backendName, birthPolicy, backendOpts);
   // Charter-injection fork, NOT a session resume: the new address is a new agent with its own cell, so it
   // inherits the SOURCE's curated charter, not its transcript. Live continuity under one identity is `session new --from`.
   let forkCharter = '';

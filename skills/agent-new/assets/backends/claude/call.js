@@ -1,7 +1,7 @@
 import { validateOpts, timeoutMs, TIMEOUT_DEFAULT_MS } from './opts.js';
 import { findClaudeExecutable } from './resolve-exe.js';
-import { quoteArg, assertSingleLineArgs, sleepSync } from './argv.js';
-import { runViaWorker } from './run-via-worker.js';
+import { quoteArg, assertSingleLineArgs, sleepSync } from '../shared/argv.js';
+import { runViaWorker } from '../shared/run-via-worker.js';
 
 // Round 15: the engine-facing shape for "the turn RAN but we could not confirm
 // its death". isError (it must NOT be treated as never-having-run) plus the
@@ -91,7 +91,7 @@ export function call({ cwd, addDir, agentsRootAbs, model, effort, systemPrompt, 
     console.error('DEBUG cwd=' + cwd);
     console.error('DEBUG cmd=' + cmd);
   }
-  const spawnOpts = { cwd, input: message, timeout, maxBuffer: 64 * 1024 * 1024 };
+  const spawnOpts = { cwd, input: message, timeout, maxBuffer: 64 * 1024 * 1024, label: 'claude backend' };
   if (env) spawnOpts.env = { ...process.env, ...env };
   let res = runWorker(cmd, spawnOpts, inject);
   // Round 15 (Findings 1/3): a lost spawn worker or unconfirmed tree kill comes

@@ -13,9 +13,9 @@ import { copyFileSync, existsSync, mkdtempSync, readdirSync, chmodSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeSandbox, runEngine } from '../../helpers/backend-harness.js';
+import { makeSandbox, runEngine } from '../../../helpers/backend-harness.js';
 
-const claudeUrl = new URL('../../../../skills/agent-new/assets/backends/claude.js', import.meta.url);
+const claudeUrl = new URL('../../../../../skills/agent-new/assets/backends/claude.js', import.meta.url);
 const claude = await import(claudeUrl);
 
 const rmQuiet = (dir) => {
@@ -65,7 +65,7 @@ describe('agent-tree backends/claude.js: round-16 orphan verdict + error-cost fi
     try {
       // OVERWRITE the harness stub with the REAL backend — this test needs the
       // real timeout tree-kill, not the stub.
-      copyFileSync(fileURLToPath(new URL('../../../../skills/agent-new/assets/backends/claude.js', import.meta.url)),
+      copyFileSync(fileURLToPath(new URL('../../../../../skills/agent-new/assets/backends/claude.js', import.meta.url)),
         join(sb.dir, 'assets', 'backends', 'claude.js'));
       const fakeDir = mkdtempSync(join(tmpdir(), 'fakeclaude-engine-orphan-'));
       writeSleepingFake(fakeDir);

@@ -24,7 +24,7 @@ const STUB_SOURCE = `// <sandbox>/assets/backends/claude.js — STUB. Never call
 import { appendFileSync } from 'node:fs';
 
 export const name = 'claude';
-export const permissionModel = 'path-scoped';
+export const permissionModel = 'path-scoped'; export const policyEnforced = ['agent_engine', 'agent_push', 'initiative'];
 
 function sleepSync(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
 

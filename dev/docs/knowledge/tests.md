@@ -121,7 +121,7 @@ cases requiring native Windows mechanisms need Windows evidence
 Windows-only guards are per case, not a blanket suite switch. Some assertions depend on Windows
 mechanisms that a POSIX fixture cannot exercise. The Claude hijack case proves actual `cmd.exe`
 cwd-before-PATH lookup of a planted `.cmd`, then proves the PATH-resolved executable wins
-([claude-exe-hijack.test.js](../../test/unit/backend/claude-exe-hijack.test.js#L29-L60)). A POSIX shell
+([claude-exe-hijack.test.js](../../test/unit/backend/claude/claude-exe-hijack.test.js#L29-L60)). A POSIX shell
 or fake resolver cannot establish that Windows `cmd.exe` behavior.
 
 Likewise, Git taskkill cases use native Windows binaries as fixtures: Robocopy as a deliberately
@@ -135,7 +135,7 @@ There is a specific sysdir caveat: its Git supervisor assertion skips off Window
 case is not skipped ([runtime.sysdir-resolution.test.js](../../test/process/kill-tree/runtime.sysdir-resolution.test.js#L74-L90),
 [Git supervisor case](../../test/process/kill-tree/runtime.sysdir-resolution.test.js#L154-L177)). The embedded worker
 branches to `taskkill` on `win32`, but otherwise calls `process.kill(-pid, 'SIGKILL')`
-([worker-src.js](../../../skills/agent-new/assets/backends/claude/worker-src.js#L80-L105)).
+([worker-src.js](../../../skills/agent-new/assets/backends/shared/worker-src.js#L81-L106)).
 So a non-Windows run of that case exercises the portable harness, not Windows loader-derived
 taskkill resolution; the actual Git/taskkill behavior still needs Windows evidence. This is a
 source-level limitation, not a claim about observed CI results.
@@ -215,8 +215,8 @@ bounded/dead process behavior ([commit](https://github.com/PHPCraftdream/agent-t
   `claude.EXE` and missed the lowercase fixture on Linux
   ([839e96f](https://github.com/PHPCraftdream/agent-tree/commit/839e96fe49aa752b55171a7a638b74a8181a148c),
   [executable-fixture fix](https://github.com/PHPCraftdream/agent-tree/commit/869dfb314e4b11bc2cd6f61b5b1c1c8f14485550),
-  [resolver](../../../skills/agent-new/assets/backends/claude/resolve-exe.js#L19-L34),
-  [test](../../test/unit/backend/claude-units.test.js#L100-L116)).
+  [resolver](../../../skills/agent-new/assets/backends/shared/resolve-exe.js#L17-L36),
+  [test](../../test/unit/backend/claude/claude-units.test.js#L100-L116)).
 - **CRLF patch anchors:** with `autocrlf`, an LF multiline anchor matched zero times in sandbox `orphan.js`.
   Normalize CRLF to LF before `patchOnce`
   ([07085fc](https://github.com/PHPCraftdream/agent-tree/commit/07085fccbc365643dd99f189e2454175298e8b7b),
@@ -235,11 +235,11 @@ bounded/dead process behavior ([commit](https://github.com/PHPCraftdream/agent-t
   actual `.agents/_meta/a/locks/main.json`, making “released” assertions vacuous. Negative assertions
   need real expected paths and the preconditions that make them meaningful
   ([commit](https://github.com/PHPCraftdream/agent-tree/commit/fc9e2a71c1f601f014064706a18b493c848fe6ed),
-  [corrected test](../../test/unit/backend/claude-orphan-verdict.test.js#L73-L83)). `b209379` requires
+  [corrected test](../../test/unit/backend/claude/claude-orphan-verdict.test.js#L73-L83)). `b209379` requires
   forgetting/consuming the PID after confirmed death and forbids any later signal, including in
   `finally`, to avoid signaling a reused PID
   ([commit](https://github.com/PHPCraftdream/agent-tree/commit/b209379b8dd607410a05b1c0d076b791c6a86c98),
-  [watchdog test](../../test/unit/backend/claude-watchdog.test.js#L301-L318)).
+  [watchdog test](../../test/unit/backend/claude/claude-watchdog.test.js#L301-L318)).
 - **New discovery changes structure headroom:** [c882d71](https://github.com/PHPCraftdream/agent-tree/commit/c882d71c2fbc75cbf82d6f07d0e791e0164452c6)
   adds a budget-estimate regression test; `dev/test/unit/core/` now has seven immediate children,
   its structure limit. Restructure the existing subtree rather than adding an eighth sibling

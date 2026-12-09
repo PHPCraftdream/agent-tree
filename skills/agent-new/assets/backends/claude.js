@@ -30,23 +30,32 @@
 // best-effort text patterns against a free-form command line. The authoritative
 // rules live in the system prompt, which agent-tree.js owns.
 //
-// Supervision internals are split across ./claude/ modules (opts, argv quoting,
-// exe resolution, the embedded worker source, the watchdog loop, and call);
-// this file is only the entry the backend registry loads. backends/claude/
-// exists because the registry treats every top-level backends/*.js as a
-// separate backend.
+// Claude-specific modules live in ./claude/ (opts, exe resolution, call); the process
+// supervision shared with other backends (argv quoting, worker, watchdog) lives in
+// ./shared/. This file is only the entry the backend registry loads. backends/claude/
+// exists because the registry treats every top-level backends/*.js as a separate backend.
+
+import { runViaWorker } from './shared/run-via-worker.js';
 
 export { validateOpts, timeoutMs } from './claude/opts.js';
 export { findClaudeExecutable } from './claude/resolve-exe.js';
-export { buildWorkerSrcForTests } from './claude/worker-src.js';
-export { runViaWorkerForTests } from './claude/run-via-worker.js';
+export { buildWorkerSrcForTests } from './shared/worker-src.js';
 export { call } from './claude/call.js';
+
+// Test seam (round 15): the claude label keeps its messages (see shared/run-via-worker.js).
+export function runViaWorkerForTests(cmd, opts, inject) {
+  return runViaWorker(cmd, { label: 'claude backend', ...opts }, inject);
+}
 export const name = 'claude';
 export const permissionModel = 'path-scoped';
 // Tree policy keys this adapter honors: the deny list (call.js) for agent_engine and
 // agent_push; initiative reaches the agent through the engine's systemPrompt, which
 // this adapter appends verbatim. Undeclared non-default keys are refused at admission.
 export const policyKeys = ['agent_engine', 'agent_push', 'initiative'];
+// Keys whose RESTRICTIVE value this adapter enforces (the denies in argv; initiative through
+// the engine prompt, which this adapter cannot bypass). Restrictive values of other keys need
+// --backend-opt policy-unenforced=ack at birth and session new.
+export const policyEnforced = ['agent_engine', 'agent_push', 'initiative'];
 // Environment this adapter passes to the spawned claude process (call()'s env,
 // agent_engine=allow only): the four AGENT_TREE_* names the engine builds.
 export const envKeys = ['AGENT_TREE_ENGINE', 'AGENT_TREE_PROJECT', 'AGENT_TREE_ADDRESS', 'AGENT_TREE_CALLER'];
