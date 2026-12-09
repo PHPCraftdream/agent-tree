@@ -89,6 +89,7 @@ npm run test:coverage
 npm run check:tests
 npm run check:embedded
 npm run check:structure
+npm run check:artifacts
 ```
 
 The runner recursively discovers `*.test.js` under `dev/test/`; tests need no

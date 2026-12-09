@@ -19,7 +19,12 @@ npm run test:coverage
 npm run check:tests
 npm run check:embedded
 npm run check:structure
+npm run check:artifacts
 ```
+
+`check:artifacts` (also run by `npm test`) checks tracked files for drift: command
+table vs dispatcher, dead links, npm references, machine-specific paths, tree
+format and skill registry. Exceptions are listed in `dev/scripts/artifacts-allowlist.js`.
 
 Tests are discovered recursively under `dev/test/` by the `*.test.js` suffix;
 there is no separate registration list. Put unit tests in `dev/test/unit/`,

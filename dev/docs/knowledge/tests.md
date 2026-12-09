@@ -1,7 +1,7 @@
 # Tests infrastructure
 
 This page describes the current test runner and its guardrails, not product behavior. Read
-[Contributing](../../../.github/CONTRIBUTING.md#L9-L45) first for repository-wide Node, check, and structure expectations.
+[Contributing](../../../.github/CONTRIBUTING.md#L9-L50) first for repository-wide Node, check, and structure expectations.
 
 Source baseline: `main` at `c882d71`; this worktree was at `07085fc`, so some linked lessons describe later changes.
 
@@ -9,10 +9,10 @@ Source baseline: `main` at `c882d71`; this worktree was at `07085fc`, so some li
 
 Package scripts map `test`, `test:unit`, `test:e2e`, `test:coverage`, `test:serial`, and `check:tests`
 to `dev/scripts/tests.js`; the other checks invoke `check-embedded-src.js` and `structure.js`
-([package.json](../../../package.json#L24-L33)). CI runs full coverage, the test inventory, embedded
-source, and structure checks on pushes to `main`, pull requests, and manual dispatch. Its matrix is
+([package.json](../../../package.json#L24-L34)). CI runs full coverage, the test inventory, embedded
+source, structure, and artifact checks on pushes to `main`, pull requests, and manual dispatch. Its matrix is
 Ubuntu/Windows × Node 18.17.0/20/22/24, with a 30-minute job timeout
-([CI](../../../.github/workflows/ci.yml#L3-L30)). Configuration is not evidence that a job passed.
+([CI](../../../.github/workflows/ci.yml#L3-L31)). Configuration is not evidence that a job passed.
 
 There is no registration list: discovery recursively sorts files, rejects symlinks, and selects
 paths ending exactly in `.test.js` ([files.js](../../scripts/files.js#L4-L14)). The default runner
@@ -29,8 +29,10 @@ files, inherited stdio/environment, and returns the child's exit code (or 1 for 
 Unit tests are under `dev/test/unit/`, CLI workflow tests under `dev/test/e2e/`, and real-engine
 child-process scenarios under `dev/test/process/`. E2E and process fixtures use local stub
 backends and temporary projects; contributor guidance forbids testing against a user's agent tree
-or invoking a paid backend ([Contributing](../../../.github/CONTRIBUTING.md#L24-L31),
+or invoking a paid backend ([Contributing](../../../.github/CONTRIBUTING.md#L29-L36),
 [process README](../../test/process/README.md#L1-L16)).
+
+`npm run check:artifacts` (`dev/scripts/artifacts.js`) checks `git ls-files` for command-table rows against the dispatcher, relative links and `#L` ranges, `npm run` names, drive and home paths, tree migration steps, the skill registry, and that the dispatcher's unknown-command message lists exactly the switch commands. `npm test` runs the same functions on the real repository (`dev/test/unit/tooling/artifacts.test.js`); exceptions are in `dev/scripts/artifacts-allowlist.js`.
 
 ## Coverage and static checks
 
@@ -41,7 +43,7 @@ only Node 22+ receives include patterns for `skills/**/*.js`, `dev/scripts/*.js`
 coverage on each configured Node version, but Node 18/20 do not receive those include patterns or
 thresholds. Branch coverage is reported separately; `installer/bin/` and embedded worker strings
 are outside the documented coverage set ([CI](../../../.github/workflows/ci.yml#L20-L29),
-[Contributing](../../../.github/CONTRIBUTING.md#L33-L39)).
+[Contributing](../../../.github/CONTRIBUTING.md#L38-L44)).
 
 `check:embedded` parses JavaScript stored in string arrays, which ordinary source parsing cannot
 inspect. Both Git supervisor and Claude worker are required targets; missing, malformed, or
@@ -80,12 +82,11 @@ clean CI ([structure.js](../../scripts/structure.js#L6-L32),
 [b289c031](https://github.com/PHPCraftdream/agent-tree/commit/b289c0318190c56694fd5c77865eca3240e4db42),
 [c532e427](https://github.com/PHPCraftdream/agent-tree/commit/c532e427f1c8158f96d6feb7496527e537caacb4)). Only folders and code files
 are counted, so a root-level license or doc file needs no free slot
-([Contributing](../../../.github/CONTRIBUTING.md#L41-L45)).
+([Contributing](../../../.github/CONTRIBUTING.md#L46-L50)).
 
 ## Protection / focused checks
 
-These focused tests protect tooling contracts; this is a map of assertions, not a claim that any
-check was run for this page.
+Focused tests protect tooling contracts; this maps assertions, not runs.
 
 - [runner.test.js](../../test/unit/tooling/runner.test.js#L19-L32) protects discovery/scope and
   invalid-option behavior; [lines 34–64](../../test/unit/tooling/runner.test.js#L34-L64) protect
@@ -270,7 +271,7 @@ partial cases, so this is an incomplete recovery inventory rather than an exhaus
 
 Documented verification commands (not run for this page) are `npm test`, `npm run test:unit`,
 `npm run test:e2e`, `npm run test:coverage`, `npm run check:tests`, `npm run check:embedded`, and
-`npm run check:structure` ([Contributing](../../../.github/CONTRIBUTING.md#L12-L22)). For slow/load-sensitive
+`npm run check:structure`, `npm run check:artifacts` ([Contributing](../../../.github/CONTRIBUTING.md#L12-L22)). For slow/load-sensitive
 work, run one process file at a time; process files can take about 200 seconds, and compact
 includes roughly 100 seconds of timeout/retry work ([process README](../../test/process/README.md#L18-L23)).
 The commands below are documentation only; do not run them as part of editing this page:
@@ -286,8 +287,8 @@ capc 10 npm run test:serial
 ```
 
 This page's research did not execute tests, builds, linters, or CI. Configuration and commit
-messages are source/history evidence, not new pass claims ([Contributing](../../../.github/CONTRIBUTING.md#L69-L72),
-[CI](../../../.github/workflows/ci.yml#L12-L30)).
+messages are source/history evidence, not new pass claims ([Contributing](../../../.github/CONTRIBUTING.md#L74-L77),
+[CI](../../../.github/workflows/ci.yml#L12-L31)).
 
 ## Maintenance
 

@@ -297,4 +297,4 @@ When admission, migration, or outbox behavior changes, update the money invarian
 [display-test]: ../../test/e2e/interface/display-commands.test.js
 [package-tests]: ../../../package.json#L24-L31
 [test-runner]: ../../scripts/tests.js#L6-L17
-[contributing]: ../../../.github/CONTRIBUTING.md#L24-L31
+[contributing]: ../../../.github/CONTRIBUTING.md#L29-L36
