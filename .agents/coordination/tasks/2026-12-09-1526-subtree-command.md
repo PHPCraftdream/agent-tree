@@ -16,3 +16,17 @@ Wanted (acceptance):
 Non-goals: no delegation; no writes; no new on-disk data; no change of `tree`/`status` output.
 
 Report back on task #32: the files you changed, the document shape in short, how the scope rule is implemented, the format confirmation, the tests you added, and anything you could not verify.
+
+---
+
+## Follow-up 1 (2026-12-09 15:37) — parent: structure clean; unit suite 508 of 513 pass; 3 fail
+
+Task #32, follow-up. The parent staged your files and ran `check:structure` (clean) and the whole unit suite serially: 513 tests, 3 fail. Same worktree, same rules (no commit, no push, no running anything).
+
+1. "parity: dies on unknown command": the frozen `dev/test/unit/entry/baseline-entry.js` carries the old `Commands: ...` text. You added `subtree` to the dispatcher message, so the baseline must list it too (same one-word fix the parent made when `migrate` was added; the baseline is a transcription of behavior, and a new command is an intended change). Update it, in the same position.
+2. "display facade exposes every read-only command": the test lists what `lib/views/display.js` exports; read it and update it for your new export, or if the facade is the wrong place for `subtree`, decide and say why.
+3. "the repository has no artifact findings": NOT yours. It reports `.agents/backend/tasks/2026-12-09-1224-tree-policy.md:12: npm script "names" is not defined`. Since shared git, node briefs are tracked by the project repository and the artifact check now reads them; the parent fixes the rule in a separate branch. Ignore this failure.
+
+Also: yes, update your own charter and notes after the merge; the parent will tell you.
+
+Report back on task #32: one short paragraph on items 1 and 2.
