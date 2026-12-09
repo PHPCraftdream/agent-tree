@@ -151,6 +151,7 @@ test('agent memory: a brief skips prose rules, a note or charter keeps them, pri
 test('agent memory: task briefs are the tasks/ files under .agents, a charter never is', () => {
   assert.equal(isBrief('.agents/tests/tasks/2026-12-09-1140-check-artifacts.md'), true);
   assert.equal(isBrief('.agents/backend/tasks/2026-12-09-1224-tree-policy.md'), true);
+  assert.equal(isBrief('.agents/backend/tasks/done/2026-12-09-1224-tree-policy.md'), true);
   assert.equal(isBrief('.agents/tests/charter.md'), false);
   assert.equal(isBrief('.agents/tests/notes/promote.md'), false);
   assert.equal(isBrief('.agents/tasks/charter.md'), false);

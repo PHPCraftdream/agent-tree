@@ -96,7 +96,7 @@ export function checkNpmScripts(file, text, scripts, allowed = []) {
 // rules (npm names, relative links, #L ranges) skip them. Charters and notes are living documentation:
 // those rules apply. The machine-specific path rule applies to every tracked file, briefs included.
 // A cell named "tasks" keeps its charter (charter.md is never a brief).
-export const isBrief = (file) => /^\.agents\/(?:[^/]+\/)*tasks\/[^/]+$/.test(file) && !/(?:^|\/)charter\.md$/.test(file);
+export const isBrief = (file) => /^\.agents\/(?:[^/]+\/)*tasks\/(?:[^/]+\/)*[^/]+$/.test(file) && !/(?:^|\/)charter\.md$/.test(file);
 
 // Prose rules for one markdown file; task briefs are exempt (see isBrief).
 export function checkProse(file, text, ctx) {
