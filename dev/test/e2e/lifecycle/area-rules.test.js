@@ -169,7 +169,22 @@ test('a valid request is recorded in the requester passport, journaled, and exit
   assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('rq') }))?.code, 1, 'a second request for the same address');
 });
 
+// Removes every pending area request in the shared sandbox (limit requests stay). The owner's view is
+// tree-wide, so this test starts from an empty set instead of depending on the requests earlier tests left.
+function clearAreaRequests() {
+  for (const address of meta.walkMeta('', 'passport.json')) {
+    const passport = meta.readMeta(address);
+    const before = passport.pending_requests || [];
+    const kept = before.filter((r) => r.kind !== 'area');
+    if (kept.length !== before.length) {
+      passport.pending_requests = kept;
+      meta.writeMeta(address, passport);
+    }
+  }
+}
+
 test('area list: an agent sees its own and its direct children\'s requests; the owner sees all', () => {
+  clearAreaRequests();
   config({ depth_max: 4, fanout_max: 6 });
   node('ls'); node('ls/c'); node('ls/c/leaf'); node('ls/d');
   setArgs(['area', 'ls/e'], { role: 'e' });
