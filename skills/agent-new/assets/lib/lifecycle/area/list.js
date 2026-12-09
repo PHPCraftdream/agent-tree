@@ -39,7 +39,7 @@ export function cmdAreaList({ caller } = {}) {
     return;
   }
   for (const r of rows) {
-    const decide = r.may_decide ? ` — decide: area approve ${r.address} | area refuse ${r.address} --reason "..."` : '';
+    const decide = r.may_decide ? ` — decide: node "$AGENT_TREE_ENGINE" area approve ${r.address} --cwd "$AGENT_TREE_PROJECT" | node "$AGENT_TREE_ENGINE" area refuse ${r.address} --reason "..." --cwd "$AGENT_TREE_PROJECT"` : '';
     console.log(`${r.address}: requested by ${r.requester} (senior: ${r.senior}), role "${r.role}", model ${r.model}, effort ${r.effort}`
       + `${r.source ? `, charter from ${r.source}` : ''}, reason "${r.reason}", ${r.time}${decide}`);
   }

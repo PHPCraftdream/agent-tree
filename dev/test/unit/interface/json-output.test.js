@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeAgent, runCli, withTempProject, writeCostJournal, writeDialog, writeLock } from '../../helpers/interface/cli.js';
 import {
-  SCHEMA, costOf, exchangeRecord, jsonRequested, parseAsks,
+  SCHEMA, collectSendRun, costOf, exchangeRecord, jsonRequested, parseAsks, printCostFooter, sendJsonDocument,
 } from '../../../../skills/agent-new/assets/lib/views/json.js';
 import { EngineDie } from '../../../../skills/agent-new/assets/lib/foundation/state.js';
 
@@ -155,3 +155,29 @@ test('without --json the text forms keep their human output', () => withTempProj
   assert.match(runCli(project, 'status root').stdout, /tail of dialog/);
   assert.match(runCli(project, 'log root --n 1').stdout, /third/);
 }));
+
+test('the cost footer of a collected run is cost_footer; the other stderr lines stay in warnings', () => {
+  const footer = '[root | session: main | cost: $0.0000 | total for this node: $0.0000]';
+  const collected = collectSendRun({
+    flags: {},
+    setOutcomeSink: () => () => {},
+    run: () => {
+      console.error('before');
+      printCostFooter(`\n${footer}`);
+      console.error('after');
+      return { result: 'answer', session: 'main', partial: false };
+    },
+  });
+  assert.equal(collected.footer, footer);
+  assert.deepEqual(collected.warnings, ['before', 'after']);
+  assert.deepEqual(collected.stderr, ['before', footer, 'after']);
+  const doc = sendJsonDocument({ address: 'root', collected });
+  assert.equal(doc.cost_footer, footer);
+  assert.deepEqual(doc.warnings, ['before', 'after']);
+});
+
+test('a collected run that printed no footer has cost_footer null', () => {
+  const collected = collectSendRun({ flags: {}, setOutcomeSink: () => () => {}, run: () => ({ result: 'x' }) });
+  assert.equal(collected.footer, null);
+  assert.equal(sendJsonDocument({ address: 'root', collected }).cost_footer, null);
+});

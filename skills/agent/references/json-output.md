@@ -7,7 +7,7 @@ When this applies: a harness or an agent reads engine results as data instead of
 - `--json` is a bare switch and goes after the address: `tree <address> --json`. Written before the address (`tree --json root`) it is refused with exit 1, because the parser would take the address as the flag's value.
 - With `--json`, stdout is exactly one JSON document (two-space indented, trailing newline). Nothing else is written to stdout.
 - Every document has `"schema": 1`. Keys are snake_case and stable. Adding a key is not a schema change; removing or renaming one is.
-- stderr is unchanged in both modes. Human warnings, footers and hints stay on stderr; the send-like `warnings` array repeats the stderr lines the command wrote.
+- stderr is unchanged in both modes. Human warnings, footers and hints stay on stderr; the send-like `warnings` array repeats the stderr lines the command wrote, except the cost footer, which is in `cost_footer`.
 - Exit codes are unchanged. A failure before any backend call (usage, refusal, not found) writes no document: stdout is empty and the human message is on stderr.
 - Without `--json` every command prints what it printed before.
 - Money fields: `cost_usd` is a number, or `null` when the figure is unknown. Unknown is never reported as `0`.
@@ -156,7 +156,8 @@ One entry of `dialog.md`:
   "exit": 0,
   "asks": [ { "kind": "ASK_SIBLING", "name": "frontend", "question": "which API version?" } ],
   "partial": false,
-  "warnings": [ "[backend/db | session: s1 | cost: $0.0100 | total for this node: $0.0100]" ],
+  "warnings": [],
+  "cost_footer": "[backend/db | session: s1 | cost: $0.0100 | total for this node: $0.0100]",
   "error": null
 }
 ```
@@ -168,7 +169,8 @@ One entry of `dialog.md`:
 - `exit` is the exit code the command ends with: `0` on success, including partial results, otherwise the error's code.
 - `asks` lists the `ASK(name)` and `ASK_SIBLING(name)` lines of `answer`. For `up` and `relay` a consulted `ASK_SIBLING` has already been acted on by the engine; the list shows what the final answer still asks.
 - `partial` is true when a consult answer was produced and billed but could not be fed back. `exit` is `0` in that case and `answer` is the consulted peer's reply.
-- `warnings` holds every stderr line the command wrote, in order, without leading or trailing newlines.
+- `warnings` holds every other stderr line the command wrote, in order, without leading or trailing newlines.
+- `cost_footer` is the cost line the text form prints on stderr (`[<address> | session: <id> | cost: $X | total for this node: $Y]`, without its leading newline), or `null`. It is information, not a warning, so it is not repeated in `warnings`. It is `null` for `up` and `relay`, which print no cost line, and whenever the command failed before printing it.
 - `error` is `null` on success and the failure message otherwise. The same message is on stderr.
 - `delegate task` adds two fields to the document, and no other command has them: `delegated_by` is the delegating node's address, or `"user"` for the owner; `chain` is the list of addresses from the delegator down to the addressee, both ends included (the nodes that carry the prompt copies). For `delegate task`, `address` is the addressee. Example: `"delegated_by": "root/child", "chain": ["root/child", "root/child/leaf"]`.
 
@@ -222,6 +224,7 @@ With `--detach` the command starts the call in the background and returns at onc
   "asks": [],
   "partial": false,
   "warnings": [],
+  "cost_footer": null,
   "error": null,
   "delegated_by": "root/child",
   "chain": ["root/child", "root"],

@@ -13,6 +13,7 @@ import {
   dieNoSession, sessionBusyDie, isOrphanSuspectResult,
 } from '../../coordination/locks-core.js';
 import { sessionLockLive } from '../../views/locks-display.js';
+import { printCostFooter } from '../../views/json.js';
 import { backendTimeoutMs } from '../../foundation/state.js';
 import {
   replayPendingSettlements, journalIntent, reserveBudget, journalSettleFromOut,
@@ -71,7 +72,7 @@ export function printSendResult(out, address, meta, session = 'main', { journalR
   const liveAddresses = journal ? new Set(walkMeta()) : null;
   const fb = journal ? failedBirthKnownCost(address, journal, liveAddresses) : { cost: 0, calls: 0 };
   const folded = foldFailedBirthCost(led, fb);
-  console.error(`\n[${address} | session: ${out.sessionId} | cost: $${(out.costUsd || 0).toFixed(4)} | total for this node: $${folded.cost.toFixed(4)}]`);
+  printCostFooter(`\n[${address} | session: ${out.sessionId} | cost: $${(out.costUsd || 0).toFixed(4)} | total for this node: $${folded.cost.toFixed(4)}]`);
   if (out.costAvailable === false || led.unknown > 0) {
     console.error(`Warning: this backend did not report a cost for ${led.unknown} call(s) on this node — the totals above are a floor, not the real spend.`);
   }

@@ -229,10 +229,12 @@ export function tokenOwnerAlive(token) {
 // guard and refuses untouched. On a match it unlinks, exclusive-creates, then
 // deletes the guard — the whole section is try/finally so an exception
 // mid-reclaim can't strand the guard and permanently block future reclaims.
-// Residual accepted risk, same class as a torn corpse: a HARD kill inside the
-// few-syscall guard window strands `<path>.reclaim`, busy-refusing reclaim
-// until deleted by hand — microseconds of exposure versus the minutes-long
-// corpse states this file already requires manual cleanup for.
+// Residual risk: a HARD kill inside the few-syscall guard window strands
+// `<path>.reclaim`. stealStaleGuard (below) takes such a guard over when its
+// recorded owner is provably dead (ESRCH) and it names this path. Manual
+// removal of the guard file is still needed when the owner is live or
+// undeterminable (EPERM, or a reused pid that still answers), or when the
+// guard body stays unparseable or names another path: those are refused as busy.
 //
 // A rename-based claim (rename the corpse aside, verify the copy) was tried
 // first and is WORSE on Windows: concurrent renameSync on one source can ALL
