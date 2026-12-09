@@ -33,7 +33,7 @@ run it through the host's terminal tool, and interpret its result.
 
 Node.js must be available. The selected backend CLI is needed only for commands
 that invoke an agent. For example, the default backend runs `claude` from PATH; a node
-created with `--backend rush` runs `rush` from PATH.
+created with `--backend rush` runs `rush` from PATH; one created with `--backend codex` runs `codex` from PATH.
 
 ## Translate the invocation into a command
 

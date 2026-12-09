@@ -28,7 +28,7 @@ skill.
    such as `backend/db` refers to a node in that tree, not a project directory.
 4. Node.js must be available. Backend calls additionally require the chosen
    backend CLI; the default adapter runs `claude` from PATH, and `--backend rush`
-   runs `rush` from PATH. If the engine or
+   runs `rush` from PATH, and `--backend codex` runs `codex` from PATH. If the engine or
    an imported module is missing, report the exact path and stop. This skill
    does not install or repair the bundle automatically.
 
@@ -86,7 +86,7 @@ skill.
 | `--role "..."` | Responsibility of the new node. |
 | `--model <name>` | Override the engine default `claude-haiku-4-5`. |
 | `--effort <level>` | Override the engine default `low`. Defaults do not vary automatically by depth. |
-| `--backend <name>` | Choose a backend: `claude` (default) or `rush`. Fixed per session. With `rush`, pass `--model <rush model>` (for example `openai-codex/gpt-6-luna`; `rush models list`), not a Claude id. |
+| `--backend <name>` | Choose a backend: `claude` (default), `rush` or `codex`. Fixed per session. With `rush`, pass `--model <rush model>` (for example `openai-codex/gpt-6-luna`; `rush models list`), not a Claude id. With `codex`, pass a codex model (`codex debug models`, for example `gpt-6-luna`), not a Claude id. |
 | `--backend-opt key=value` | Repeatable backend options; validated before the birth call. `policy-unenforced=ack` (engine-level) accepts a restrictive tree policy the backend cannot enforce (rush: every node needs it under the default policy). |
 | `--policy key=value` | Repeatable node override of a tree policy key: `agent_engine`, `agent_push`, `initiative`. Unset keys inherit the parent chain, then the tree default. Refused before the birth call if the backend does not honor a relaxed key, or on a tree below format 2 (run `migrate`). Owner only: an agent cannot run `new` at all (an agent asks for a node below itself with `delegate area`, and its senior approves it with `area approve`, which births the node the same way), so this flag and the limit flags are refused to it too. |
 | `--from <source-address>` | Seed a fresh identity from an existing charter. |
@@ -96,11 +96,14 @@ skill.
 
 Omitted limits inherit from the nearest ancestor override, then tree-wide
 defaults. Default budget is off; inspect `config get` for the selected project.
-The Claude and rush adapters accept `timeout` (for example `--backend-opt timeout=90m`);
+The Claude, rush and codex adapters accept `timeout` (for example `--backend-opt timeout=90m`);
 the default is 20 minutes. Timeout is not proof that all descendants stopped.
 The rush adapter cannot confine writes to the cell and cannot deny `git push` or
 engine calls: under the default policy those rules are prompt text only (see the
 backend knowledge page, rush section).
+The codex adapter runs codex's workspace-write sandbox on the cell. Under the
+default policy it needs the ack too. Whether it blocks `git push` or reads outside
+the cell is not verified live (backend knowledge page, codex section).
 Do not promise complete process-tree cleanup or blindly repeat a timed-out call.
 
 `--session`, `--task`, `--task-var` and contacts are not birth options. `new`
