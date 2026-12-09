@@ -19,7 +19,7 @@ is backend-independent; the backend is chosen per SESSION, so one address can ru
 
 ## The contract
 
-Three required exports, plus two optional ones:
+Three required exports, plus optional ones:
 
 - `name: string` — what `--backend <name>` selects.
 - `permissionModel: string` — a declarative label for the write containment
@@ -33,6 +33,13 @@ Three required exports, plus two optional ones:
   provides is the directory boundary anchored at `cwd` (below); beyond that,
   containment is whatever this backend's implementation actually does. A wrong
   claim is a silent hole — hence checklist item 2.
+- `policyKeys?: string[]` — the tree policy keys this backend HONORS, each one of
+  `agent_engine`, `agent_push`, `initiative` (`lib/foundation/state/policy.js`).
+  The engine refuses a call, before anything is billed, when the resolved policy
+  carries a non-default value for a key not listed here: a backend never ignores a
+  relaxed setting silently. Omitted means none listed. Anything that is not an array
+  of those names fails the load-time contract check. Defaults: `deny`, `deny`,
+  `reactive`.
 - `call(opts)` — one turn, synchronous (the engine already runs the whole CLI as
   a blocking background job). Returns:
 
@@ -144,6 +151,12 @@ Optional, and worth implementing if the backend takes options at all:
 - `backendOpts` — the `key=value` bag from repeatable `--backend-opt`, stored on
   the session entry and passed through untouched. Opaque to the engine:
   interpreting AND validating it is the backend's job.
+- `policy` — the resolved tree policy for this call: `agent_engine` (`deny` or
+  `allow`: may an agent run the engine), `agent_push` (`deny` or `allow`) and
+  `initiative` (`reactive` or `free`). Each key resolves from the node's own
+  `new --policy` override, else the nearest ancestor's, else the tree default.
+  The engine already builds `systemPrompt` from `initiative`; a backend maps the
+  other two onto its own permissions. Omitted means the defaults.
 
 ## Due-diligence checklist — verify empirically
 

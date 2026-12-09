@@ -5,7 +5,7 @@ import {
   assertValidName, resolveSessionFlag, isSafeShortName, shortName, args,
 } from '../../foundation/state.js';
 import {
-  readMeta, readConfig, resolveLimit, updateMeta, recomputeLedger,
+  readMeta, readConfig, resolveLimit, admitCallPolicy, updateMeta, recomputeLedger,
   postCallCellRetry, appendDialog, runStart, runEnd, stamp, walkMeta, foldFailedBirthCost,
 } from '../../coordination/meta.js';
 import {
@@ -38,6 +38,8 @@ export function wake(address, meta, messageOrThunk, { resume = true, fork = fals
 
   const config = readConfig();
   const { value: budget, scopeAddress } = resolveLimit(address, 'budget_usd', config);
+  // Admitted before the lock, journal intent or any billed work.
+  const policy = admitCallPolicy(backendName, address, config);
 
 const sessionOpts = sess.backendOpts || {};
 
@@ -93,6 +95,7 @@ try {
     backendName,
     backendOpts: sessionOpts,
     runId,
+    policy,
   });
 
   if (onBackendOutcome) onBackendOutcome(out);

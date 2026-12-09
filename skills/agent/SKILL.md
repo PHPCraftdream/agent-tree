@@ -87,8 +87,8 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 | `compact <address> [--session <name>] [--backend-opt key=value]` | Condense the charter and create a fresh backend session; normally two calls. |
 | `retire <address>` | Make a node unwakeable; retain memory and history. |
 | `locks list [address] [--json]` | Inspect busy, stale and suspected-orphan state, including incomplete births. |
-| `config get` | Read tree-wide default limits. |
-| `config set [--depth-max N] [--fanout-max N] [--budget N\|off] [--hand-worker <alias>]` | Change authorized defaults. |
+| `config get` | Read tree-wide default limits and the tree policy. |
+| `config set [--depth-max N] [--fanout-max N] [--budget N\|off] [--hand-worker <alias>] [--policy key=value]` | Change authorized defaults. `--policy` is repeatable: `agent_engine=deny\|allow` (may an agent run the engine), `agent_push=deny\|allow`, `initiative=reactive\|free`. Owner decision only. Refused on a tree below format 2 (run `migrate`). |
 | `request-limit <address> --field <field> --value <value> --reason "..."` | Record a request; it does not raise the limit. |
 | `limits approve <address> --field <field> --value <value>` | Apply an authorized limit change. Fields: `depth_max`, `fanout_max`, `budget_usd`. |
 | `migrate --check` | Read-only: print the tree format and the engine format. Exit 1 when a migration is needed or the tree is newer than the engine. |

@@ -14,7 +14,7 @@ import {
   metaDir, sleepMs, shortName, args,
 } from '../../foundation/state.js';
 import {
-  readMeta, writeMeta, updateMeta, parentAddress, segCount, resolveLimit, readConfig,
+  readMeta, writeMeta, updateMeta, parentAddress, segCount, resolveLimit, readConfig, admitPolicyAtBirth,
   recordFailedBirthOrphanCost, postCallCellRetry, appendDialog, runStart, runEnd,
 } from '../../coordination/meta.js';
 import {
@@ -194,7 +194,7 @@ function reserveChildSlot(address, parent, config, timeoutMsForBirth) {
 
 export function cmdNew() {
   const address = args._[0];
-  if (!address) die('Usage: new <address> --role "..." [--model M] [--effort E] [--backend <name>] [--backend-opt key=value] [--from <address>] [--depth-max N] [--fanout-max N] [--budget N|off]  (budget is off by default)', 1);
+  if (!address) die('Usage: new <address> --role "..." [--model M] [--effort E] [--backend <name>] [--backend-opt key=value] [--policy key=value] [--from <address>] [--depth-max N] [--fanout-max N] [--budget N|off]  (budget is off by default)', 1);
   if (readMeta(address)) die(`Agent "${address}" already exists.`, 1);
   const firstNodeOfTree = !treeHasNodes(); // decided before this birth writes anything
 
@@ -237,6 +237,7 @@ export function cmdNew() {
   resolveBackendModule(backendName);
   const backendOpts = parseBackendOpts(process.argv.slice(3));
   validateBackendOpts(backendName, backendOpts);
+  const { overrides: policyOverrides, policy: birthPolicy } = admitPolicyAtBirth(backendName, parent, config, process.argv.slice(3));
 
   // Charter-injection fork, NOT a session resume. Claude Code keys a
   // session to the cwd it was created under, and this address gets its
@@ -335,7 +336,7 @@ export function cmdNew() {
       // Fresh session for BOTH paths — a fork differs only in its birth
       // message, never in how the backend is invoked: no --resume, no
       // --fork-session.
-      out = birthBackendCall(draftMeta, birthMessage, { backendName, backendOpts, runId });
+      out = birthBackendCall(draftMeta, birthMessage, { backendName, backendOpts, runId, policy: birthPolicy });
     } finally {
       // Round 15 (Finding 2): release the birth lock OR — when the
       // outcome says the birth process may still be alive
@@ -424,7 +425,7 @@ export function cmdNew() {
       parent,
       children: [],
       contacts: [], // router-granted peers (contacts add) — deliberately empty at birth
-      limits,
+      limits, ...(Object.keys(policyOverrides).length ? { policy: policyOverrides } : {}),
       pending_requests: [],
       sessions: {
         main: {

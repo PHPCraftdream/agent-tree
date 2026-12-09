@@ -7,7 +7,7 @@ import { CONFIG_PATH, metaDir, die } from '../foundation/state.js';
 import { walkMeta, writeConfig } from './meta.js';
 import { withConfigMutex } from './locks-core.js';
 
-export const ENGINE_FORMAT_VERSION = 1;
+export const ENGINE_FORMAT_VERSION = 2;
 
 // The raw file as stored. CONFIG_DEFAULTS is NOT merged here: a missing
 // format_version must stay missing, or every old tree would read as current.
@@ -56,6 +56,10 @@ function removeLegacyCellLocks(addresses) {
 // the tree at the last stamped format, and re-running finishes the rest.
 export const MIGRATION_STEPS = [
   { from: 0, to: 1, name: 'remove legacy cell lock.json files; stamp format_version 1', run: removeLegacyCellLocks },
+  // Format 2 adds the optional tree policy (config "policy", passport "policy").
+  // Nothing on disk is rewritten; the step only stamps the version, so an older
+  // engine refuses the tree rather than silently ignoring the policy.
+  { from: 1, to: 2, name: 'accept the tree policy block; no data rewritten; stamp format_version 2', run: () => {} },
 ];
 
 export function migrationPlan(from, to = ENGINE_FORMAT_VERSION) {

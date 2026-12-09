@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as claudeBackend from '../../../backends/claude.js';
 import { die } from './errors.js';
+import { POLICY_KEYS, POLICY_DEFAULTS } from './policy.js';
 
 const BACKENDS_DIR = join(fileURLToPath(new URL('../../..', import.meta.url)), 'backends');
 const BACKENDS = { claude: claudeBackend };
@@ -19,6 +20,7 @@ function recordContractError(name, file, mod) {
   if (mod.name !== name) return `backends/${file} exports name '${mod.name}', but is selected as '${name}' (its filename) — rename the file or the export to match.`;
   if (typeof mod.permissionModel !== 'string' || !mod.permissionModel) return `backends/${file} exports no (or empty) 'permissionModel' string — see backends/README.md for the contract.`;
   if (!PERMISSION_MODELS.includes(mod.permissionModel)) return `backends/${file} exports permissionModel '${mod.permissionModel}', not one of ${PERMISSION_MODELS.join(', ')} — see backends/README.md for the contract.`;
+  if (mod.policyKeys !== undefined && !(Array.isArray(mod.policyKeys) && mod.policyKeys.every((key) => POLICY_KEYS.includes(key)))) return `backends/${file} exports policyKeys that is not an array of ${POLICY_KEYS.join(', ')} — see backends/README.md for the contract.`;
   return null;
 }
 
@@ -53,6 +55,18 @@ export function backendTimeoutMs(backendName, backendOpts) {
     const ms = backend.timeoutMs(backendOpts || {});
     return Number.isFinite(ms) && ms > 0 ? ms : null;
   } catch { return null; }
+}
+
+// A non-default policy key the backend does not list in policyKeys is refused
+// here, before any billed work: a backend must never ignore a relaxed setting.
+export function assertPolicyHonored(backendName, policy) {
+  const backend = resolveBackendModule(backendName);
+  const honored = Array.isArray(backend.policyKeys) ? backend.policyKeys : [];
+  const refused = POLICY_KEYS.filter((key) => policy[key] !== POLICY_DEFAULTS[key] && !honored.includes(key));
+  if (refused.length) {
+    die(`Backend "${backendName}" does not honor tree policy ${refused.map((key) => `${key}=${policy[key]}`).join(', ')} — refusing the call before anything is billed. `
+      + 'Reset those keys to their defaults, or use a backend that lists them in policyKeys (backends/README.md).', 1);
+  }
 }
 
 export function validateBackendOpts(backendName, backendOpts) {

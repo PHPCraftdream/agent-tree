@@ -43,3 +43,7 @@ export { runViaWorkerForTests } from './claude/run-via-worker.js';
 export { call } from './claude/call.js';
 export const name = 'claude';
 export const permissionModel = 'path-scoped';
+// Tree policy keys this adapter honors: the deny list (call.js) for agent_engine and
+// agent_push; initiative reaches the agent through the engine's systemPrompt, which
+// this adapter appends verbatim. Undeclared non-default keys are refused at admission.
+export const policyKeys = ['agent_engine', 'agent_push', 'initiative'];

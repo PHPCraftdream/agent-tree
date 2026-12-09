@@ -1,4 +1,8 @@
-export function systemPrompt(meta) {
+// policy.initiative 'free' swaps only the closing sentence; 'reactive' (default) is the shipped text.
+export function systemPrompt(meta, policy = {}) {
+  const initiative = policy.initiative === 'free'
+    ? "You may keep working on your own when your task needs it, and use the tree's tools when your charter or your brief says so."
+    : 'You do not act on your own initiative: you respond to an incoming message and then stop.';
   const parent = meta.parent ? meta.parent : '(no parent — your "up" is addressed to the user directly)';
   const children = (meta.children || []).length ? meta.children.join(', ') : '(none yet)';
   const contactsLine = (meta.contacts || []).length ? meta.contacts.map((c) => `${c.name} (${c.address})`).join(', ') : '(none)';
@@ -39,8 +43,7 @@ message saying what and why. Not on every trivial edit — the engine commits
 after each of your turns anyway, so nothing is lost if you skip it; your own
 commits exist so the history carries your reasoning, not just timestamps.
 
-You do not act on your own initiative: you respond to an incoming message and
-then stop.`;
+${initiative}`;
   return text.replace(/\s+/g, ' ').trim();
 }
 

@@ -158,7 +158,7 @@ Sessions use a null-prototype map. `postCallCellRetry` retries one mutex timeout
 what the wrapper observed, so a missing end record does not prove the backend did not finish
 ([metadata implementation][meta-impl], [runs ledger][meta-runs]).
 
-Tree format: `format_version` in `_meta/config.json` (engine 1; a missing field is format 0). `migrate` runs under the config mutex and refuses (exit 7) while any node lock row is live or a git-suspected-orphan marker exists. Its only steps remove legacy cell `lock.json` files and stamp the format; sessions, passports and the journal are not touched (`lib/coordination/format.js`, `lib/views/migrate.js`). A successful birth into a tree with no passport stamps it too (`lib/lifecycle/birth/impl.js`); a birth into a tree that already has nodes never stamps.
+Tree format: `format_version` in `_meta/config.json` (engine 2; a missing field is format 0; format 2 is the tree policy: `config set --policy` and `new --policy` are refused on a tree below 2 that has nodes, or stamped below 2). `migrate` runs under the config mutex and refuses (exit 7) while any node lock row is live or a git-suspected-orphan marker exists. Its only steps remove legacy cell `lock.json` files and stamp the format; sessions, passports and the journal are not touched (`lib/coordination/format.js`, `lib/views/migrate.js`). A successful birth into a tree with no passport stamps it too (`lib/lifecycle/birth/impl.js`); a birth into a tree that already has nodes never stamps.
 
 ## Recovered pin proposal and three adjudicated todos
 
