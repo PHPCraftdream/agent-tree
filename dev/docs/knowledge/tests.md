@@ -25,11 +25,12 @@ also given. `--serial` adds `--test-concurrency=1` (one file at a time) and comb
 and coverage options. The runner launches the current Node executable with `--test`, discovered
 files, inherited stdio/environment, and returns the child's exit code (or 1 for a null code)
 ([tests.js](../../scripts/tests.js#L22-L30), [launch](../../scripts/tests.js#L41-L49)).
+`npm run promote` (`dev/scripts/promote.js`) is not a test; it moves the stable engine copy. See
+[Contributing](../../../.github/CONTRIBUTING.md#working-from-the-stable-engine-copy).
 
-Unit tests are under `dev/test/unit/`, CLI workflow tests under `dev/test/e2e/`, and real-engine
-child-process scenarios under `dev/test/process/`. E2E and process fixtures use local stub
-backends and temporary projects; contributor guidance forbids testing against a user's agent tree
-or invoking a paid backend ([Contributing](../../../.github/CONTRIBUTING.md#L29-L36),
+Unit tests live in `dev/test/unit/`, CLI workflows in `dev/test/e2e/`, real-engine child processes
+in `dev/test/process/`. E2E and process fixtures use stub backends and temporary projects; testing
+against a user's agent tree or a paid backend is forbidden ([Contributing](../../../.github/CONTRIBUTING.md#L29-L36),
 [process README](../../test/process/README.md#L1-L16)).
 
 `npm run check:artifacts` (`dev/scripts/artifacts.js`) checks `git ls-files` for command-table rows against the dispatcher, relative links and `#L` ranges, `npm run` names, drive and home paths, tree migration steps, the skill registry, and that the dispatcher's unknown-command message lists exactly the switch commands. `npm test` runs the same functions on the real repository (`dev/test/unit/tooling/artifacts.test.js`); exceptions are in `dev/scripts/artifacts-allowlist.js`.
@@ -96,6 +97,8 @@ Focused tests protect tooling contracts; this maps assertions, not runs.
   cover root-only exclusions, deterministic discovery, symlinks, and command results.
 - [embedded.test.js](../../test/unit/tooling/embedded.test.js#L10-L45) protects parsing failures,
   required production targets, and checking both embedded workers.
+- [promote.test.js](../../test/unit/tooling/promote.test.js) uses a fake git/engine runner (no real
+  repository): every `npm run promote` refusal, lock statuses, format gate before any move, rollback target and its live-lock refusal.
 - [cli.test.js](../../test/unit/tooling/cli.test.js#L9-L21) protects that development command
   entrypoints invoke their checked implementations and return expected output.
 - [process-cleanup.test.js](../../test/process/accounting/process-cleanup.test.js#L37-L53) covers
@@ -293,6 +296,5 @@ messages are source/history evidence, not new pass claims ([Contributing](../../
 ## Maintenance
 
 When runner behavior, test paths, coverage flags, workflow matrix, cleanup, or timing budgets
-change, update this page with source line links and relevant commit rationale. Recheck scoped
-selection, Windows skip granularity, and history-based statements against current code; keep
-historical design notes labeled non-normative.
+change, update this page with source line links and commit rationale. Recheck scoped selection,
+Windows skip granularity, and history-based statements; keep design notes labeled non-normative.
