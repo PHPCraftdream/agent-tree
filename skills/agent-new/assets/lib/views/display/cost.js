@@ -25,6 +25,7 @@ import {
   writeTaskBriefLocked, composeBrief, listTaskBriefs, resolveTaskFile, assertNoOpenSlugClash,
 } from '../../work/tasks.js';
 import { sessionNew, sessionClose } from '../../lifecycle/session-lifecycle.js';
+import { jsonRequested, emitJson } from '../json.js';
 
 let journalEntriesForDisplay = journalEntries;
 
@@ -35,6 +36,9 @@ export function setCostDisplayDepsForTests({ journalEntries: readJournal = journ
 }
 
 export function cmdCost() {
+  const json = jsonRequested(args);
+  const say = json ? () => {} : (line) => console.log(line);
+  let degraded = false;
   // Drain the settlement outbox before the journal read below (round 16):
   // the figures this command prints are journal-derived, so a stranded
   // settlement must land first — in an unbudgeted tree nothing else
@@ -54,10 +58,12 @@ export function cmdCost() {
     journal = journalEntriesForDisplay(); // every per-node figure and orphan count below is journal-derived
   } catch (e) {
     if (!(e instanceof MutexTimeoutError)) throw e;
+    degraded = true;
     console.error("[agent-tree] couldn't read the cost journal (the journal mutex is still held by a concurrent section) — showing passport-mirror ledgers only; the per-node figures and orphan counts are temporarily journal-unavailable.");
   }
   if (journalCorruption) warnJournalCorruption();
   let total = 0, calls = 0, unknownCostCalls = 0, orphanUnknownCostCalls = 0;
+  const nodes = [];
   // Global, not the scope-filtered `all`: failedBirthKnownCost() reads
   // absence from this set as "failed birth" — under `cost <address>` a
   // live sibling outside the scope would be scope-filtered out of `all`
@@ -90,6 +96,7 @@ export function cmdCost() {
     // INCLUDED here, unlike the "unreported" flags.
     let shownCost = led.cost, shownCalls = led.calls;
     let pricedBirthFlag = '';
+    let priced = { calls: 0, cost: 0 };
     if (journal) {
       const fb = failedBirthKnownCost(addr, journal, liveAddresses);
       // Round 18 (Finding 3): routed through the SAME fold `tree` and the
@@ -101,10 +108,20 @@ export function cmdCost() {
         shownCalls = folded.calls;
         total += folded.failedBirthCost;
         calls += folded.failedBirthCalls;
+        priced = { calls: folded.failedBirthCalls, cost: folded.failedBirthCost };
         pricedBirthFlag = ` (+${folded.failedBirthCalls} priced failed birth${folded.failedBirthCalls === 1 ? '' : 's'}: $${folded.failedBirthCost.toFixed(4)})`;
       }
     }
-    console.log(`${addr}  $${shownCost.toFixed(4)}${unknownFlag}${orphanFlag}${pricedBirthFlag}  (${shownCalls} calls)`);
+    say(`${addr}  $${shownCost.toFixed(4)}${unknownFlag}${orphanFlag}${pricedBirthFlag}  (${shownCalls} calls)`);
+    nodes.push({
+      address: addr,
+      cost_usd: shownCost,
+      calls: shownCalls,
+      unknown_cost_calls: led.unknown,
+      orphan_unknown_cost_calls: orphanCount,
+      failed_birth_calls: priced.calls,
+      failed_birth_cost_usd: priced.cost,
+    });
   }
   // Round 16b: root-level priced failed births (no parent to attribute
   // them to) get the same treatment at the session root that
@@ -115,19 +132,31 @@ export function cmdCost() {
   const rootFb = (!root && journal) ? failedBirthKnownCost(null, journal, liveAddresses) : { cost: 0, calls: 0 };
   total += rootFb.cost;
   calls += rootFb.calls;
-  console.log(`\ntotal: $${total.toFixed(4)}  (${calls} calls)`);
+  say(`\ntotal: $${total.toFixed(4)}  (${calls} calls)`);
   if (unknownCostCalls > 0) {
-    console.log(`Warning: ${unknownCostCalls} call(s) above reported no cost figure — this total is a floor, not the real spend.`);
+    say(`Warning: ${unknownCostCalls} call(s) above reported no cost figure — this total is a floor, not the real spend.`);
   }
   if (orphanUnknownCostCalls > 0) {
-    console.log(`Warning: ${orphanUnknownCostCalls} additional orphan call(s) (failed birth / failed session-new — no session existed to attach cost to) also reported no cost figure — the real spend is even further above this total, and the next budgeted call under an affected scope will refuse until the cap is raised.`);
+    say(`Warning: ${orphanUnknownCostCalls} additional orphan call(s) (failed birth / failed session-new — no session existed to attach cost to) also reported no cost figure — the real spend is even further above this total, and the next budgeted call under an affected scope will refuse until the cap is raised.`);
   }
   const rootOrphans = (!root && journal) ? rootOrphanUnknownCount(journal) : 0; // same scoping as rootFb above
   if (rootOrphans > 0) {
-    console.log(`Warning: ${rootOrphans} additional root-level failed birth(s) (no parent to attach the orphan cost to) also reported no cost figure — tree-wide budget caps can no longer be trusted.`);
+    say(`Warning: ${rootOrphans} additional root-level failed birth(s) (no parent to attach the orphan cost to) also reported no cost figure — tree-wide budget caps can no longer be trusted.`);
   }
   if (rootFb.calls > 0) {
-    console.log(`(+${rootFb.calls} root-level failed birth${rootFb.calls === 1 ? '' : 's'} priced in the journal at $${rootFb.cost.toFixed(4)} — included in the total above; no passport exists to attach them to)`);
+    say(`(+${rootFb.calls} root-level failed birth${rootFb.calls === 1 ? '' : 's'} priced in the journal at $${rootFb.cost.toFixed(4)} — included in the total above; no passport exists to attach them to)`);
+  }
+  if (json) {
+    emitJson({
+      root,
+      nodes,
+      total: { cost_usd: total, calls },
+      unknown_cost_calls: unknownCostCalls,
+      orphan_unknown_cost_calls: orphanUnknownCostCalls,
+      root_unknown_orphans: rootOrphans,
+      root_failed_births: { calls: rootFb.calls, cost_usd: rootFb.cost },
+      journal_degraded: degraded,
+    });
   }
 }
 

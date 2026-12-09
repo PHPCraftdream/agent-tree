@@ -67,15 +67,15 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 
 | Command | Purpose / input |
 | --- | --- |
-| `tree [address]` | Show the whole tree or one subtree. |
-| `status <address>` | Show passport, sessions and recent dialog. |
-| `log <address> [--n N]` | Read exchanges; `--n 0` means all. |
+| `tree [address] [--json]` | Show the whole tree or one subtree. |
+| `status <address> [--json]` | Show passport, sessions and recent dialog. |
+| `log <address> [--n N] [--json]` | Read exchanges; `--n 0` means all. |
 | `runs [address] [--n N] [--json]` | Inspect recorded backend calls and their outcomes. |
-| `cost [address]` | Show recorded cost and unknown-cost warnings. |
+| `cost [address] [--json]` | Show recorded cost and unknown-cost warnings. |
 | `cost unresolved [address] [--json]` | Inspect unresolved cost records before reconciling them. |
-| `send <address> [--session <name>]` | Send stdin to that node; session defaults to `main`. |
-| `up <address> [--session <name>]` | Forward stdin to its parent; a root forwards to the user without a backend call. |
-| `relay <address> --to <child-or-contact> [--session <name>]` | Ask the peer using stdin, then feed its answer back through the caller. |
+| `send <address> [--session <name>] [--json]` | Send stdin to that node; session defaults to `main`. |
+| `up <address> [--session <name>] [--json]` | Forward stdin to its parent; a root forwards to the user without a backend call. |
+| `relay <address> --to <child-or-contact> [--session <name>] [--json]` | Ask the peer using stdin, then feed its answer back through the caller. |
 | `contacts list [address] [--json]` | Inspect directional contact aliases. |
 | `contacts add <address> --name <alias> --peer <peer-address>` | Add an existing peer. |
 | `contacts remove <address> --name <alias>` | Remove an alias. |
@@ -160,6 +160,8 @@ with `send --task` or `task open`. Missing and unused variables are refused.
 - Read stdout, stderr and the exit code. Preserve the actual answer and identify
   its node/session. A zero exit code can still carry `PARTIAL` or bookkeeping
   warnings; report them and verify the requested work before accepting it.
+- With `--json` (after the address) the commands print one document with the
+  same facts as data: exit, answer, cost, asks, partial and warnings. See [json-output.md](references/json-output.md).
 - Under `send`, `ASK(name)` or `ASK_SIBLING(name)` only prints a suggested next
   command. Under `up`, one valid `ASK_SIBLING(name)` can automatically consult a
   sibling and feed its answer back. Under `relay`, a name matching both a child

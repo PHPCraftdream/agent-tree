@@ -10,8 +10,8 @@
 //    miss: `send --task Some-Name` writes `...-some-name.md`, and the
 //    IDENTICAL casing `--task-resume Some-Name` / `task done Some-Name` used
 //    to miss it.
-// 3. COMMAND_FLAGS.cost is per-subcommand (plain `cost` and `cost acknowledge`
-//    refuse --json; `cost unresolved --json` keeps working), and a birth
+// 3. COMMAND_FLAGS.cost is per-subcommand (`cost acknowledge` refuses --json;
+//    plain `cost` and `cost unresolved` accept it), and a birth
 //    under a RETIRED parent refuses up front (exit 6) instead of succeeding
 //    into a child whose every `up` would be refused.
 // 4. gitCell bounds every invocation (AT_GIT_TIMEOUT_MS) and pins its own
@@ -144,13 +144,13 @@ describe('agent-tree runtime: round 16 P3 polish', { timeout: 900000 }, () => {
     }
   });
 
-  it('cost flags are per-subcommand: bare cost and cost acknowledge refuse --json; cost unresolved --json still works', async () => {
+  it('cost flags are per-subcommand: cost and cost unresolved accept --json; cost acknowledge refuses it', async () => {
     const sb = makeSandbox();
     try {
       assert.equal(runEngine(sb.dir, ['new', 'a', '--role', 'r'], { stdin: '' }).status, 0);
       const bare = runEngine(sb.dir, ['cost', '--json'], { stdin: '' });
-      assert.equal(bare.status, 1);
-      assert.match(plain(bare.stderr), /Unknown flag --json for "cost"/);
+      assert.equal(bare.status, 0, bare.stderr);
+      JSON.parse(bare.stdout);
 
       const ack = runEngine(sb.dir, ['cost', 'acknowledge', 'xyz', '--json'], { stdin: '' });
       assert.equal(ack.status, 1);

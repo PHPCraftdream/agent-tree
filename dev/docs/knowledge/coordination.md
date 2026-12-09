@@ -156,7 +156,7 @@ It does not repair an invalid terminated tail; a later row makes it interior cor
 `readMeta` synthesizes legacy `sessions.main` in memory; writes preserve `session_id` as a mirror.
 Sessions use a null-prototype map. `postCallCellRetry` retries one mutex timeout. `runs.jsonl` records
 what the wrapper observed, so a missing end record does not prove the backend did not finish
-([metadata implementation][meta-impl], [runs ledger][meta-runs]).
+([metadata implementation][meta-impl], [runs ledger][meta-runs]). Machine-readable output: `tree`, `status`, `log`, `cost`, `send`, `up` and `relay` take `--json` (one schema-1 document; [shapes](../../../skills/agent/references/json-output.md), [code](../../../skills/agent-new/assets/lib/views/json.js)). It reports the same journal-derived figures and unknown-cost counts as the text and adds no writes of its own.
 
 Tree format: `format_version` in `_meta/config.json` (engine 2; a missing field is format 0; format 2 is the tree policy: `config set --policy` and `new --policy` are refused on a tree below 2 that has nodes, or stamped below 2). `migrate` runs under the config mutex and refuses (exit 7) while any node lock row is live or a git-suspected-orphan marker exists. Its only steps remove legacy cell `lock.json` files and stamp the format; sessions, passports and the journal are not touched (`lib/coordination/format.js`, `lib/views/migrate.js`). A successful birth into a tree with no passport stamps it too (`lib/lifecycle/birth/impl.js`); a birth into a tree that already has nodes never stamps.
 
@@ -220,7 +220,7 @@ tests use temporary sandboxes and a local stub backend, never a user's agent tre
   [runtime.pin-lock.test.js][pin-test] and [postcall-birth-session-compact.test.js][compact-test].
   Unit/injected coverage is not evidence that a process race was exercised.
 - **End-to-end:** lifecycle workflows with a local stub in [stub-engine.test.js][stub-e2e-test]; lock
-  display and force-release coverage is in [display-commands.test.js][display-test].
+  display and force-release coverage is in [display-commands.test.js][display-test]. `--json` shapes and the stub-backed send/up/relay documents are in [json-output.test.js (unit)](../../test/unit/interface/json-output.test.js) and [json-output.test.js (e2e)](../../test/e2e/interface/json-output.test.js).
 
 The process README lists unrecovered real-process gaps, including outbox drain/bounded replay,
 uncapped-intent refusal, and mutex guard visibility ([process-test gaps][process-readme]).
