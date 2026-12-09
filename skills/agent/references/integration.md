@@ -1,6 +1,6 @@
 # Agent tree: integration guide
 
-For harness authors (who write a backend) and tree operators (who run `.agents/` in a project). It describes the engine at tree format 4. Command names, flags, exit codes and file paths are taken from `skills/agent-new/assets/commands/dispatch.js`, `COMMAND_FLAGS` in `skills/agent-new/assets/lib/foundation/state/args.js`, and the modules those call. `--json` shapes are in [json-output.md](json-output.md) and are not repeated here.
+For harness authors (who write a backend) and tree operators (who run `.agents/` in a project). It describes the engine at tree format 5. Command names, flags, exit codes and file paths are taken from `skills/agent-new/assets/commands/dispatch.js`, `COMMAND_FLAGS` in `skills/agent-new/assets/lib/foundation/state/args.js`, and the modules those call. `--json` shapes are in [json-output.md](json-output.md) and are not repeated here.
 
 The engine offers tools and records. It does not limit the harness. Its guard rails stop accidents; they are not a security boundary.
 
@@ -13,7 +13,7 @@ Evidence labels used below: **live** (observed in this repository on the stated 
 - **Sessions.** A node has named sessions; the default is `main`. Each session has one backend and its backend options, fixed when the session is created. A session id returned by the backend is stored verbatim in the passport.
 - **Service data.** `.agents/_meta/` holds `config.json` (tree defaults, tree policy, `format_version`), `cost-journal.jsonl` (one tree-wide journal), `runs/` (descriptors of detached calls), `locks/` (tree mutexes such as `_config.mutex`), and per node `<address>/passport.json`, `<address>/dialog.md`, `<address>/runs.jsonl` and `<address>/locks/<session>.json`. The engine does not commit `_meta/`, and the engine-managed block in the project's `.gitignore` ignores `.agents/_meta/`. The engine writes that line when it writes the block: at a birth or a format migration. A project whose block predates it gets the line at its next birth or migration. Charter, notes, tasks and prompts are tracked; service data stays local.
 - **Addresses.** `/`-separated segments. A segment is refused when it is empty, `.` or `..`; contains `\ / : * ? " < > |` or parentheses; ends with `.` or a space; is a Windows device name (`CON`, `NUL`, `COM1` and so on); is `_meta`; is `parent` (reserved for `ASK(parent)`); or is a built-in JavaScript property name. A first segment may not be `config.json`, `cost-journal.jsonl`, `root_orphan_ledger.json` or `preamble.md`. Source: `lib/foundation/state/paths.js`.
-- **Tree format.** An integer `format_version` in `_meta/config.json`; a missing field means 0. The engine's format is 4 (`ENGINE_FORMAT_VERSION`, `lib/coordination/format.js`). See section 7.3.
+- **Tree format.** An integer `format_version` in `_meta/config.json`; a missing field means 0. The engine's format is 5 (`ENGINE_FORMAT_VERSION`, `lib/coordination/format.js`). See section 7.3.
 
 ## 2. The CLI contract
 
@@ -68,6 +68,7 @@ Commands that print a schema-1 document: `tree`, `subtree`, `status`, `log`, `co
   - `AGENT_TREE_ADDRESS`: the node's own address.
   - `AGENT_TREE_CALLER`: the same address; the engine resolves the caller from it.
 - The same policy adds one paragraph to the system prompt (`ENGINE_CALL_PARAGRAPH` in `lib/foundation/backend-call/prompt.js`) and lets the Claude adapter drop its two engine-call denies.
+- Hints. Every hint in the engine that tells someone how to run it is built by one helper, `engineHint` (`lib/foundation/hint.js`). An agent is shown `node "$AGENT_TREE_ENGINE" <command> --cwd "$AGENT_TREE_PROJECT"`; the owner is shown `node "<ENGINE>" <command> --cwd "<PROJECT>"`, with placeholders to fill in. The caller decides which form.
 - A detached child process carries an internal marker, `AGENT_TREE_DETACHED_RUN`. Only the process that started the run sets it, so a bare invocation cannot run the child entry point.
 
 ### 3.3 Owner-only commands
@@ -106,13 +107,15 @@ Guard rail, not a sandbox. An agent with a shell can edit files anywhere. It can
 
 ### 4.2 Area requests
 
-- An agent asks for a new node directly below itself: `delegate area <address> --role "..." [--model M] [--effort E] [--from <address>] [--reason "..."]`. `--from` must lie in the requester's own subtree. Nothing is created. The request goes into the requester's passport (`pending_requests`, kind `area`) and into the journal (`area_request`). Exit 5.
+- An agent asks for a new node directly below itself: `delegate area <address> --role "..." [--model M] [--effort E] [--from <address>] [--backend <name>] [--backend-opt key=value ...] [--reason "..."]`. `--from` must lie in the requester's own subtree. Nothing is created. The request goes into the requester's passport (`pending_requests`, kind `area`, with `backend` and `backend_opts`) and into the journal (`area_request`). Exit 5.
+- **Backend rule.** Without `--backend`, the request asks for the backend and options of the requester's `main` session. `--backend-opt` given explicitly replaces the inherited options; inherited options apply only to the same backend. The owner's `policy-unenforced=ack` is never inherited and never accepted in a request. A Claude id is the default model; another backend needs its own `--model`, unless the requester runs that same backend (then its model is the default). Admission is `preflightBirth`, the function `new` runs, with the acknowledgement check deferred to the decision. A request that cannot pass is refused before anything is recorded.
 - With `--json`, the same document as `delegate task`, plus `pending_request`.
 - The senior decides. The owner always decides. An agent decides only as the requester's direct parent, never its own request. A top-level request is decided by the owner only.
-- `area approve <address> [--model M] [--effort E]` births the node through the internal birth path. Every check `new` makes runs again. A failed birth keeps the request. A busy target exits 7. The journal gets `area_decision`.
+- `area approve <address> [--model M] [--effort E] [--backend <name>] [--backend-opt key=value ...]` births the node through the internal birth path. `--backend` and `--backend-opt` override the requested backend. Every check `new` makes runs again. A failed birth keeps the request. A busy target exits 7. The journal gets `area_decision` with the backend.
+- **Acknowledgement.** `--backend-opt policy-unenforced=ack` is the owner's decision: it accepts a restrictive tree policy that the backend cannot enforce. An agent decider is refused, and the message names the keys. Without the ack, the birth checks refuse a backend that needs it (rush, codex under the default policy); the request stays pending.
 - `area refuse <address> --reason "..."` removes the request and creates nothing. The journal gets `area_decision`.
 - Nothing waits. The requester learns the outcome from its own prompt copies and from `subtree`; nothing wakes it.
-- An approved node always uses the `claude` backend, with no backend options, and takes the request's role, model, effort and charter source. A request cannot name another backend (`lib/lifecycle/area/decide.js`).
+- An approved node takes the request's role, model, effort and charter source, and the backend and options the request carries (a request written before format 5 has none: it is claude, as before). The code is `lib/lifecycle/area/decide.js` and `lib/lifecycle/area/backend.js`.
 
 ### 4.3 Prompt journal
 
@@ -225,6 +228,7 @@ Notes:
 | 2 | Accepts the optional tree policy block; stamp only. |
 | 3 | Shared git: each cell's `.git` moves to `_meta/<address>/legacy-cell.git`. |
 | 4 | Accepts pending area requests (`pending_requests`, kind `area`); stamp only. |
+| 5 | Pending area requests carry `backend` and `backend_opts`; stamp only. A format 4 engine would approve such a request as claude, so it refuses this tree. |
 
 - `migrate --check` (read-only): prints the tree and engine formats. It exits 1 with `migration needed` when a migration is due, and prints `up to date` when none is.
 - `migrate` (owner): runs under `_meta/locks/_config.mutex`, applies each step in order, each one idempotent. It refuses with exit 7 while any node lock is live or a git orphan marker exists.

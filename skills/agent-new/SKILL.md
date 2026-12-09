@@ -68,7 +68,7 @@ skill.
 
    These are separate examples, not instructions to create all three agents.
    `new` constructs its own birth message; it does **not read a task from stdin**.
-   Supply the first substantive assignment afterward with `agent send --task`.
+   Supply the first substantive assignment afterward with `/agent send <address> --task <slug>`; the CLI form of that command is `send <address> --task <slug>`.
 5. Run the authorized birth using the host's background option
    (`run_in_background: true` when available), never shell `&`. Retain its
    process/session/task handle and attach a completion wait. Keep the workflow

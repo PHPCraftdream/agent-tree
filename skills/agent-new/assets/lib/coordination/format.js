@@ -8,7 +8,7 @@ import { walkMeta, writeConfig } from './meta.js';
 import { withConfigMutex } from './locks-core.js';
 import { migrateNestedCellRepos } from '../foundation/git/legacy.js';
 
-export const ENGINE_FORMAT_VERSION = 4;
+export const ENGINE_FORMAT_VERSION = 5;
 
 // The raw file as stored. CONFIG_DEFAULTS is NOT merged here: a missing
 // format_version must stay missing, or every old tree would read as current.
@@ -68,6 +68,11 @@ export const MIGRATION_STEPS = [
   // from `delegate area`). An older engine would count them as limit requests and show them as
   // "undefined=undefined", so it must refuse the tree. Nothing on disk is rewritten.
   { from: 3, to: 4, name: 'accept pending area requests in passports; no data rewritten; stamp format_version 4', run: () => {} },
+  // Format 5: a pending area request carries its backend and options (`backend`, `backend_opts`). A format 4
+  // engine would approve such a request as a claude node, silently dropping the backend, so it refuses
+  // this tree (checkTreeFormat: newer than the engine). Requests written before format 5 have no backend
+  // field: they stay what they always were, claude. Nothing on disk is rewritten.
+  { from: 4, to: 5, name: 'accept backend fields on pending area requests; no data rewritten; stamp format_version 5', run: () => {} },
 ];
 
 export function migrationPlan(from, to = ENGINE_FORMAT_VERSION) {
@@ -130,7 +135,7 @@ export function wakesANode(commandName, subName) {
 
 // Below format 3 a cell is still its own nested repository. Waking a node there
 // would let the shared git write into that nested .git, so the wake refuses until
-// `migrate` has moved it aside. Format 4 (area requests) gates the same way: an
+// `migrate` has moved it aside. Formats 4 and 5 (area requests) gate the same way: an
 // older-format tree is migrated before any wake, so its passports are not mixed. A tree with no node has no nested cell to corrupt,
 // so it is exempt, even when a config was written first (`config set --budget`
 // before the first birth): the first birth stamps a format 0 tree.

@@ -110,8 +110,8 @@ test('a nested repo that cannot be moved is refused with the cause, and the cell
   assert.equal(existsSync(gitDirOf('r2')), false);
 });
 
-test('the format 2 -> 3 and 3 -> 4 steps are registered; ENGINE_FORMAT_VERSION is 4', () => {
-  assert.equal(ENGINE_FORMAT_VERSION, 4);
+test('the format 2 -> 3 and 3 -> 4 steps are registered; ENGINE_FORMAT_VERSION is 5', () => {
+  assert.equal(ENGINE_FORMAT_VERSION, 5);
   assert.ok(MIGRATION_STEPS.some((step) => step.from === 2 && step.to === 3));
   assert.ok(MIGRATION_STEPS.some((step) => step.from === 3 && step.to === 4));
 });

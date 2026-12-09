@@ -6,9 +6,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
-  EngineDie, resolveCaller, ownerOnlyName, refuseAgentOwnerCommand, CALLER_ENV,
+  EngineDie, resolveCaller, ownerOnlyName, refuseAgentOwnerCommand, CALLER_ENV, engineHint,
 } from '../../../../skills/agent-new/assets/lib/foundation/state.js';
-import { dispatchCommand, defaultDispatchDeps } from '../../../../skills/agent-new/assets/commands/dispatch.js';
+import { dispatchCommand, dispatchAskReplies, defaultDispatchDeps } from '../../../../skills/agent-new/assets/commands/dispatch.js';
+import { lostRunMessage, stillRunningMessage, notFinishedMessage } from '../../../../skills/agent-new/assets/lib/lifecycle/wake/runs-wait.js';
+import { fanoutRefusal } from '../../../../skills/agent-new/assets/lib/lifecycle/birth/preflight.js';
 
 // Tree: cells "a" and "a/b" (each with a passport), and a bare folder a/c that is not a cell.
 function makeTree() {
@@ -165,3 +167,48 @@ test('dispatch: an agent running an owner-only command runs nothing; request-lim
   dispatchCommand('new', undefined, { _: [], budget: '5' }, { deps, caller: OWNER });
   assert.deepEqual(ran, ['request-limit', 'migrate', 'session', 'config', 'new']);
 });
+
+// engineHint: the one rule for every hint that names the engine (foundation/hint.js).
+const AGENT_FORM = (command) => `node "$AGENT_TREE_ENGINE" ${command} --cwd "$AGENT_TREE_PROJECT"`;
+const OWNER_FORM = (command) => `node "<ENGINE>" ${command} --cwd "<PROJECT>"`;
+
+test('engineHint: an agent gets the variables form; the owner and a missing caller get placeholders', () => {
+  assert.equal(engineHint('up root/a', { agent: 'root/a', via: 'env' }), AGENT_FORM('up root/a'));
+  assert.equal(engineHint('up root/a', { agent: null, via: 'owner' }), OWNER_FORM('up root/a'));
+  assert.equal(engineHint('up root/a', null), OWNER_FORM('up root/a'));
+  for (const hint of [engineHint('x', null), engineHint('x', { agent: 'r', via: 'env' })]) {
+    assert.doesNotMatch(hint, /agent-tree\.js/, 'no made-up program name');
+  }
+});
+
+test('engineHint with no caller argument reads the process caller (the owner here: no variable, no cell)', () => {
+  const saved = process.env[CALLER_ENV];
+  delete process.env[CALLER_ENV];
+  try {
+    assert.equal(engineHint('cost unresolved [address] [--json]'), OWNER_FORM('cost unresolved [address] [--json]'));
+  } finally {
+    if (saved !== undefined) process.env[CALLER_ENV] = saved;
+  }
+});
+
+test('the ASK hint of a relay family follows the same rule (the process caller decides the form)', () => {
+  const lines = [];
+  const deps = { ...defaultDispatchDeps, writeError: (line) => lines.push(line), isSafeShortName: () => true, readMeta: () => null };
+  dispatchAskReplies('ASK(parent): q', 'root/a', { children: [], contacts: [] }, deps);
+  assert.match(lines[0], /run: node "(<ENGINE>|\$AGENT_TREE_ENGINE)" up root\/a --cwd "(<PROJECT>|\$AGENT_TREE_PROJECT)"\]$/);
+  assert.doesNotMatch(lines[0], /agent-tree\.js/);
+});
+
+test('the run and birth hints follow the same rule as the other families', () => {
+  const agent = { agent: 'root', via: 'env' };
+  assert.match(lostRunMessage({ run_id: 'r1', address: 'root/a', pid: 9 }, agent), new RegExp(escape(AGENT_FORM('runs root/a'))));
+  assert.match(lostRunMessage({ run_id: 'r1', address: 'root/a', pid: 9 }, null), new RegExp(escape(OWNER_FORM('log root/a'))));
+  assert.match(stillRunningMessage('r1', 'root/a', 12, agent), new RegExp(escape(AGENT_FORM('runs wait r1'))));
+  assert.match(notFinishedMessage('r1', 'root/a', null), new RegExp(escape(OWNER_FORM('runs result r1'))));
+  assert.doesNotMatch(fanoutRefusal('root', 2, 2).message, /agent-tree\.js/);
+  assert.match(fanoutRefusal('root', 2, 2).message, /request-limit root --field fanout_max/);
+});
+
+function escape(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}

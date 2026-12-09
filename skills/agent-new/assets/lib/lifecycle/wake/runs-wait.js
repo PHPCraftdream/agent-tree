@@ -1,7 +1,7 @@
 // `runs wait <run-id>` and `runs result <run-id>`: collect a detached call (send --detach,
 // delegate task --detach). Exit 10 means still running (nothing is stopped); exit 4 means lost
 // (its process is gone with no end record: never resubmitted here); otherwise the exit code of the call.
-import { die, sleepMs, refuseOutOfReach } from '../../foundation/state.js';
+import { die, sleepMs, refuseOutOfReach, engineHint } from '../../foundation/state.js';
 import { readRunDescriptor, validRunId, effectiveRunState } from '../../foundation/state/runs.js';
 import { emitJson } from '../../views/json.js';
 
@@ -30,11 +30,18 @@ export function timeoutFromFlag(raw) {
   return n;
 }
 
-function lostMessage(d) {
+// The messages a run's exit carries (exported for the tests; the hints follow engineHint's one rule).
+export function lostRunMessage(d, caller) {
   return `Lost: run ${d.run_id} on "${d.address}" has no end record and its process (pid ${d.pid}) is gone. `
     + 'Absence of a terminal record is not proof of failure: the call may have finished and committed its work. '
-    + `Inspect before resubmitting: node agent-tree.js runs ${d.address}, node agent-tree.js log ${d.address}, `
-    + 'node agent-tree.js locks list. Nothing was resubmitted.';
+    + `Inspect before resubmitting: ${engineHint(`runs ${d.address}`, caller)}, ${engineHint(`log ${d.address}`, caller)}, `
+    + `${engineHint('locks list', caller)}. Nothing was resubmitted.`;
+}
+export function stillRunningMessage(runId, address, elapsedS, caller) {
+  return `Still running: run ${runId} on "${address}" has been running for ${elapsedS}s. Nothing was stopped; wait again: ${engineHint(`runs wait ${runId}`, caller)}`;
+}
+export function notFinishedMessage(runId, address, caller) {
+  return `Not finished: run ${runId} on "${address}" is still running. Nothing was stopped; read it later: ${engineHint(`runs result ${runId}`, caller)}`;
 }
 
 // Prints a finished run the way the foreground call would have, then dies with its exit code on failure.
@@ -48,8 +55,8 @@ function emitFinished(d, json) {
   if (d.state !== 'done') die(d.error ?? `run ${d.run_id} ${d.state}`, d.exit ?? 1);
 }
 
-function finish(d, state, json) {
-  if (state === 'lost') die(lostMessage(d), 4);
+function finish(d, state, json, caller) {
+  if (state === 'lost') die(lostRunMessage(d, caller), 4);
   emitFinished(d, json);
 }
 
@@ -60,11 +67,9 @@ export function cmdRunsWait({ runId, timeoutS = RUN_WAIT_DEFAULT_S, json = false
   for (;;) {
     const d = readRunForCaller(runId, caller, 'runs wait');
     const state = effectiveRunState(d);
-    if (state !== 'running') return finish(d, state, json);
+    if (state !== 'running') return finish(d, state, json, caller);
     const elapsed = now() - started;
-    if (elapsed >= timeoutS * 1000) {
-      die(`Still running: run ${runId} on "${d.address}" has been running for ${Math.floor(elapsed / 1000)}s. Nothing was stopped; wait again: node agent-tree.js runs wait ${runId}`, 10);
-    }
+    if (elapsed >= timeoutS * 1000) die(stillRunningMessage(runId, d.address, Math.floor(elapsed / 1000), caller), 10);
     sleep(Math.min(POLL_MS, timeoutS * 1000 - elapsed));
   }
 }
@@ -74,8 +79,6 @@ export function cmdRunsResult({ runId, json = false, caller = null }) {
   if (!validRunId(runId)) die('Usage: runs result <run-id> [--json]', 1);
   const d = readRunForCaller(runId, caller, 'runs result');
   const state = effectiveRunState(d);
-  if (state === 'running') {
-    die(`Not finished: run ${runId} on "${d.address}" is still running. Nothing was stopped; read it later: node agent-tree.js runs result ${runId}`, 10);
-  }
-  return finish(d, state, json);
+  if (state === 'running') die(notFinishedMessage(runId, d.address, caller), 10);
+  return finish(d, state, json, caller);
 }

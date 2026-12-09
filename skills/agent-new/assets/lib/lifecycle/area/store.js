@@ -34,6 +34,12 @@ export function seniorOf(requester) {
   return parentAddress(requester) ?? 'the user';
 }
 
+// The caller a hint is written for when the senior reads it: an agent senior runs the engine with its
+// variables; a top-level requester's senior is the owner (null = the owner's form).
+export function seniorCaller(senior) {
+  return senior ? { agent: senior } : null;
+}
+
 // Every pending area request in the tree.
 export function allAreaRequests() {
   return walkMeta('', 'passport.json').flatMap((requester) => areaRequestsOf(requester));

@@ -1,4 +1,4 @@
-import { EngineDie } from '../../foundation/state.js';
+import { EngineDie, engineHint } from '../../foundation/state.js';
 import { newLockToken } from '../locks-core.js';
 import { journalPath, withJournalMutex, journalAppendLocked, ensureJournalMigratedLocked } from './storage.js';
 import { journalEntriesLocked, journalEntries, subtreeHasUnknownCost, subtreeCost, journalCorruption, BUDGET_RESERVE_FLOOR_USD, BUDGET_ESTIMATE_WINDOW } from './readers.js';
@@ -102,7 +102,7 @@ export function reserveBudget(scope, { scopeAddress, budget, scopeLabel, limitHi
     const reserved = liveReservationCostUsd(scopeAddress, entries);
     const est = budgetCallEstimateUsd(scopeAddress, entries);
     if (spent + reserved + est > budget) {
-      throw new EngineDie(`${budgetGuard(scopeLabel, spent + reserved, budget)}\nTo ask for more: node agent-tree.js request-limit ${limitHint} --field budget_usd --value <N> --reason "..."${suffix}`, 2);
+      throw new EngineDie(`${budgetGuard(scopeLabel, spent + reserved, budget)}\nTo ask for more: ${engineHint(`request-limit ${limitHint} --field budget_usd --value <N> --reason "..."`)}${suffix}`, 2);
     }
     const id = `${process.pid}-${process.hrtime.bigint()}`;
     // Round 15: the reservation IS this append. journalAppendLocked

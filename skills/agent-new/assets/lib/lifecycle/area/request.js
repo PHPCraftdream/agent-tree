@@ -2,15 +2,17 @@
 // is created here: the request is recorded in the caller's passport and journaled, and the senior
 // decides (`area approve` / `area refuse`). Exit 5 = pending, like request-limit. With --json the
 // pending request is one document on stdout (same shape as `delegate task --json`, see json-output.md).
+// The backend is the requester's main session's unless --backend / --backend-opt name another.
 import { format } from 'node:util';
 import {
-  args, die, EngineDie, requireFlagValue, assertValidAddress, MODEL_DEFAULT, EFFORT_DEFAULT,
+  args, die, EngineDie, requireFlagValue, assertValidAddress, engineHint, EFFORT_DEFAULT,
 } from '../../foundation/state.js';
 import { parentAddress, updateMeta } from '../../coordination/meta.js';
 import { jsonRequested, emitJson } from '../../views/json.js';
 import { treePath } from '../../work/prompts/chain.js';
 import { preflightBirth } from '../birth/preflight.js';
-import { assertForkSourceInReach, journalArea, noteDialog, seniorOf } from './store.js';
+import { assertForkSourceInReach, journalArea, noteDialog, seniorOf, seniorCaller } from './store.js';
+import { mainSessionOf, backendFlags, requestModel, refuseAckInRequest } from './backend.js';
 
 export function cmdDelegateArea({ caller } = {}) {
   const agent = caller?.agent ?? null;
@@ -43,7 +45,8 @@ export function cmdDelegateArea({ caller } = {}) {
       warnings, cost_footer: null, error: null, delegated_by: agent, chain, pending_request: request,
     });
   } else {
-    console.log(`Request recorded, area NOT created. ${who} decides: approve with node "$AGENT_TREE_ENGINE" area approve ${address} --cwd "$AGENT_TREE_PROJECT", or refuse with node "$AGENT_TREE_ENGINE" area refuse ${address} --reason "..." --cwd "$AGENT_TREE_PROJECT".`);
+    console.log(`Request recorded, area NOT created. ${who} decides: approve with ${engineHint(`area approve ${address}`, caller)}, `
+      + `or refuse with ${engineHint(`area refuse ${address} --reason "..."`, caller)}.`);
   }
   throw new EngineDie('', 5);
 }
@@ -51,22 +54,29 @@ export function cmdDelegateArea({ caller } = {}) {
 // Checks, records and journals the request. Refusals throw before anything is written.
 function recordRequest(caller, agent) {
   const address = args._[1];
-  if (!address) die('Usage: delegate area <address> --role "..." [--model M] [--effort E] [--from <address>] [--reason "..."]', 1);
+  if (!address) die('Usage: delegate area <address> --role "..." [--model M] [--effort E] [--from <address>] [--backend <name>] [--backend-opt key=value] [--reason "..."]', 1);
   assertValidAddress(address);
   if (parentAddress(address) !== agent) {
     die(`Refused: "${address}" is not directly below you. "${agent}" may ask only for a direct child ("${agent}/<name>"); a deeper node is asked for by the node it will sit under.`, 1);
   }
   const role = requireFlagValue('role', '--role requires the responsibility: --role "<text>"');
   if (!role) die('delegate area needs --role "<responsibility>": what the new node is for.', 1);
-  const model = requireFlagValue('model', '--model requires a name: --model <model>') || MODEL_DEFAULT;
+  const base = mainSessionOf(agent);
+  const { backendName, backendOpts, ackGiven } = backendFlags(base);
+  refuseAckInRequest(ackGiven);
+  const model = requestModel({ backendName, base });
   const effort = requireFlagValue('effort', '--effort requires a level: --effort <level>') || EFFORT_DEFAULT;
   const source = requireFlagValue('from', '--from requires an address: --from <address>') || null;
   const reason = requireFlagValue('reason', '--reason requires text: --reason "<text>"') || '(no reason given)';
   assertForkSourceInReach(caller, source);
-  // The same refusals `new` gives, before anything is recorded. The birth re-checks them at approval.
-  preflightBirth({ address, backendName: 'claude', backendOpts: {}, forkFrom: source });
+  // The refusals `new` gives for this backend, before anything is recorded. The owner's
+  // acknowledgement is decided at approval, so it is the one check deferred here.
+  preflightBirth({ address, backendName, backendOpts, forkFrom: source, deferEnforcement: true });
 
-  const request = { kind: 'area', address, role, model, effort, source, reason, time: new Date().toISOString(), requester: agent };
+  const request = {
+    kind: 'area', address, role, model, effort, source, reason, time: new Date().toISOString(), requester: agent,
+    backend: backendName, backend_opts: backendOpts,
+  };
   let duplicate = false;
   updateMeta(agent, (m) => {
     m.pending_requests = m.pending_requests || [];
@@ -81,11 +91,12 @@ function recordRequest(caller, agent) {
   const text = [
     `Area request from "${agent}": a new node "${address}" directly below it.`,
     `- role: ${role}`,
+    `- backend: ${backendName}`,
     `- model: ${model}`,
     `- effort: ${effort}`,
     `- charter from (source): ${source ?? '(none)'}`,
     `- reason: ${reason}`,
-    `Decide with: node "$AGENT_TREE_ENGINE" area approve ${address} --cwd "$AGENT_TREE_PROJECT", or node "$AGENT_TREE_ENGINE" area refuse ${address} --reason "..." --cwd "$AGENT_TREE_PROJECT".`,
+    `Decide with: ${engineHint(`area approve ${address}`, seniorCaller(senior))}, or ${engineHint(`area refuse ${address} --reason "..."`, seniorCaller(senior))}.`,
   ].join('\n');
   journalArea({
     kind: 'area_request', from: agent, to: senior ?? 'user', chain: chainOfRequest,
