@@ -18,3 +18,13 @@ Wanted (acceptance):
 Non-goals: no delegation commands (a later task); no answers are journaled, only prompts; no reading or search command (the knowledge digest is enough for now); no write outside the chain's cells.
 
 Report back on task #40: the files you changed, the file layout with one example name, the chain rule per message kind, your format decision, the tests you added, and anything you could not verify.
+
+---
+
+## Follow-up 1 (2026-12-09 16:29) — parent: full serial run on your branch merged with main: 646 tests, 1 fails
+
+Task #40, follow-up. The parent committed your branch, merged `main` into it (the artifact fixes are in) and ran the whole suite serially: 646 tests, 645 pass, 1 fails. Same worktree, same rules (no commit, no push, no running anything). The output is in `.rush/serial-prompts.clean` (read it from the line "failing tests:").
+
+`dev/test/e2e/interface/prompt-journal-cli.test.js` line 95, inside "prompt journal through the real entry: chain copies, kinds, failed call, failed copy, off switch, knowledge": the assertion "the up prompt is named from the child to the parent" gets `undefined` (a `find` over the file names returned nothing). Work out whether the engine wrote the `up` record under a different name than the test looks for (a code bug: check the `from` and `to` of an `up` from `root/child` to `root`, which of the two cells holds the file, and what slug a plain text gets) or whether the test's expected name is wrong. Print the actual listing in your head from the code path before deciding; do not weaken the assertion unless the engine's name is the intended one. Say which it was.
+
+Report back on task #40: one short paragraph.
