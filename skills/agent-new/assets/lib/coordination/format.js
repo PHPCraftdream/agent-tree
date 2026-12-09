@@ -6,8 +6,9 @@ import { join } from 'node:path';
 import { CONFIG_PATH, metaDir, die } from '../foundation/state.js';
 import { walkMeta, writeConfig } from './meta.js';
 import { withConfigMutex } from './locks-core.js';
+import { migrateNestedCellRepos } from '../foundation/git/legacy.js';
 
-export const ENGINE_FORMAT_VERSION = 2;
+export const ENGINE_FORMAT_VERSION = 3;
 
 // The raw file as stored. CONFIG_DEFAULTS is NOT merged here: a missing
 // format_version must stay missing, or every old tree would read as current.
@@ -60,6 +61,9 @@ export const MIGRATION_STEPS = [
   // Nothing on disk is rewritten; the step only stamps the version, so an older
   // engine refuses the tree rather than silently ignoring the policy.
   { from: 1, to: 2, name: 'accept the tree policy block; no data rewritten; stamp format_version 2', run: () => {} },
+  // Format 3: cells are plain folders of the project repository. Each cell's
+  // own .git moves to _meta/<address>/legacy-cell.git (see foundation/git/legacy.js).
+  { from: 2, to: 3, name: 'move each cell\'s nested .git aside to _meta/<address>/legacy-cell.git; stamp format_version 3', run: (addresses) => migrateNestedCellRepos(addresses) },
 ];
 
 export function migrationPlan(from, to = ENGINE_FORMAT_VERSION) {
@@ -110,6 +114,30 @@ export function stampFirstBirth(address) {
     console.error(`[agent-tree] could not stamp the tree format after the first birth on ${address} `
       + `(${error.message}) — run "migrate" to stamp it.`);
   }
+}
+
+// Commands that run a backend call for a node (birth, send, up, relay, compact,
+// session new). Retire, close and the read commands only commit or read.
+export function wakesANode(commandName, subName) {
+  return ['new', 'send', 'up', 'relay', 'compact'].includes(commandName)
+    || (commandName === 'session' && subName === 'new');
+}
+
+// Below format 3 a cell is still its own nested repository. Waking a node there
+// would let the shared git write into that nested .git, so the wake refuses until
+// `migrate` has moved it aside. A tree with no node has no nested cell to corrupt,
+// so it is exempt, even when a config was written first (`config set --budget`
+// before the first birth): the first birth stamps a format 0 tree.
+export function refuseWakeOnOldTree(commandName, subName, {
+  readFormat = readTreeFormat, hasNodes = treeHasNodes,
+} = {}) {
+  if (!wakesANode(commandName, subName)) return;
+  const format = readFormat();
+  if (format >= ENGINE_FORMAT_VERSION || !hasNodes()) return;
+  const what = commandName === 'session' ? 'session new' : commandName;
+  die(`Refused: the agent tree is format ${format}; "${what}" wakes a node, which needs format ${ENGINE_FORMAT_VERSION}. `
+    + 'Each cell is still its own nested git repository until migrate runs, and the shared git would corrupt it. '
+    + 'Run "migrate --check", then "migrate".', 1);
 }
 
 // Gate run before every command except `migrate`, which reports the format itself.

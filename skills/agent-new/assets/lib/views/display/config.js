@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, appendFileSync, existsSync, unlinkSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  LIMIT_FIELDS,
+  LIMIT_FIELDS, CELL_COMMITS_VALUES,
   EngineDie, die, MutexTimeoutError,
   parseNumberArg, parseBudgetArg, parseLimitFieldValue, parseTaskVars, parsePolicyArgv,
   args, sub,
@@ -46,12 +46,13 @@ export function cmdConfig() {
     // scope) truthy assignment guard below — switching only this one to
     // !== undefined without also fixing that assignment would let
     // `--hand-worker ""` alone pass this guard and then silently no-op.
-    if (args['depth-max'] === undefined && args['fanout-max'] === undefined && args.budget === undefined && !args['hand-worker'] && args.policy === undefined) {
-      die('config set requires at least one of: --depth-max N, --fanout-max N, --budget N|off, --hand-worker <alias>, --policy key=value', 1);
+    if (args['depth-max'] === undefined && args['fanout-max'] === undefined && args.budget === undefined && !args['hand-worker'] && args.policy === undefined && args['cell-commits'] === undefined) {
+      die('config set requires at least one of: --depth-max N, --fanout-max N, --budget N|off, --hand-worker <alias>, --policy key=value, --cell-commits current|off', 1);
     }
     // Validated before the mutex: a bad key/value dies with nothing written.
     const policyChanges = parsePolicyArgv(process.argv.slice(3));
     if (args.policy !== undefined) assertPolicyFormat(readConfig());
+    const cellCommits = args['cell-commits'] === undefined ? undefined : parseCellCommits(args['cell-commits']);
     // Read-modify-write under one mutex: two concurrent `config set`
     // calls both reading the same starting state used to let the
     // second writeConfig clobber the first's change (a lost update).
@@ -64,13 +65,23 @@ export function cmdConfig() {
       if (args.budget !== undefined) c.budget_usd = parseBudgetArg(args.budget);
       if (args['hand-worker']) c.hand_worker = String(args['hand-worker']);
       if (args.policy !== undefined) c.policy = { ...c.policy, ...policyChanges };
+      if (cellCommits !== undefined) c.cell_commits = cellCommits;
       writeConfig(c);
       return c;
     });
     console.log(JSON.stringify(cfg, null, 2));
     return;
   }
-  die('Usage: config get | config set [--depth-max N] [--fanout-max N] [--budget N|off] [--hand-worker <alias>] [--policy key=value]  (budget is off by default)', 1);
+  die('Usage: config get | config set [--depth-max N] [--fanout-max N] [--budget N|off] [--hand-worker <alias>] [--policy key=value] [--cell-commits current|off]  (budget is off by default)', 1);
+}
+
+// `current`: each cell commits to the checked-out branch of the project repo.
+// `off`: the engine never commits there; the files stay for the owner.
+function parseCellCommits(raw) {
+  if (!CELL_COMMITS_VALUES.includes(raw)) {
+    die(`--cell-commits takes current or off, not ${JSON.stringify(raw)}.`, 1);
+  }
+  return raw;
 }
 
 // Does NOT change any limit. Only records the ask — a human (via the

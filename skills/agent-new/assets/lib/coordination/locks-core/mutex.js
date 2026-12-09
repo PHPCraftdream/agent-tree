@@ -237,3 +237,12 @@ export function withRootMutex(what, fn, opts) {
 export function withConfigMutex(fn) {
   return withMutexAt(join(META_ROOT, 'locks', '_config.mutex'), 'config', fn);
 }
+
+// _meta/locks/_git.mutex — ONE per tree, not per cell: every cell commits into
+// the same project repository and the same .git/index. Two cells' add/commit
+// pairs would otherwise collide on index.lock, or stage each other's paths.
+// Taken INSIDE withCellMutex, never the other way round (one lock order, no
+// cycle). Same fail-closed timeout as the other sections.
+export function withGitMutex(fn) {
+  return withMutexAt(join(META_ROOT, 'locks', '_git.mutex'), 'shared git', fn);
+}

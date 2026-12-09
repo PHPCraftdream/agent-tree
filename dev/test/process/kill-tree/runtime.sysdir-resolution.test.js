@@ -152,7 +152,7 @@ describe('agent-tree round 19 P2-2: loader-derived system directory resolves tas
   });
 
   it('git supervisor: with the last-resort literal sabotaged, the slow filter still dies and the kill reads CONFIRMED (loader-derived resolution)', { skip: process.platform !== 'win32' }, async () => {
-    const sb = makeSandbox();
+    const sb = makeSandbox({ gitRepo: true });
     let filterPid = null;
     let filterRef = null;
     const pidfile = join(sb.dir, 'filter-pid.txt');

@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Shared project repository: a cell is a plain folder of the project's own Git repository and has no `.git` of its own. Birth and each turn commit only the cell's folder (`commit --only`, authored as the node's address), so a path the owner staged elsewhere stays staged, and a child cell's folder is left to the child. `config set --cell-commits current|off` (owner-only; `current` is the default, `off` makes the engine never commit). The engine never creates a repository, never writes the owner's repo config, and never force-adds; a `.gitignore` that hides cell files is reported once. An `index.lock` held by the owner's git is retried, then the commit is skipped and the turn goes on. A merge, rebase, cherry-pick or revert in progress, unmerged or gitlinked cell paths, and a detached HEAD are each handled and reported on stderr (see `dev/docs/knowledge/backend.md`). Engine commits take a tree-wide git mutex inside the cell mutex.
+- On-disk tree format 3 (`format_version` 3). The step from 2 moves each cell's own `.git` to `_meta/<address>/legacy-cell.git` after committing its pending changes there: history is kept, nothing is deleted, and the step is idempotent. Until `migrate` has run, the commands that wake a node (`new`, `send`, `up`, `relay`, `compact`, `session new`) refuse with exit 1; read-only commands keep working. After migrating, remove any gitlink the project index still holds for a cell (`migrate` names it).
 - Modularized the engine and added structure and coverage gates.
 - Shared skill invocation and workflow documentation now describe the common engine.
 - Added `assets/package.json` so copied ES modules load on Node 18.

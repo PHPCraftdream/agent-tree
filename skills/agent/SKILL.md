@@ -142,7 +142,7 @@ mutually exclusive. An existing open slug requires resume, not another creation.
 Closing moves the brief into `tasks/done/` and records the report; include what
 the agent delivered and what you verified. Do not mark it done solely on the
 agent's claim. Task writes/closure and agent turns can create commits in the
-agent's own cell repository; they do not merge changes into the user's branch.
+project repository, limited to the agent's own folder (`config set --cell-commits off` stops them); they do not merge changes into the user's branch.
 
 New briefs can render `{{variables}}` from `.agents/<address>/preamble.md`, falling
 back to `.agents/_meta/preamble.md`. Pass repeatable `--task-var key=value` only

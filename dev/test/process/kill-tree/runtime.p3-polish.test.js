@@ -188,7 +188,7 @@ describe('agent-tree runtime: round 16 P3 polish', { timeout: 900000 }, () => {
   });
 
   it('gitCell skips a repo-configured pre-commit hook via -c core.hooksPath= (probe proves the hook really fires)', async () => {
-    const sb = makeSandbox();
+    const sb = makeSandbox({ gitRepo: true });
     try {
       const hooksDir = join(sb.dir, 'hooks');
       mkdirSync(hooksDir, { recursive: true });
@@ -225,7 +225,7 @@ describe('agent-tree runtime: round 16 P3 polish', { timeout: 900000 }, () => {
   });
 
   it('gitCell fails fast past AT_GIT_TIMEOUT_MS on a slow clean filter, and the filter process is CONFIRMED dead before cleanup (no leaked descendant)', async () => {
-    const sb = makeSandbox();
+    const sb = makeSandbox({ gitRepo: true });
     const pidfile = join(sb.dir, 'filter-pid.txt');
     let filterPid = null;
     let filterRef = null;
@@ -261,7 +261,8 @@ describe('agent-tree runtime: round 16 P3 polish', { timeout: 900000 }, () => {
       filterRefs.push(filterRef);
       assert.equal(birth.status, 0, birth.stderr); // bookkeeping failure is loud but NOT fatal
       assert.ok(dt < 80000, `birth took ${dt}ms — git was not bounded`);
-      assert.match(plain(birth.stderr), /git add failed while staging the initial commit/);
+      // The shared-git wording: the add of the cell path, named with its cell, not the old per-cell init step.
+      assert.match(plain(birth.stderr), /commitCell\("a"\): git add -A failed/);
       // Normally CONFIRMED; on a loaded machine taskkill itself can race and
       // report failure even though the target is already gone (runner.js's own
       // comment: "node startup and taskkill latency on a loaded machine").

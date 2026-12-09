@@ -39,7 +39,7 @@ const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
 // serves both the in-process git.js path helpers and the engine under
 // test, so the marker-path assertions below genuinely observe the same
 // tree the engine wrote to.
-const sb = makeSandbox();
+const sb = makeSandbox({ gitRepo: true });
 process.argv = [process.execPath, 'git-orphan-double-fail.test.js', 'status', 'x', '--agents-root', sb.agentsRoot];
 const git = await import(new URL('../../../../skills/agent-new/assets/lib/foundation/git.js', import.meta.url));
 after(() => {
