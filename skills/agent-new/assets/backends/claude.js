@@ -47,3 +47,6 @@ export const permissionModel = 'path-scoped';
 // agent_push; initiative reaches the agent through the engine's systemPrompt, which
 // this adapter appends verbatim. Undeclared non-default keys are refused at admission.
 export const policyKeys = ['agent_engine', 'agent_push', 'initiative'];
+// Environment this adapter passes to the spawned claude process (call()'s env,
+// agent_engine=allow only): the four AGENT_TREE_* names the engine builds.
+export const envKeys = ['AGENT_TREE_ENGINE', 'AGENT_TREE_PROJECT', 'AGENT_TREE_ADDRESS', 'AGENT_TREE_CALLER'];
