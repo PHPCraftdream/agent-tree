@@ -57,7 +57,9 @@ test('subtree through the real entry: owner view, knowledge, agent scope and ref
   assert.equal(out.status, 0, out.stderr);
   const child = JSON.parse(out.stdout);
   assert.deepEqual(child.nodes.map((n) => n.address), ['root/child']);
-  assert.equal(child.nodes[0].charter, null);
+  // Birth writes a charter for every node, so root/child has one; the "no charter" path is unit-tested.
+  assert.equal(child.nodes[0].charter.path, '.agents/root/child/charter.md');
+  assert.equal(child.nodes[0].charter.shown_lines, child.nodes[0].charter.lines.length);
 
   out = run(['subtree', 'root', '--knowledge', '--lines', '1', '--json']);
   assert.equal(out.status, 0, out.stderr);
