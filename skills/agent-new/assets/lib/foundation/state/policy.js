@@ -11,6 +11,13 @@ export const POLICY_VALUES = Object.freeze({
   agent_push: ['deny', 'allow'],
   initiative: ['reactive', 'free'],
 });
+// Advisory keys are words, not rules: the engine writes them into the system prompt
+// and no tool applies them. They never need policy-unenforced=ack and never belong in
+// a backend's policyEnforced. Listing one in policyKeys still means the backend can
+// realize the relaxed value (the prompt is engine-built, so every backend can).
+export const POLICY_ADVISORY = Object.freeze(['initiative']);
+// The keys a backend can enforce as rules: every policy key that is not advisory.
+export const POLICY_RULE_KEYS = Object.freeze(POLICY_KEYS.filter((key) => !POLICY_ADVISORY.includes(key)));
 // First tree format whose config and passports may carry a policy. An older
 // engine ignores unknown fields, so it would silently run the defaults.
 export const POLICY_FORMAT = 2;

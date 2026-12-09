@@ -257,7 +257,7 @@ test('new --backend codex without the ack is refused before any node or billed w
   try {
     const r = runEngine(fx.sb.dir, ['new', 'a', '--role', 'r', '--backend', 'codex', '--model', BIRTH_MODEL], { stdin: 'brief', env: fx.env });
     assert.equal(r.status, 1, r.stderr);
-    assert.match(r.stderr, /cannot enforce the restrictive tree policy agent_engine=deny, agent_push=deny, initiative=reactive/);
+    assert.match(r.stderr, /cannot enforce the restrictive tree policy agent_engine=deny, agent_push=deny: /);
     assert.match(r.stderr, /--backend-opt policy-unenforced=ack/);
     assert.equal(existsSync(join(fx.sb.agentsRoot, '_meta', 'a')), false, 'no passport was written');
     assert.equal(existsSync(fx.fake.log), false, 'codex was never run');

@@ -69,7 +69,7 @@ test('contract exports: rush enforces nothing, relaxes all three keys, declares 
 });
 
 test('the claude adapter enforces all three restrictive values', () => {
-  assert.deepEqual(claude.policyEnforced, ['agent_engine', 'agent_push', 'initiative']);
+  assert.deepEqual(claude.policyEnforced, ['agent_engine', 'agent_push']); // initiative is advisory
 });
 
 test('--backend-opt: timeout only; unknown keys and bad durations refused; default 20 minutes', () => {
@@ -313,7 +313,8 @@ test('registry: rush is admitted for all three keys; a restrictive key rush cann
   assert.equal(resolveBackendModule('rush').permissionModel, 'none');
   assert.doesNotThrow(() => assertPolicyHonored('rush', { agent_engine: 'allow', agent_push: 'allow', initiative: 'free' }));
   assert.throws(() => assertRestrictionsEnforced('rush', DEFAULT_POLICY, {}), (e) => {
-    assert.match(e.message, /cannot enforce the restrictive tree policy agent_engine=deny, agent_push=deny, initiative=reactive/);
+    assert.match(e.message, /cannot enforce the restrictive tree policy agent_engine=deny, agent_push=deny: /);
+    assert.doesNotMatch(e.message, /initiative/, 'an advisory key is never named as unenforced');
     assert.match(e.message, /--backend-opt policy-unenforced=ack/);
     assert.match(e.message, /prompt text/);
     return true;
@@ -322,9 +323,9 @@ test('registry: rush is admitted for all three keys; a restrictive key rush cann
   assert.doesNotThrow(() => assertRestrictionsEnforced('rush', { agent_engine: 'allow', agent_push: 'allow', initiative: 'free' }, {}));
 });
 
-test('registry: claude enforces every restrictive value, so the default policy needs no ack', async () => {
+test('registry: claude enforces every restrictive rule value, so the default policy needs no ack', async () => {
   await discoverBackends('new');
-  assert.doesNotThrow(() => assertRestrictionsEnforced('claude', DEFAULT_POLICY, {}));
+  assert.doesNotThrow(() => assertRestrictionsEnforced('claude', DEFAULT_POLICY, {}), 'claude enforces both rule keys; initiative needs no ack');
 });
 
 test('policy-unenforced: accepted only as "ack", never reaches the backend validator or call', async () => {

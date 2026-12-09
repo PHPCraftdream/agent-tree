@@ -51,7 +51,8 @@ test('the registry loads codex from backends/, and its checks match the export',
 
 test('every restrictive default needs the operator ack (nothing enforced); the ack is accepted', () => {
   assert.throws(() => assertRestrictionsEnforced('codex', DEFAULT_POLICY, {}), (e) => {
-    assert.match(e.message, /agent_engine=deny, agent_push=deny, initiative=reactive/);
+    assert.match(e.message, /agent_engine=deny, agent_push=deny: /);
+    assert.doesNotMatch(e.message, /initiative/, 'an advisory key is never named as unenforced');
     assert.match(e.message, /--backend-opt policy-unenforced=ack/);
     return true;
   });

@@ -144,3 +144,26 @@ test('admitPolicyAtBirth: an unstamped tree takes a policy only while it has no 
   assert.throws(() => meta.admitPolicyAtBirth('claude', 'q', unstamped, ['--policy', 'initiative=free']),
     codeOf(1, new RegExp(`needs format ${state.POLICY_FORMAT}`)));
 });
+
+// Advisory keys (initiative) are prompt words, not rules: never an ack, never policyEnforced.
+test('advisory keys: initiative is not a rule, so no backend needs the ack for it', async () => {
+  const policy = await import('../../../../skills/agent-new/assets/lib/foundation/state/policy.js');
+  assert.deepEqual(policy.POLICY_ADVISORY, ['initiative']);
+  assert.deepEqual(policy.POLICY_RULE_KEYS, ['agent_engine', 'agent_push']);
+  await register('quiet.js', fake('quiet', { policyKeys: ['agent_engine', 'agent_push', 'initiative'], policyEnforced: [] }));
+  const defaults = meta.readConfig().policy;
+  let message = '';
+  try { registry.assertRestrictionsEnforced('quiet', defaults, {}); } catch (e) { message = e.message; }
+  assert.match(message, /restrictive tree policy agent_engine=deny, agent_push=deny: .*--backend-opt policy-unenforced=ack/);
+  assert.doesNotMatch(message, /initiative/, 'the refusal names only the real restrictions');
+  assert.doesNotThrow(() => registry.assertRestrictionsEnforced('quiet', { ...defaults, agent_engine: 'allow', agent_push: 'allow', initiative: 'reactive' }, {}));
+});
+
+test('advisory keys: claude enforces both rule keys, so the default policy is admitted with no ack', () => {
+  assert.doesNotThrow(() => registry.assertRestrictionsEnforced('claude', meta.readConfig().policy, {}));
+});
+
+test('advisory keys: an advisory key listed in policyEnforced is a contract error that says so', async () => {
+  await register('adv.js', fake('adv', { policyEnforced: ['initiative'] }));
+  assert.throws(() => registry.resolveBackendModule('adv'), codeOf(1, /lists advisory policy key initiative in policyEnforced/));
+});

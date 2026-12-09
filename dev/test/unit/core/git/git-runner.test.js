@@ -73,6 +73,7 @@ test('ensureProjectGitignore writes the engine block once and upgrades it withou
     const block = readFileSync(join(repositoryDeps.projectDir, '.gitignore'), 'utf8');
     assert.match(block, /agent-tree: cell bookkeeping/);
     assert.match(block, /_meta\/\*\*\/legacy-cell\.git\//);
+    assert.equal(block.split('\n').filter((line) => line === '.agents/_meta/').length, 1, 'service data is ignored once');
     ensureProjectGitignore();
     assert.equal(readFileSync(join(repositoryDeps.projectDir, '.gitignore'), 'utf8'), block);
     writeFileSync(join(repositoryDeps.projectDir, '.gitignore'), '# keep custom rules\n# agent-tree: cell bookkeeping (auto-maintained — do not hand-edit below)\n');
@@ -81,6 +82,25 @@ test('ensureProjectGitignore writes the engine block once and upgrades it withou
     assert.ok(upgraded.startsWith('# keep custom rules\n'));
     assert.match(upgraded, /\.rush\//);
     assert.equal(upgraded.match(/# agent-tree: cell bookkeeping/g).length, 1);
+    assert.equal(upgraded.split('\n').filter((line) => line === '.agents/_meta/').length, 1);
+  } finally {
+    Object.assign(repositoryDeps, old);
+  }
+});
+
+test('ensureProjectGitignore ignores service data once: the block line is added to a block with only the narrower _meta line', () => {
+  const old = { ...repositoryDeps };
+  try {
+    repositoryDeps.projectDir = join(root, 'project-old');
+    mkdirSync(repositoryDeps.projectDir, { recursive: true });
+    const path = join(repositoryDeps.projectDir, '.gitignore');
+    writeFileSync(path, '# agent-tree: cell bookkeeping (auto-maintained — do not hand-edit below)\n.agents/_meta/**/locks/\n');
+    ensureProjectGitignore();
+    const once = readFileSync(path, 'utf8');
+    assert.equal(once.split('\n').filter((line) => line === '.agents/_meta/').length, 1);
+    assert.ok(once.includes('.agents/_meta/**/locks/\n'), 'the narrower line stays');
+    ensureProjectGitignore();
+    assert.equal(readFileSync(path, 'utf8'), once, 'a second start appends nothing');
   } finally {
     Object.assign(repositoryDeps, old);
   }

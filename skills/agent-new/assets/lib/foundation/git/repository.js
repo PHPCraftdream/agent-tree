@@ -51,6 +51,9 @@ export function ensureProjectGitignore() {
   const relSegments = pathRelative(repositoryDeps.projectDir, AGENTS_ROOT);
   const relAgentsRoot = relSegments && !relSegments.startsWith('..') ? toGlobPath(relSegments) : '.agents';
   const requiredLines = [
+    // Service data: passports, dialogs, run records, cost journal, tree config, locks.
+    // The engine never commits it; an owner's `git add -A` must not publish it.
+    `${relAgentsRoot}/_meta/`,
     // A nested repo's own .git dir. Harmless now (cells no longer have one);
     // kept so an old nested .git never leaks into the project's history.
     `${relAgentsRoot}/**/.git/`,
@@ -79,7 +82,10 @@ export function ensureProjectGitignore() {
   // some of requiredLines existed) — append whatever this build
   // additionally requires, idempotently, without touching or reordering
   // anything already there.
-  const missing = requiredLines.filter((line) => !existing.includes(line));
+  // Whole-line match: `.agents/_meta/` is a substring of `.agents/_meta/**/locks/`, so
+  // a substring test would never append it to a block that already has a narrower line.
+  const present = new Set(existing.split(/\r?\n/).map((line) => line.trim()));
+  const missing = requiredLines.filter((line) => !present.has(line));
   if (missing.length === 0) return;
   writeJsonAtomic(path, existing.replace(/\n*$/, '\n') + missing.join('\n') + '\n');
 }

@@ -23,7 +23,7 @@ const RECORDER_STUB = `// test recorder stub: logs the addDir / agentsRootAbs th
 import { appendFileSync } from 'node:fs';
 
 export const name = 'claude';
-export const permissionModel = 'path-scoped'; export const policyEnforced = ['agent_engine', 'agent_push', 'initiative'];
+export const permissionModel = 'path-scoped'; export const policyEnforced = ['agent_engine', 'agent_push'];
 
 export function call(opts) {
   const log = process.env.AT_STUB_LOG;
