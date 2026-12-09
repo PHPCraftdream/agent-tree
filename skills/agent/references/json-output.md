@@ -42,6 +42,43 @@ When this applies: a harness or an agent reads engine results as data instead of
 - `journal_degraded` is true when the cost journal was busy and the figures come from passport mirrors.
 - An empty tree gives `"nodes": []`.
 
+## subtree
+
+`subtree [address] [--depth N] [--knowledge] [--lines N] --json`:
+
+```json
+{
+  "schema": 1,
+  "start": "backend",
+  "depth_max": null,
+  "knowledge": false,
+  "lines": null,
+  "journal_degraded": false,
+  "nodes": [
+    {
+      "address": "backend/db", "parent": "backend", "children": [], "role": "db", "state": "active",
+      "depth": 1, "busy": false, "busy_label": null, "sessions": 1, "last_used": "2026-12-09T10:00:00.000Z",
+      "calls": 2, "cost_usd": 0.25, "unknown_cost_calls": 0, "open_briefs": 1, "pending_limit_requests": 0
+    }
+  ]
+}
+```
+
+With `--knowledge`, `lines` is the charter cap and every node also has:
+
+- `charter`: `{ "path", "total_lines", "shown_lines", "truncated", "lines": [...] }`, or `null` when the cell has no `charter.md`.
+- `notes`: one `{ "path", "size", "summary" }` per regular file in `notes/`, by name. `summary` is the first heading, else the first sentence of the first text line; at most 120 characters.
+- `open_tasks`: `{ "briefs": [...] }`, the open brief paths at the top of `tasks/` (closed briefs under `done/` are not listed).
+
+- `start` is the node the listing starts at: the address given, or the caller's own address for an agent. `null` means the whole tree (the owner, no address).
+- `depth` is relative to `start`: 0 is `start` itself; for the whole tree, the top-level nodes are 0. `--depth N` keeps depths up to N.
+- `nodes` are depth-first: a parent comes before its children, siblings by name. `children` holds full addresses, whatever the depth limit.
+- An agent caller may ask only for itself and its descendants; anything else exits 1 with no document. An unknown address in scope exits 3.
+- Paths (`charter.path`, `notes[].path`, `open_tasks.briefs`) are relative to the project root, with forward slashes.
+- `busy_label` is the text form's busy tail without its leading space, or `null`.
+- `journal_degraded` is true when the figures come from passport mirrors: the journal mutex was busy, or the journal still needs its one-time migration (the command does not write it).
+- The command reads only. It does not drain the settlement outbox, so a stranded settlement shows up in `cost` and `tree` only after they run.
+
 ## status
 
 `status <address> --json`:

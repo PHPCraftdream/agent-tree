@@ -156,50 +156,33 @@ It does not repair an invalid terminated tail; a later row makes it interior cor
 `readMeta` synthesizes legacy `sessions.main` in memory; writes preserve `session_id` as a mirror.
 Sessions use a null-prototype map. `postCallCellRetry` retries one mutex timeout. `runs.jsonl` records
 what the wrapper observed, so a missing end record does not prove the backend did not finish
-([metadata implementation][meta-impl], [runs ledger][meta-runs]). Machine-readable output: `tree`, `status`, `log`, `cost`, `send`, `up` and `relay` take `--json` (one schema-1 document; [shapes](../../../skills/agent/references/json-output.md), [code](../../../skills/agent-new/assets/lib/views/json.js)). It reports the same journal-derived figures and unknown-cost counts as the text and adds no writes of its own.
+([metadata implementation][meta-impl], [runs ledger][meta-runs]). Machine-readable output: `tree`, `subtree`, `status`, `log`, `cost`, `send`, `up` and `relay` take `--json` (one schema-1 document; [shapes](../../../skills/agent/references/json-output.md), [code](../../../skills/agent-new/assets/lib/views/json.js)). It reports the same journal-derived figures and unknown-cost counts as the text and adds no writes of its own.
 
 Tree format: `format_version` in `_meta/config.json` (engine 3; a missing field is format 0; format 2 is the tree policy, where `config set --policy` and `new --policy` are refused on a tree below 2 that has nodes; format 3 is the shared project repository, where a cell has no `.git`). `migrate` runs under the config mutex and refuses (exit 7) while any node lock row is live or a git-suspected-orphan marker exists. Its steps remove legacy cell `lock.json` files, accept the policy, and for 2→3 move each cell's own `.git` to `_meta/<address>/legacy-cell.git` after committing its pending work (`lib/foundation/git/legacy.js`); sessions, passports and the journal are not touched (`lib/coordination/format.js`, `lib/views/migrate.js`). Below format 3, `new`, `send`, `up`, `relay`, `compact` and `session new` refuse with exit 1 on a tree that has a node. A successful birth into a tree with no passport stamps it too (`lib/lifecycle/birth/impl.js`); a birth into a tree that already has nodes never stamps.
 
-## Recovered pin proposal and three adjudicated todos
+## Recovered pin proposal (historical)
 
-The historical pin proposal was a held-open, exclusive `.pin` sidecar kernel handle, intended to
-prove owner death by closing on process exit without an OS start-time probe. Its token shape was
-`<pid>-<hrtime>-pin`. The historical test header is at
-`b54ae1e^:dev/test/process/locks/runtime.pin-lock.test.js`; this was an unmerged former-home branch,
-not current implementation. The engine today writes native v1/v2 tokens and no `.pin` sidecar
-([current test header][pin-test-header], [process tests README][process-readme]).
+The unmerged pin proposal used a held-open `.pin` sidecar and `<pid>-<hrtime>-pin` tokens to prove
+owner death without a start-time probe. Its test header is at
+`b54ae1e^:dev/test/process/locks/runtime.pin-lock.test.js`. The engine today writes native v1/v2
+tokens and no sidecar ([current test header][pin-test-header]). Commit `b54ae1e` adjudicated the three
+recovered expectations, removed their todos, and changed tests rather than product code: (1) no fresh
+`-pin` tokens or sidecars are produced; (2) a live PID with a legacy `-pin` token stays `unknown` on
+non-Linux (busy, exit 7, no backend call), while Linux may classify it dead by `/proc` comparison;
+(3) a compact after two identity-persistence timeouts exits 9 and keeps a suspected-orphan lock, not
+exit 0 ([compact recovery][compact], [process-test findings][process-readme]). The design plan's claim
+of start-time fingerprints on Windows and POSIX `ps` is historical: `process.js` uses Linux `/proc`
+only and falls back to v1 elsewhere ([plan discrepancy][plan]).
 
-Commit `381c78d` restored the recovered expectations as three todos. Commit `b54ae1e` adjudicated
-them, removed the todos, and changed tests rather than product code; the same behavior was already
-present in `bd7721f`. The current process-test inventory has no open todos here. These findings are
-not a new regression ([adjudication][process-readme]).
+## Subtree view (read-only)
 
-In `9c6b0f0`, pin fixtures changed from waiting for pid-file existence to waiting for the numeric
-PID via [`readPidFile`][process-cleanup-helper] (`9c6b0f0:dev/test/helpers/process-cleanup.js:170-181`).
-The file is created before content lands; on slow Windows/Node 18, an empty read became `Number('') === 0`
-and `locks list` called the owner reclaimable instead of unknown. Thus the live-pin `unknown` case was
-fixture-race susceptible, not a production liveness regression (`9c6b0f0:dev/test/process/locks/runtime.pin-lock.test.js:143-175`). These commit-qualified references describe those revisions, not this older checkout.
-
-1. **Fresh lock format.** The recovered case expected a fresh `-pin` token and a `.pin` sidecar.
-   Current locks use native v1/v2 tokens and create no sidecar.
-2. **Live PID with a legacy `-pin` token and no holder.** The recovered case expected reclaim. On
-   non-Linux, the uncheckable suffix makes liveness `unknown`, so admission returns busy/exit 7,
-   leaves the lock bytes untouched, and makes no backend call. Linux skips this expectation because
-   its numeric `/proc` fingerprint comparison can classify the suffix mismatch as dead. The test
-   now uses an ordinary live process, then kills it and checks reclaim. The two pin-downgrade/hook
-   tests were removed because `AT_PIN_NOT_ENFORCED` does not exist and those tests were vacuous.
-3. **Compact after identity persistence times out twice.** The recovered exit-0 expectation was
-   unsafe. A successful archive retry does not restore the rebirth identity: the old ID is archived
-   but remains current in the passport, while the paid rebirth has a distinct ID. Compact exits 9,
-   keeps a suspected-orphan lock, and the next send is refused with exit 7 and no paid call. The
-   scenario uses a third-deadline schedule, freeing the holder at about T0+91.5 s for the archive
-   retry; CPU load can shift the wall-clock timing ([compact recovery][compact],
-   [compact process test][compact-test], [process-test findings][process-readme]).
-
-The design plan's older description (Russian, historical) says Windows/PowerShell and POSIX `ps` provide start-time
-fingerprints. That is historical plan text, not the current dependency-free implementation: current
-`process.js` uses Linux `/proc` only and falls back to v1 elsewhere ([plan discrepancy][plan],
-[current probe][process-identity]).
+`subtree` ([command][subtree-command]) lists a node and its descendants with passport state, busy
+label, the figures `tree` shows, open brief count and, with `--knowledge`, the charter head, notes
+digest and open brief paths ([knowledge reader][subtree-knowledge]). It takes no lock-listing deletion
+([read-only lock listing][display-locks]) and writes nothing. A journal that still needs its one-time
+migration, or a busy journal mutex, gives `journal_degraded` and passport-mirror figures
+([read-only journal reader][journal-readonly]). It does not drain the settlement outbox. An agent caller
+may ask only for itself and its descendants: a segment-boundary prefix check ([scope][subtree-scope]).
 
 ## Verification map (not run for this page)
 
@@ -221,6 +204,7 @@ tests use temporary sandboxes and a local stub backend, never a user's agent tre
   Unit/injected coverage is not evidence that a process race was exercised.
 - **End-to-end:** lifecycle workflows with a local stub in [stub-engine.test.js][stub-e2e-test]; lock
   display and force-release coverage is in [display-commands.test.js][display-test]. `--json` shapes and the stub-backed send/up/relay documents are in [json-output.test.js (unit)](../../test/unit/interface/json-output.test.js) and [json-output.test.js (e2e)](../../test/e2e/interface/json-output.test.js).
+- **Subtree:** unit tests in [subtree.test.js][subtree-unit] (scope rule, digest and render rules, CLI shape, depth, refusals, read-only snapshot); end-to-end through the real entry in [subtree-cli.test.js][subtree-e2e].
 
 The process README lists unrecovered real-process gaps, including outbox drain/bounded replay,
 uncapped-intent refusal, and mutex guard visibility ([process-test gaps][process-readme]).
@@ -281,7 +265,6 @@ When admission, migration, or outbox behavior changes, update the money invarian
 [pin-test-header]: ../../test/process/locks/runtime.pin-lock.test.js#L1-L2
 [pin-test]: ../../test/process/locks/runtime.pin-lock.test.js#L61-L205
 [compact-test]: ../../test/process/postcall/postcall-birth-session-compact.test.js#L225-L302
-[process-cleanup-helper]: ../../test/helpers/process-cleanup.js
 [process-readme]: ../../test/process/README.md#L3-L144
 [process-run]: ../../test/process/README.md#L18-L23
 [process-history]: ../../test/process/README.md#L123-L148
@@ -298,3 +281,9 @@ When admission, migration, or outbox behavior changes, update the money invarian
 [package-tests]: ../../../package.json#L24-L31
 [test-runner]: ../../scripts/tests.js#L6-L17
 [contributing]: ../../../.github/CONTRIBUTING.md#L29-L36
+[subtree-command]: ../../../skills/agent-new/assets/lib/views/subtree/command.js
+[subtree-scope]: ../../../skills/agent-new/assets/lib/views/subtree/scope.js
+[subtree-knowledge]: ../../../skills/agent-new/assets/lib/views/subtree/knowledge.js
+[journal-readonly]: ../../../skills/agent-new/assets/lib/coordination/journal/readers.js
+[subtree-unit]: ../../test/unit/interface/subtree.test.js
+[subtree-e2e]: ../../test/e2e/interface/subtree-cli.test.js

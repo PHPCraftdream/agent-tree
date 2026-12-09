@@ -186,6 +186,7 @@ export const COMMAND_FLAGS = {
   up: ['session', 'json'],
   relay: ['to', 'session', 'json'],
   tree: ['json'],
+  subtree: ['depth', 'knowledge', 'lines', 'json'],
   status: ['json'],
   log: ['n', 'json'],
   cost: { '': ['json'], unresolved: ['json'], acknowledge: ['cost', 'unknown-accepted'] },

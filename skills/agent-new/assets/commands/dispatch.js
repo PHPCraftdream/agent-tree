@@ -18,7 +18,7 @@ import { jsonRequested, runSendJson, parseAsks } from '../lib/views/json.js';
 import { cmdNew } from '../lib/lifecycle/birth.js';
 import { cmdRetire, cmdCompact } from '../lib/lifecycle/session-lifecycle.js';
 import {
-  cmdTree, cmdStatus, cmdLog, cmdCost, cmdCostAcknowledge, cmdCostUnresolved,
+  cmdTree, cmdSubtree, cmdStatus, cmdLog, cmdCost, cmdCostAcknowledge, cmdCostUnresolved,
   cmdConfig, cmdRequestLimit, cmdLimits, cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns,
 } from '../lib/views/display.js';
 
@@ -26,7 +26,7 @@ const readStdin = () => readFileSync(0, 'utf8').trim();
 
 export const defaultDispatchDeps = Object.freeze({
   readStdin, readMeta, appendDialog, setDispatchedBrief, cmdSend, preflightSend,
-  printSendResult, cmdNew, cmdUp, cmdRelay, cmdTree, cmdStatus, cmdLog, cmdCost,
+  printSendResult, cmdNew, cmdUp, cmdRelay, cmdTree, cmdSubtree, cmdStatus, cmdLog, cmdCost,
   cmdCostAcknowledge, cmdCostUnresolved, cmdConfig, cmdRequestLimit, cmdLimits,
   cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns, cmdRetire, cmdCompact, cmdMigrate,
   writeError: (...parts) => console.error(...parts),
@@ -199,6 +199,7 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     case 'up': return sendLike(parsedArgs, () => deps.cmdUp());
     case 'relay': return sendLike(parsedArgs, () => deps.cmdRelay());
     case 'tree': return deps.cmdTree();
+    case 'subtree': return deps.cmdSubtree({ caller });
     case 'status': return deps.cmdStatus();
     case 'log': return deps.cmdLog();
     case 'cost': return subName === 'acknowledge' ? deps.cmdCostAcknowledge() : subName === 'unresolved' ? deps.cmdCostUnresolved() : deps.cmdCost();
@@ -213,7 +214,7 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     case 'task': return deps.cmdTask();
     case 'runs': return deps.cmdRuns();
     case 'migrate': return deps.cmdMigrate();
-    default: return die('Commands: new, send, up, relay, tree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, migrate', 1);
+    default: return die('Commands: new, send, up, relay, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, migrate', 1);
   }
 }
 

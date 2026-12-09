@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `subtree [address] [--depth N] [--knowledge] [--lines N] [--json]`: read-only view of a node and its descendants (state, busy, cost, open briefs; with `--knowledge` the charter head, notes digest and open brief paths). An agent may ask only for itself and its descendants. The tree format is unchanged.
 - License metadata and package file inclusion for `LICENSE-MIT`, `LICENSE-APACHE` (repository root), and this changelog.
 - `check:structure` now applies the seven-entry limit to folders and code files only; docs, configs, and licenses no longer count.
 - Refreshed package-ready source, contribution, and security documentation.
