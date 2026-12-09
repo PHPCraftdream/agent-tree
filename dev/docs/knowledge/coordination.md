@@ -45,8 +45,8 @@ Lifecycle mutexes immediately refuse with busy/exit 7 for session create or reti
 holds its lifecycle mutex through its backend call, serializing create/retire for that cell. Birth
 holds the parent lifecycle mutex only while checking the parent and creating a per-child in-flight
 marker; the backend call runs unlocked, so sibling births can remain parallel while retire sees the
-marker and refuses. A separate root/parent mutex protects fanout and address reservation, not the
-birth call ([lifecycle callers][sessions], [birth markers][birth], [birth admission][birth-admission], [mutexes][mutex]).
+marker and refuses. A separate mutex (parent cell mutex, or root mutex for a top-level birth) protects fanout and address reservation, not the
+birth call ([lifecycle callers][sessions], [birth markers][birth], [fanout reservation][fanout-reserve], [mutexes][mutex]).
 
 `withMutexAt` checks its deadline on every loop, including lost-reclaim retries. Its default timeout
 throws `MutexTimeoutError` (exit 7); `failClosed: true` returns `MUTEX_TIMEOUT` so check-then-act
@@ -62,7 +62,7 @@ Identity is tri-state: `alive`, `dead`, or `unknown`. Unknown is treated as aliv
 `ESRCH` proves the PID is absent; `EPERM` and other failures are unknown. A comparable Linux start
 time mismatch proves PID reuse. On Linux, the engine normally reads `/proc/<pid>/stat` field 22 and
 writes a v2 token when that fingerprint is available. If the fingerprint is unavailable, it falls
-back to v1 (`pid-hrtime`). Windows and other platforms also use native v1 because Node has no
+back to v1 (`<pid>-<hrtime>`). Windows and other platforms also use native v1 because Node has no
 dependency-free process-start probe ([process identity][process-identity]).
 
 A native v1 token whose PID is still live reports `alive`: the engine cannot distinguish its owner
@@ -72,9 +72,9 @@ with the numeric `/proc` fingerprint and a mismatch can be classified as dead.
 
 | Case | Native token or probe | Live PID classification |
 | --- | --- | --- |
-| Linux, fingerprint available | v2: `pid-hrtime-start` | `alive` if matched; `dead` if reused/mismatched |
-| Linux, fingerprint unavailable | v1 fallback: `pid-hrtime` | `alive`; PID reuse is indistinguishable |
-| Windows or other platform | native v1: `pid-hrtime` | `alive`; PID reuse is indistinguishable |
+| Linux, fingerprint available | v2: `<pid>-<hrtime>-<start>` | `alive` if matched; `dead` if reused/mismatched |
+| Linux, fingerprint unavailable | v1 fallback: `<pid>-<hrtime>` | `alive`; PID reuse is indistinguishable |
+| Windows or other platform | native v1: `<pid>-<hrtime>` | `alive`; PID reuse is indistinguishable |
 | Imported suffixed token, non-Linux | start fingerprint cannot be checked | `unknown`, treated as alive |
 | Imported suffixed token, Linux | compare with `/proc` | mismatch may mean `dead` |
 
@@ -134,8 +134,8 @@ entries in scope, floored at $0.01; it is an estimate, not a hard billing cap ([
 
 Fixed in `c882d71`: the estimator excludes `ack === 'accepted'` (`--unknown-accepted`) although readers
 clear unknown taint: accepted zero-cost entries no longer dilute the average, while `--cost` overrides
-count. Source: `c882d71:skills/agent-new/assets/lib/coordination/journal/budget.js:46-52`;
-regression coverage: `c882d71:dev/test/unit/core/budget-estimate.test.js:7-17`; [reader override][journal-override]
+count. Source: [budget estimator][budget] (`budgetCallEstimateUsd`, lines 46-52, same lines as at `c882d71`);
+regression coverage: [budget estimate test][budget-estimate-test]; [reader override][journal-override]
 still clears the unknown taint.
 
 Settlement dedupe belongs inside the append mutex; an outbox pre-check is a separate acquisition and
@@ -162,7 +162,7 @@ what the wrapper observed, so a missing end record does not prove the backend di
 
 The historical pin proposal was a held-open, exclusive `.pin` sidecar kernel handle, intended to
 prove owner death by closing on process exit without an OS start-time probe. Its token shape was
-`pid-hrtime-pin`. The historical test header is at
+`<pid>-<hrtime>-pin`. The historical test header is at
 `b54ae1e^:dev/test/process/locks/runtime.pin-lock.test.js`; this was an unmerged former-home branch,
 not current implementation. The engine today writes native v1/v2 tokens and no `.pin` sidecar
 ([current test header][pin-test-header], [process tests README][process-readme]).
@@ -194,7 +194,7 @@ fixture-race susceptible, not a production liveness regression (`9c6b0f0:dev/tes
    retry; CPU load can shift the wall-clock timing ([compact recovery][compact],
    [compact process test][compact-test], [process-test findings][process-readme]).
 
-The design plan's older description says Windows/PowerShell and POSIX `ps` provide start-time
+The design plan's older description (Russian, historical) says Windows/PowerShell and POSIX `ps` provide start-time
 fingerprints. That is historical plan text, not the current dependency-free implementation: current
 `process.js` uses Linux `/proc` only and falls back to v1 elsewhere ([plan discrepancy][plan],
 [current probe][process-identity]).
@@ -211,7 +211,7 @@ a user's agent tree or a paid backend ([contributor test safety][contributing],
   [reclaim.test.js][reclaim-test]. Journal, metadata, and helper coverage live in
   [journal-integration.test.js][journal-test], [meta.test.js][meta-test], and
   [core-modules.test.js][core-modules-test]. Budget-estimator regression coverage is in
-  `c882d71:dev/test/unit/core/budget-estimate.test.js:7-17` (that file is not in this checkout).
+  [budget-estimate.test.js][budget-estimate-test] (tests at lines 7-17).
 - **Real-process:** session lock behavior and races in [runtime.locks.test.js][runtime-lock-test],
   admission and retire race files under `dev/test/process/locks/`, accounting files under
   `dev/test/process/accounting/` and `dev/test/process/cost/`, and post-call/compact scenarios under
@@ -231,16 +231,15 @@ runner's `--unit` and `--e2e` scopes confirm this ([package scripts][package-tes
 prescribes the capped Windows wrapper, `capc 10 node --test <file>`, and notes that compact takes
 about 100 seconds and a full file can take about 200 seconds ([process test instructions][process-run]).
 
-Historical evidence only: on Windows / Node 24, commit `b54ae1e` reports pin tests 4/4 and compact
-3/3 in about 204 seconds; Linux was not run. This is not Linux evidence and not a test run for this
+Historical evidence only: commit `b54ae1e` records Windows runs under `capc 10`: pin 4/4 in about
+17 s, compact 3/3 in about 204 s; no Node version is recorded and Linux was not run. This is not Linux evidence and not a test run for this
 page ([reported history][process-history]). No tests, builds, linters, or runtime checks were run for
 this documentation edit.
 
 ## Updating this page
 
 When lock format, platform probes, or timeouts change, update the identity/reclaim table and its tests.
-When admission, migration, or outbox behavior changes, update the money invariants and recovery gaps.
-Refresh changed line references, and record platform and run history separately from source claims.
+When admission, migration, or outbox behavior changes, update the money invariants and recovery gaps. Refresh changed line references; record platform and run history separately from source claims.
 
 [locks]: ../../../skills/agent-new/assets/lib/coordination/locks-core.js#L1-L5
 [journal]: ../../../skills/agent-new/assets/lib/coordination/journal.js#L1-L4
@@ -271,7 +270,7 @@ Refresh changed line references, and record platform and run history separately 
 [budget]: ../../../skills/agent-new/assets/lib/coordination/journal/budget.js#L33-L125
 [outbox]: ../../../skills/agent-new/assets/lib/coordination/journal/outbox.js#L33-L141
 [birth]: ../../../skills/agent-new/assets/lib/lifecycle/birth/impl.js#L52-L191
-[birth-admission]: ../../../skills/agent-new/assets/lib/lifecycle/birth/impl.js#L296-L336
+[fanout-reserve]: ../../../skills/agent-new/assets/lib/lifecycle/birth/impl.js#L165-L191
 [wake]: ../../../skills/agent-new/assets/lib/lifecycle/wake/core.js#L78-L96
 [sessions]: ../../../skills/agent-new/assets/lib/lifecycle/session-lifecycle/sessions.js#L99-L246
 [compact]: ../../../skills/agent-new/assets/lib/lifecycle/session-lifecycle/compact.js#L8-L114
@@ -286,13 +285,14 @@ Refresh changed line references, and record platform and run history separately 
 [process-readme]: ../../test/process/README.md#L3-L144
 [process-run]: ../../test/process/README.md#L18-L23
 [process-history]: ../../test/process/README.md#L123-L148
-[identity-test]: ../../test/unit/core/process/identity.test.js#L5-L30
+[identity-test]: ../../test/unit/core/process/identity.test.js#L5-L34
 [locks-test]: ../../test/unit/core/process/locks.test.js#L16-L202
 [reclaim-test]: ../../test/unit/core/process/reclaim.test.js#L15-L66
 [journal-test]: ../../test/unit/core/journal-integration.test.js
 [meta-test]: ../../test/unit/lifecycle/meta.test.js
 [core-modules-test]: ../../test/unit/core/core-modules.test.js
-[runtime-lock-test]: ../../test/process/locks/runtime.locks.test.js#L65-L149
+[budget-estimate-test]: ../../test/unit/core/budget-estimate.test.js#L7-L17
+[runtime-lock-test]: ../../test/process/locks/runtime.locks.test.js#L65-L187
 [stub-e2e-test]: ../../test/e2e/lifecycle/stub-engine.test.js#L34-L78
 [display-test]: ../../test/e2e/interface/display-commands.test.js
 [package-tests]: ../../../package.json#L24-L31
