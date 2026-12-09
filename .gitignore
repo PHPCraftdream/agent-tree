@@ -21,3 +21,4 @@ coverage/
 .gemini/
 .opencode/
 .dsh/
+.agents/_meta/**/legacy-cell.git/
