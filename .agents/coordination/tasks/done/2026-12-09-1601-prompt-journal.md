@@ -40,3 +40,9 @@ Task #40, follow-up 2. Your slug fix worked: the `up` assertion passes now. The 
 Also check the writer side for the same blind spot: writing a copy into a cell where `prompts` is a file must stay the warning you already built.
 
 Report back on task #40: one short paragraph.
+
+---
+
+## Report (2026-12-09 16:50)
+
+Verified by the parent: merged (217cb05), serial suite 649 tests 0 fail after three rounds, live record written with the expected name and header.
