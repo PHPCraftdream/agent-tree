@@ -8,3 +8,9 @@ Your git worktree: `worktrees/policy-advisory` on branch `bugfix/policy-advisory
 Same change, no leftovers: tests, docs and a `dev/docs/CHANGELOG.md` line. Keep every file within the structure gate. The tree format does not change (confirm in your report).
 
 Report back on task #55: the files you changed, the advisory-key rule, the ignore line, the runs you made and anything unverified.
+
+---
+
+## Report (2026-12-09 22:34)
+
+Verified by the parent: merged (01d55f9), serial suite 832 tests 0 fail, promoted with migrate 4 to 5, live: advisory key no longer demands the ack, the _meta ignore line is in place.
