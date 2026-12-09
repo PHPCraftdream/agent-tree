@@ -35,7 +35,7 @@ export function cmdSend(addressOverride, messageOverride, callKind = 'send', ses
   const message = messageOverride !== undefined ? messageOverride : readFileSync(0, 'utf8').trim();
   if (!message) die('No message (stdin was empty).', 1);
 
-  return commandWake(address, meta, message, { callKind, session });
+  return commandWake(address, meta, message, { callKind, session, ...(outcomeSink ? { onBackendOutcome: outcomeSink } : {}) });
 }
 
 export function preflightSend(address, session) {
@@ -141,7 +141,7 @@ export function cmdUp(messageOverride) {
 
   if (!meta.parent) {
     console.log(`[addressed to the user — "${address}" has no parent in the tree]\n${message}`);
-    return;
+    return { result: message, partial: false, session: null };
   }
 
   const session = resolveSessionFlag();
@@ -159,14 +159,14 @@ export function cmdUp(messageOverride) {
     if (!isSafeShortName(siblingShort)) {
       console.log(out.result);
       console.error(`[${parent} asked to consult "${siblingShort}", which isn't a valid child name — returning the reply as-is]`);
-      return;
+      return { ...out, session };
     }
     const siblingAddress = `${parent}/${siblingShort}`;
     if (!readMeta(siblingAddress)) {
 
       console.log(out.result);
       console.error(`[${parent} asked to consult a nonexistent sibling "${siblingShort}" — no such address; returning the reply as-is]`);
-      return;
+      return { ...out, session };
     }
 
     try {
@@ -175,7 +175,7 @@ export function cmdUp(messageOverride) {
       if (!(e instanceof EngineDie) || !CONSULT_PARTIAL_ADMIT_CODES.has(e.code)) throw e;
       console.log(out.result);
       console.error(`[${parent} asked to consult sibling "${siblingShort}" (${siblingAddress}), but the sibling refused admission before any call: ${e.message} — returning the parent's reply as-is. Re-running up would re-pay the parent's leg; forward the reply above to its addressee manually if it is still what you need.]`);
-      return;
+      return { ...out, session };
     }
     try {
       out = consultPeer(parent, siblingAddress, siblingShort, question, 'up', session);
@@ -185,7 +185,7 @@ export function cmdUp(messageOverride) {
       if (!(e instanceof EngineDie) || !CONSULT_PARTIAL_ADMIT_CODES.has(e.code)) throw e;
       console.log(out.result);
       console.error(`[${parent} asked to consult sibling "${siblingShort}" (${siblingAddress}), which passed its preflight but refused admission when the real wake went out (inherent race window): ${e.message} — returning the parent's reply as-is. Re-running up would re-pay the parent's leg; forward the reply above to its addressee manually if it is still what you need.]`);
-      return;
+      return { ...out, session };
     }
   }
 
@@ -193,10 +193,11 @@ export function cmdUp(messageOverride) {
     console.log(out.result);
     console.error(partialConsultBanner(out.partial));
     console.error(`\n[up ${address} -> ${parent} | PARTIAL — the peer's answer above was NOT processed by ${parent}]`);
-    return;
+    return { ...out, session };
   }
   console.log(out.result);
   console.error(`\n[up ${address} -> ${parent} | final answer above]`);
+  return { ...out, session };
 }
 
 export function cmdRelay(messageOverride) {
@@ -229,10 +230,11 @@ export function cmdRelay(messageOverride) {
     console.log(out.result);
     console.error(partialConsultBanner(out.partial));
     console.error(`\n[relay ${address} -> ${targetAddress} | PARTIAL — the peer's answer above was NOT processed by ${address}]`);
-    return;
+    return { ...out, session };
   }
   console.log(out.result);
   console.error(`\n[relay ${address} -> ${targetAddress} | final answer above]`);
+  return { ...out, session };
 }
 
 import { wake } from './core.js';
@@ -240,4 +242,12 @@ import { wake } from './core.js';
 let commandWake = wake;
 export function setCommandDeps({ wakeImpl } = {}) {
   commandWake = wakeImpl || wake;
+}
+
+// --json runs record every backend outcome here (wake's onBackendOutcome). Returns the restore function.
+let outcomeSink = null;
+export function setOutcomeSink(sink) {
+  const previous = outcomeSink;
+  outcomeSink = sink;
+  return () => { outcomeSink = previous; };
 }

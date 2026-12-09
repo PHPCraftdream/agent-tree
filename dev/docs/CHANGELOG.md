@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added community files under `.github/`: code of conduct, issue and pull request templates, and Dependabot for GitHub Actions. `CONTRIBUTING.md` and `SECURITY.md` moved there from `dev/docs/`; CI now cancels superseded runs.
 - Caller identity (`lib/foundation/state/caller.js`): the engine resolves who calls it, from `AGENT_TREE_CALLER` (refused with exit 1 when it names no existing node), else a working directory inside an existing cell, else the owner. Under `agent_engine=allow` an agent gets `AGENT_TREE_ENGINE`, `AGENT_TREE_PROJECT`, `AGENT_TREE_ADDRESS` and `AGENT_TREE_CALLER` through the backend call (`env`, declared by backends in `envKeys`) and a system-prompt paragraph saying how to call the engine. Agents are refused `new` (creating a node from an agent will be done through delegation, not directly; this covers its limit flags), `config set`, `limits approve`, `migrate` (except `--check`), `locks release`, `locks clear-git-orphan`, `cost acknowledge` and `--policy`. A guard rail, not a security boundary; tree format unchanged.
 
+- `--json` for `tree`, `status`, `log`, `cost`, `send`, `up` and `relay`: one schema-1 document on stdout (shapes in `skills/agent/references/json-output.md`); text output and exit codes unchanged; on-disk format unchanged.
+
 ### Changed
 
 - Modularized the engine and added structure and coverage gates.

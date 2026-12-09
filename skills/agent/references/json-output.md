@@ -1,0 +1,143 @@
+# Machine-readable output (`--json`)
+
+When this applies: a harness or an agent reads engine results as data instead of parsing the human text.
+
+## Contract
+
+- `--json` is a bare switch and goes after the address: `tree <address> --json`. Written before the address (`tree --json root`) it is refused with exit 1, because the parser would take the address as the flag's value.
+- With `--json`, stdout is exactly one JSON document (two-space indented, trailing newline). Nothing else is written to stdout.
+- Every document has `"schema": 1`. Keys are snake_case and stable. Adding a key is not a schema change; removing or renaming one is.
+- stderr is unchanged in both modes. Human warnings, footers and hints stay on stderr; the send-like `warnings` array repeats the stderr lines the command wrote.
+- Exit codes are unchanged. A failure before any backend call (usage, refusal, not found) writes no document: stdout is empty and the human message is on stderr.
+- Without `--json` every command prints what it printed before.
+- Money fields: `cost_usd` is a number, or `null` when the figure is unknown. Unknown is never reported as `0`.
+
+## tree
+
+`tree [address] --json`:
+
+```json
+{
+  "schema": 1,
+  "root": null,
+  "nodes": [
+    {
+      "address": "backend", "parent": null, "children": ["backend/db"],
+      "role": "backend lead", "state": "active", "busy": false,
+      "cost_usd": 0.25, "calls": 2, "unknown_cost_calls": 0,
+      "orphan_unknown_cost_calls": 0, "failed_birth_calls": 0, "failed_birth_cost_usd": 0
+    }
+  ],
+  "root_failed_births": { "calls": 0, "cost_usd": 0 },
+  "root_unknown_orphans": 0,
+  "journal_degraded": false
+}
+```
+
+- `nodes` are in the order the text tree prints them. Build the structure from `parent` and `children`; `children` holds full addresses.
+- `state` is `"retired"` when the passport says so, otherwise `"active"`.
+- `busy` is true when the node has any lock or marker (the text form's `[busy: ...]` tail).
+- `cost_usd`, `calls` and `unknown_cost_calls` are the figures the text line shows. `failed_birth_*` are the priced failed child births folded into `cost_usd`.
+- `root_failed_births` and `root_unknown_orphans` are the root-level figures the text prints under the tree.
+- `journal_degraded` is true when the cost journal was busy and the figures come from passport mirrors.
+- An empty tree gives `"nodes": []`.
+
+## status
+
+`status <address> --json`:
+
+```json
+{
+  "schema": 1,
+  "address": "backend",
+  "busy": false,
+  "liveness": null,
+  "passport": { "address": "backend", "role": "backend lead", "sessions": { "main": { "...": "..." } }, "ledger": { "...": "..." } },
+  "exchanges": [ { "index": 3, "t": "2026-12-09 10:00:00", "from": "router", "to": "backend", "text": "..." } ]
+}
+```
+
+- `passport` is the passport as stored (the same object the text form prints first). Its keys are the passport's own; `ledger`, `limits`, `pending_requests` and per-session figures are there.
+- `liveness` is the text `liveness:` line without its prefix, or `null`.
+- `exchanges` are the last 5 entries of `dialog.md` (see Exchange below).
+
+## log
+
+`log <address> [--n N] --json`:
+
+```json
+{ "schema": 1, "address": "backend", "exchanges": [ { "index": 0, "t": null, "from": null, "to": null, "text": "..." } ] }
+```
+
+`--n` has the text form's meaning: default 20, `0` means all.
+
+### Exchange
+
+One entry of `dialog.md`:
+
+- `index`: position among all entries of the dialog, from 0.
+- `t`, `from`, `to`: parsed from the entry's first header line. `to` is `null` for single-party entries (for example `system`). All three are `null` when the header does not parse.
+- `text`: the entry verbatim, trimmed. It holds both the message and the reply.
+
+## cost
+
+`cost [address] --json`:
+
+```json
+{
+  "schema": 1,
+  "root": null,
+  "nodes": [
+    { "address": "backend", "cost_usd": 0.25, "calls": 2, "unknown_cost_calls": 0,
+      "orphan_unknown_cost_calls": 0, "failed_birth_calls": 0, "failed_birth_cost_usd": 0 }
+  ],
+  "total": { "cost_usd": 0.25, "calls": 2 },
+  "unknown_cost_calls": 0,
+  "orphan_unknown_cost_calls": 0,
+  "root_unknown_orphans": 0,
+  "root_failed_births": { "calls": 0, "cost_usd": 0 },
+  "journal_degraded": false
+}
+```
+
+- `total` includes priced failed births and, for the unscoped form, root-level priced failed births.
+- The text form's "this total is a floor" warning is true when any of `unknown_cost_calls`, `orphan_unknown_cost_calls` or `root_unknown_orphans` is above 0.
+- `root_failed_births` is only filled by the unscoped form; a scoped `cost <address>` reports zeros.
+
+## send, up, relay
+
+`send <address>`, `up <address>` and `relay <address> --to <name>` with `--json` and stdin as usual:
+
+```json
+{
+  "schema": 1,
+  "address": "backend/db",
+  "session": "main",
+  "answer": "stub resumed",
+  "cost_usd": 0.01,
+  "exit": 0,
+  "asks": [ { "kind": "ASK_SIBLING", "name": "frontend", "question": "which API version?" } ],
+  "partial": false,
+  "warnings": [ "[backend/db | session: s1 | cost: $0.0100 | total for this node: $0.0100]" ],
+  "error": null
+}
+```
+
+- `address` is the argument the command was run with: the target of `send`, the sender named in `up`, the relaying node of `relay`.
+- `session` is the session name (default `main`). It is `null` for `up` on a root, which has no parent and makes no backend call.
+- `answer` is the reply the text form prints on stdout. For a failed command it is the last call's reply when that call succeeded, else `null`. A root `up` has no backend call: `answer` is the message the user receives.
+- `cost_usd` is the sum over the backend calls this command made (`0` when it made none). It is `null` when any of those calls reported no cost.
+- `exit` is the exit code the command ends with: `0` on success, including partial results, otherwise the error's code.
+- `asks` lists the `ASK(name)` and `ASK_SIBLING(name)` lines of `answer`. For `up` and `relay` a consulted `ASK_SIBLING` has already been acted on by the engine; the list shows what the final answer still asks.
+- `partial` is true when a consult answer was produced and billed but could not be fed back. `exit` is `0` in that case and `answer` is the consulted peer's reply.
+- `warnings` holds every stderr line the command wrote, in order, without leading or trailing newlines.
+- `error` is `null` on success and the failure message otherwise. The same message is on stderr.
+
+A failure gets a document only when at least one backend call was made (the call "got far enough" to have a result). Then `exit` is nonzero, `answer` and `cost_usd` describe what the calls produced, and stderr still carries the human text. Refusals before the first call (budget, busy session, unknown agent) print no document.
+
+Why `cost_usd` can be `null` on a success: the backend did not report a price for that call. The total is then a floor and `cost unresolved` may list the entry. See [cost-and-limits.md](cost-and-limits.md).
+
+## Reading the output
+
+- Take the outcome from `exit`, `partial` and `error`, not from `warnings` text. When stdout is empty, use the process exit code and read stderr.
+- For `partial: true`, keep the answer; do not re-run the call to fetch it again. See [partial-results.md](partial-results.md).

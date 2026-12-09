@@ -13,7 +13,8 @@ import {
   TaskBriefCollision, TaskMutexBusy, withTaskMutex,
   writeTaskBrief, composeBrief, appendTaskFollowup, resolveTaskFile, assertNoOpenSlugClash,
 } from '../lib/work/tasks.js';
-import { setDispatchedBrief, cmdSend, preflightSend, printSendResult, cmdUp, cmdRelay } from '../lib/lifecycle/wake.js';
+import { setDispatchedBrief, cmdSend, preflightSend, printSendResult, cmdUp, cmdRelay, setOutcomeSink } from '../lib/lifecycle/wake.js';
+import { jsonRequested, runSendJson, parseAsks } from '../lib/views/json.js';
 import { cmdNew } from '../lib/lifecycle/birth.js';
 import { cmdRetire, cmdCompact } from '../lib/lifecycle/session-lifecycle.js';
 import {
@@ -28,7 +29,7 @@ export const defaultDispatchDeps = Object.freeze({
   printSendResult, cmdNew, cmdUp, cmdRelay, cmdTree, cmdStatus, cmdLog, cmdCost,
   cmdCostAcknowledge, cmdCostUnresolved, cmdConfig, cmdRequestLimit, cmdLimits,
   cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns, cmdRetire, cmdCompact, cmdMigrate,
-  writeError: console.error,
+  writeError: (...parts) => console.error(...parts),
   assertValidName, requireFlagValue, resolveSessionFlag, parseTaskVars,
   isSafeShortName, tasksDir, tasksDoneDir, withTaskMutex, writeTaskBrief,
   composeBrief, appendTaskFollowup, resolveTaskFile, assertNoOpenSlugClash,
@@ -74,9 +75,7 @@ export function validateCommandFlags(commandName, subName, parsedArgs, {
 }
 
 export function dispatchAskReplies(result, address, meta, deps = defaultDispatchDeps) {
-  for (const match of result.matchAll(/^ASK(?:_SIBLING)?\(([^)]+)\):\s*(.+)$/gm)) {
-    const name = match[1].trim();
-    const question = match[2].trim();
+  for (const { name, question } of parseAsks(result)) {
     if (name === 'parent') {
       deps.writeError(`[${address} wants to ask its parent: "${question}" — run: node agent-tree.js up ${address}]`);
     } else if (!deps.isSafeShortName(name)) {
@@ -177,6 +176,13 @@ function taskDispatch(address, parsedArgs, argv, deps) {
   deps.appendDialog(address, 'router', address, dispatchedMessage !== null ? dispatchedMessage : dispatch, out.result);
   deps.printSendResult(out, address, meta, session);
   dispatchAskReplies(out.result, address, meta, deps);
+  return { ...out, session };
+}
+
+// send / up / relay: with --json the command's result becomes one document (views/json.js).
+function sendLike(parsedArgs, run) {
+  if (!jsonRequested(parsedArgs)) return run();
+  return runSendJson({ address: parsedArgs._[0] ?? null, flags: parsedArgs, run, setOutcomeSink });
 }
 
 // `caller` is resolved once per invocation (state/caller.js): an invalid
@@ -189,9 +195,9 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
   refuseAgentOwnerCommand(commandName, subName, parsedArgs, caller);
   switch (commandName) {
     case 'new': return deps.cmdNew();
-    case 'send': return taskDispatch(parsedArgs._[0], parsedArgs, argv, deps);
-    case 'up': return deps.cmdUp();
-    case 'relay': return deps.cmdRelay();
+    case 'send': return sendLike(parsedArgs, () => taskDispatch(parsedArgs._[0], parsedArgs, argv, deps));
+    case 'up': return sendLike(parsedArgs, () => deps.cmdUp());
+    case 'relay': return sendLike(parsedArgs, () => deps.cmdRelay());
     case 'tree': return deps.cmdTree();
     case 'status': return deps.cmdStatus();
     case 'log': return deps.cmdLog();
@@ -216,7 +222,8 @@ export function dispatch({ commandName = processCommand, subName = processSub, p
   return dispatchCommand(commandName, subName, parsedArgs, { argv, deps });
 }
 
-export function handleCliError(error, { errorWriter = console.error, exit = (code) => process.exit(code) } = {}) {
+// The stdout flush before exit matters: a --json document written just before a failure exit must not be cut off on pipes.
+export function handleCliError(error, { errorWriter = console.error, exit = (code) => process.stdout.write('', () => process.exit(code)) } = {}) {
   if (!(error instanceof EngineDie)) throw error;
   if (error.message) errorWriter(error.message);
   exit(error.code);

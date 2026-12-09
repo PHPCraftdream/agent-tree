@@ -180,13 +180,13 @@ export const args = parseArgs(process.argv.slice(3));
 // new subcommand = one more key; a new plain command = one more flat list.
 export const COMMAND_FLAGS = {
   new: ['role', 'model', 'effort', 'backend', 'backend-opt', 'policy', 'from', 'depth-max', 'fanout-max', 'budget'],
-  send: ['task', 'task-resume', 'task-file', 'task-var', 'reason', 'session'],
-  up: ['session'],
-  relay: ['to', 'session'],
-  tree: [],
-  status: [],
-  log: ['n'],
-  cost: { '': [], unresolved: ['json'], acknowledge: ['cost', 'unknown-accepted'] },
+  send: ['task', 'task-resume', 'task-file', 'task-var', 'reason', 'session', 'json'],
+  up: ['session', 'json'],
+  relay: ['to', 'session', 'json'],
+  tree: ['json'],
+  status: ['json'],
+  log: ['n', 'json'],
+  cost: { '': ['json'], unresolved: ['json'], acknowledge: ['cost', 'unknown-accepted'] },
   config: {
     get: [],
     set: ['depth-max', 'fanout-max', 'budget', 'hand-worker', 'policy'],
