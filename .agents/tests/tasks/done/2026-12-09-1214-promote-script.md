@@ -24,3 +24,9 @@ Task #49, follow-up. The parent staged and ran `npm run check:artifacts` and `np
 Answers to your five decisions: 1, 2, 4 and 5 are accepted as written. For 3: yes, `--rollback` must refuse while any lock is live, with the same check as the forward path (ask the CURRENTLY stable engine, same fail-closed status rule), before it moves anything. Add the refusal to the code, a unit test for it, and the one clause to the tests page and CONTRIBUTING section where rollback is described. Keep `dev/docs/knowledge/tests.md` at 300 lines or fewer.
 
 Report back on task #49: one paragraph with the diff and anything unverified.
+
+---
+
+## Report (2026-12-09 16:00)
+
+Verified by the parent: merged (7eb534b), used live to promote and migrate.
