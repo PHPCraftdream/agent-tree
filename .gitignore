@@ -1,7 +1,4 @@
 node_modules/
-# Node cells are still nested repos; the shared-git step makes their notes tracked.
-.agents/*
-!.agents/_meta/
 .claude/
 coverage/
 *.tgz
