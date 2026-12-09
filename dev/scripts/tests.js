@@ -3,9 +3,13 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { discoverTests } from './files.js';
 
-export function planTests(root, argv, nodeMajor = Number(process.versions.node.split('.')[0])) {
+export function planTests(
+  root, argv,
+  nodeMajor = Number(process.versions.node.split('.')[0]),
+  nodeMinor = Number(process.versions.node.split('.')[1]),
+) {
   const options = new Set(argv);
-  const allowed = new Set(['--unit', '--e2e', '--list', '--coverage']);
+  const allowed = new Set(['--unit', '--e2e', '--list', '--coverage', '--serial']);
   for (const option of options) {
     if (!allowed.has(option)) throw new Error(`Unknown test option: ${option}`);
   }
@@ -16,6 +20,14 @@ export function planTests(root, argv, nodeMajor = Number(process.versions.node.s
   const tests = discoverTests(join(root, 'dev', 'test', scope));
   if (!tests.length) throw new Error(`No tests found in ${scope || 'test tree'}`);
   const args = ['--test'];
+  if (options.has('--serial')) {
+    // --test-concurrency exists from Node 20.10 (and 21); --list never launches, so it stays usable.
+    const supported = nodeMajor > 20 || (nodeMajor === 20 && nodeMinor >= 10);
+    if (!supported && !options.has('--list')) {
+      throw new Error(`--serial needs Node 20.10 or later (have ${nodeMajor}.${nodeMinor})`);
+    }
+    args.push('--test-concurrency=1');
+  }
   if (options.has('--coverage')) {
     args.push('--experimental-test-coverage');
     if (nodeMajor >= 22) {

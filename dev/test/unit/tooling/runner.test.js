@@ -43,6 +43,30 @@ test('coverage options respect the supported Node versions', (t) => {
   assert.ok(!planTests(root, ['--unit', '--coverage'], 24).args.includes('--test-coverage-lines=100'));
 });
 
+test('serial option runs one file at a time on supported Node versions', (t) => {
+  const root = fixture(t);
+  const flag = '--test-concurrency=1';
+  assert.ok(planTests(root, ['--serial'], 24).args.includes(flag));
+  assert.ok(planTests(root, ['--serial'], 20, 10).args.includes(flag));
+  assert.ok(planTests(root, ['--serial'], 21, 0).args.includes(flag));
+  assert.ok(!planTests(root, [], 24).args.includes(flag));
+  for (const scope of ['--unit', '--e2e']) {
+    assert.ok(planTests(root, [scope, '--serial', '--coverage'], 24).args.includes(flag));
+  }
+  assert.equal(planTests(root, ['--serial', '--list'], 24).list, true);
+  assert.throws(() => planTests(root, ['--serial'], 18, 17), /--serial needs Node 20.10 or later \(have 18.17\)/);
+  assert.throws(() => planTests(root, ['--serial'], 20, 9), /--serial needs Node 20.10/);
+  assert.throws(() => planTests(root, ['--serial', '--unit', '--e2e'], 24), /Choose either/);
+});
+
+test('serial list does not launch the runner', async (t) => {
+  const root = fixture(t);
+  const messages = [];
+  const logger = { log: (message) => messages.push(message), error: (message) => messages.push(message) };
+  assert.equal(await main(root, ['--serial', '--list'], () => { throw new Error('Must not launch'); }, logger), 0);
+  assert.equal(messages.length, 2);
+});
+
 test('runner propagates child exit status, signals and launch errors', async () => {
   const plan = { root: 'fixture', args: ['--test', 'fixture.test.js'] };
   for (const code of [0, 1, null]) {
