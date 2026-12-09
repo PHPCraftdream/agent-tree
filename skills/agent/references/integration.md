@@ -1,0 +1,260 @@
+# Agent tree: integration guide
+
+For harness authors (who write a backend) and tree operators (who run `.agents/` in a project). It describes the engine at tree format 4. Command names, flags, exit codes and file paths are taken from `skills/agent-new/assets/commands/dispatch.js`, `COMMAND_FLAGS` in `skills/agent-new/assets/lib/foundation/state/args.js`, and the modules those call. `--json` shapes are in [json-output.md](json-output.md) and are not repeated here.
+
+The engine offers tools and records. It does not limit the harness. Its guard rails stop accidents; they are not a security boundary.
+
+Evidence labels used below: **live** (observed in this repository on the stated version), **test** (only in fake or stub tests), **documentation** (help text or docs, not observed), **unknown**.
+
+## 1. The model
+
+- **Node.** An address (`backend/db`), a role and a charter. A node's parent is its address without the last segment. A root has no parent; its `up` goes to the user.
+- **Cell.** `.agents/<address>/` holds the node's memory: `charter.md`, `notes/`, `tasks/` (briefs; closed ones in `tasks/done/`), `prompts/` (journal copies) and optionally `preamble.md`. A cell has no git repository of its own. It is a folder of the project's repository, and the engine commits only that folder.
+- **Sessions.** A node has named sessions; the default is `main`. Each session has one backend and its backend options, fixed when the session is created. A session id returned by the backend is stored verbatim in the passport.
+- **Service data.** `.agents/_meta/` holds `config.json` (tree defaults, tree policy, `format_version`), `cost-journal.jsonl` (one tree-wide journal), `runs/` (descriptors of detached calls), `locks/` (tree mutexes such as `_config.mutex`), and per node `<address>/passport.json`, `<address>/dialog.md`, `<address>/runs.jsonl` and `<address>/locks/<session>.json`. The engine does not commit `_meta/`. This repository's `.gitignore` ignores only its lock and orphan-marker files, so `_meta/` shows as untracked.
+- **Addresses.** `/`-separated segments. A segment is refused when it is empty, `.` or `..`; contains `\ / : * ? " < > |` or parentheses; ends with `.` or a space; is a Windows device name (`CON`, `NUL`, `COM1` and so on); is `_meta`; is `parent` (reserved for `ASK(parent)`); or is a built-in JavaScript property name. A first segment may not be `config.json`, `cost-journal.jsonl`, `root_orphan_ledger.json` or `preamble.md`. Source: `lib/foundation/state/paths.js`.
+- **Tree format.** An integer `format_version` in `_meta/config.json`; a missing field means 0. The engine's format is 4 (`ENGINE_FORMAT_VERSION`, `lib/coordination/format.js`). See section 7.3.
+
+## 2. The CLI contract
+
+Call form:
+
+```sh
+node "<ENGINE>" <command> [<subcommand>] [<address>] [flags] --cwd "<PROJECT>"
+```
+
+- `<ENGINE>` is `skills/agent-new/assets/agent-tree.js`, or the same file in an installed copy. The whole `assets/` folder must travel with it: `commands/`, `lib/`, `backends/` and the adjacent `package.json` (`"type": "module"`).
+- `--cwd` selects the project; the tree is `<PROJECT>/.agents/`. Pass it on every call. `--agents-root` is a test override, not a normal flag.
+- Message bodies go on **stdin**, never in argv: `send`, `up`, `relay`, `delegate task`, `task open` (brief body), `task done` (report). `send --task-file` dispatches an existing brief and needs empty stdin, closed at once.
+- Flags are `--name value` pairs; a bare `--flag` reads as `true`. Repeatable: `--backend-opt key=value`, `--policy key=value`, `--task-var key=value`. An unknown flag is refused with exit 1 before anything runs.
+- `--json` is a bare switch placed after the address. Written before the address it is refused with exit 1.
+
+Exit codes:
+
+| Exit | Meaning |
+| --- | --- |
+| `0` | Success. A partial consultation result is also `0`; read `partial`. |
+| `1` | Usage error, refusal, reach or owner-only refusal, unknown flag, newer tree, bad value. |
+| `2` | Limit or budget refusal, fanout or depth limit, brief conflict or clash, a cost journal that cannot be written. |
+| `3` | Agent, run, area request or contact not found. |
+| `4` | Backend failed after a call ran, launch failed, or a detached run was lost. Nothing is resubmitted automatically. |
+| `5` | Recorded and pending: an area request (`delegate area`) or a limit request (`request-limit`). Nothing waits. |
+| `6` | Retired node, closed session, or a fork from a closed session. |
+| `7` | Busy: session, mutex or fanout reservation, suspected-orphan lock, live node locks during `migrate`. |
+| `8` | Session not found. |
+| `9` | Paid work finished but bookkeeping is degraded (a `DEGRADED` message). Keep the answer. |
+| `10` | Detached run still running (`runs wait`, `runs result` only). Nothing was stopped. |
+
+With `--json`, a successful command prints one document with `"schema": 1` on stdout. A failure after at least one backend call also prints a document, with a nonzero `exit`. A refusal before the first call prints nothing on stdout; the reason is on stderr. stderr is the same in both modes.
+
+Commands that print a schema-1 document: `tree`, `subtree`, `status`, `log`, `cost`, `send`, `up`, `relay`, `delegate task`, `delegate area`, `area list`, and the `runs wait|result` results. Commands that accept `--json` but print a bare JSON array, without `schema`: `locks list`, `contacts list`, `task list`, `session list`, `runs` (listing) and `cost unresolved` (checked in `lib/views/display/*.js`).
+
+## 3. Who may do what
+
+### 3.1 Who is calling
+
+`resolveCaller()` in `lib/foundation/state/caller.js` decides, in order:
+
+1. `AGENT_TREE_CALLER` is set (even to an empty string): that agent. A value that does not name an existing node exits 1. A stale value is never taken for the owner.
+2. Otherwise the working directory is inside an existing cell: that node.
+3. Otherwise the owner (the user or the harness).
+
+### 3.2 Environment an agent receives
+
+- Default policy `agent_engine=deny`: the agent gets no engine variables, and its system prompt has no engine paragraph.
+- Policy `agent_engine=allow`: the backend merges four variables into the spawned process. The backend must list all four in `envKeys`, or the call is refused before billing.
+  - `AGENT_TREE_ENGINE`: absolute path of the running engine entry.
+  - `AGENT_TREE_PROJECT`: the project directory.
+  - `AGENT_TREE_ADDRESS`: the node's own address.
+  - `AGENT_TREE_CALLER`: the same address; the engine resolves the caller from it.
+- The same policy adds one paragraph to the system prompt (`ENGINE_CALL_PARAGRAPH` in `lib/foundation/backend-call/prompt.js`) and lets the Claude adapter drop its two engine-call denies.
+- A detached child process carries an internal marker, `AGENT_TREE_DETACHED_RUN`. Only the process that started the run sets it, so a bare invocation cannot run the child entry point.
+
+### 3.3 Owner-only commands
+
+An agent that runs these gets exit 1 (`ownerOnlyName()` in `caller.js`):
+
+`new`; `config set`; `limits approve`; `migrate` (not `migrate --check`); `locks release`; `locks clear-git-orphan`; `cost acknowledge`; `contacts add`; `contacts remove`; any command with `--policy`.
+
+`area approve` is the one agent path that creates a node. It goes through the internal birth path, with the senior's checks, not through `new`.
+
+### 3.4 Reach for an agent
+
+Reach is checked in the dispatcher (`reachOf` and `refuseOutOfReach` in `caller.js`) before the node is read. The owner is never restricted.
+
+| Reach rule | Commands |
+| --- | --- |
+| Strict descendant only; never its own node | `send`, `relay` (the asked node, and a `--to` contact), `retire`, `delegate task`, `delegate area` (the new node must be a direct child), `area approve`, `area refuse` (also: the caller must be the requester's direct parent), `task open`, `task done`, `task resolve`, `task list` (address required) |
+| Own node or a descendant | `session new`, `session close`, `session list` (address required), `compact` |
+| Own node only | `up`, `request-limit`, `area list` (no address: its own view) |
+| Read: own node or descendant, refused with "is outside your subtree"; no address = own subtree | `tree`, `subtree` (start defaults to the caller), `status`, `log`, `runs`, `cost`, `cost unresolved`, `locks list`, `contacts list` |
+| The run's starter, or an agent above a strict descendant the run ran on | `runs wait`, `runs result` |
+| Not confined | `config get`, `migrate --check` |
+
+`task done` on its own brief stays refused: the delegator checks the work and closes the brief.
+
+Guard rail, not a sandbox. An agent with a shell can edit files anywhere. It can also clear `AGENT_TREE_CALLER` or run the engine from outside its cell, and then the engine sees the owner. The Claude adapter's Bash denies (`node agent-tree.js`, `git push`) are text matches on the command line.
+
+## 4. Delegation, areas and the prompt journal
+
+### 4.1 Briefs and delegation
+
+- `send <address> --task <slug>` writes `tasks/<date>-<time>-<slug>.md` and dispatches it. `task open <address> --slug <slug>` writes it without a backend call. `send --task-file <name>` dispatches a prepared brief. `send --task-resume <name> --reason "..."` appends a round to an open brief.
+- `task done <address> <name>` closes a brief with a report on stdin and moves it to `tasks/done/`. The report is committed with the cell.
+- `delegate task <address> --task <slug>` is `send --task` plus provenance. The brief opens with `Delegated by <by> (chain: a -> b -> c).`, where `by` is `user` for the owner. The prompt copy has kind `delegate`. Only a strict descendant may be named by an agent. A refused delegation writes no brief and no record. A busy target exits 7.
+- `--task-var key=value` fills `{{key}}` placeholders from `preamble.md` (the cell's, then the tree-wide one). A missing or unused variable is refused with exit 2.
+
+### 4.2 Area requests
+
+- An agent asks for a new node directly below itself: `delegate area <address> --role "..." [--model M] [--effort E] [--from <address>] [--reason "..."]`. `--from` must lie in the requester's own subtree. Nothing is created. The request goes into the requester's passport (`pending_requests`, kind `area`) and into the journal (`area_request`). Exit 5.
+- With `--json`, the same document as `delegate task`, plus `pending_request`.
+- The senior decides. The owner always decides. An agent decides only as the requester's direct parent, never its own request. A top-level request is decided by the owner only.
+- `area approve <address> [--model M] [--effort E]` births the node through the internal birth path. Every check `new` makes runs again. A failed birth keeps the request. A busy target exits 7. The journal gets `area_decision`.
+- `area refuse <address> --reason "..."` removes the request and creates nothing. The journal gets `area_decision`.
+- Nothing waits. The requester learns the outcome from its own prompt copies and from `subtree`; nothing wakes it.
+- An approved node always uses the `claude` backend, with no backend options, and takes the request's role, model, effort and charter source. A request cannot name another backend (`lib/lifecycle/area/decide.js`).
+
+### 4.3 Prompt journal
+
+- Each prompt sent through `send`, `up`, `relay` or `delegate task`, each area request and decision, and each `ASK_SIBLING` routed through `up`, is written **before** the backend call.
+- Each node on the tree path from sender to recipient gets its own copy, both ends included:
+  `.agents/<address>/prompts/YYYY-MM/DD/HH-MM-SS-<from>-to-<to>-<slug>.md`.
+  Times are local. `/` in an address is written as `.`. The owner is `user`.
+- The slug is the first eight words of the message, lowercase ASCII letters and digits, joined by dashes, at most 40 characters. Text with no ASCII letters gives `prompt`.
+- The header gives kind, sender, chain, session, time with UTC offset, caller and, for a brief, the brief file.
+- Answers are not journaled. A copy that cannot be written is a stderr warning; the command still runs.
+- `config set --prompt-journal on|off` (default `on`). `off` stops new copies; existing copies stay.
+
+**Public repository.** The copies are cell files and are committed with the cell's turn commits. If the project repository is public, every prompt sent through the tree is public. Copies in cells other than the one that received the call reach the repository only with those cells' next commits.
+
+### 4.4 subtree
+
+`subtree [address] [--depth N] [--knowledge] [--lines N] [--json]` is read-only. It makes no backend call and writes nothing: no lock deletion, no settlement-outbox replay, no journal migration.
+
+- An agent may ask only for itself and its descendants. The check runs before the existence check, so an address outside the scope does not reveal whether it exists.
+- `--knowledge` adds the charter head (`--lines`, default 40), a summary of each note, open brief paths and the prompt count. The prompt count is not bounded (not measured).
+- Each node's JSON carries `pending_limit_requests` and `pending_area_requests`.
+
+## 5. Long calls
+
+**Timeout.** Every shipped adapter defaults to a 20-minute call timeout. Set it per session, not per send:
+
+- `new <address> --backend-opt timeout=90m`
+- `session new <address> <name> --backend-opt timeout=…`
+- `compact <address> --backend-opt timeout=…`
+
+`send`, `up`, `relay` and `delegate task` refuse `--backend-opt` (exit 1). The value is a number with an optional unit: `ms`, `s`, `m` or `h`. A bare number means minutes, and decimals are allowed. The maximum is 24 hours; anything else is refused before the call. The engine uses the timeout as the session lock's staleness ceiling, plus a 5-minute grace, so a long configured call is not taken for dead (`lib/coordination/locks-core/session.js`).
+
+A timed-out call may still have written files. If the adapter cannot confirm that the process tree is gone, the session lock stays flagged suspected-orphan and admission refuses with exit 7. Only `locks release <address> <session> --force` clears it, after a person confirms the process is gone.
+
+**Detached calls.** `send <address> --detach` and `delegate task … --detach` start the call in a second engine process and return at once:
+
+```text
+run <run-id> started on <address>
+```
+
+With `--json`: `run_id` and `status: "started"`. Refusals (unknown or busy target, budget, policy) come back at once, before anything is written.
+
+- `runs wait <run-id> [--timeout S] [--json]`: waits up to `S` seconds (default 90, maximum 600) and prints what the foreground call would have printed. Exit 10 while running. Nothing is stopped; wait again.
+- `runs result <run-id> [--json]`: reads without waiting. Exit 10 while running.
+- A run whose process has gone without an end record is `lost`: exit 4, with an instruction to inspect `runs`, `log` and `locks list` before any resubmission.
+- The engine has no cancel command. A detached call is stopped only by hand.
+
+**Compact after large tasks.** A session resumes its whole history on every call, so the context each call carries grows with the session. The engine prints `consider compact` when the last call read more than 60000 cache tokens (`lib/lifecycle/wake/commands.js`). Compact the node after a large task:
+
+```sh
+node "<ENGINE>" compact <address> [--session <name>] [--backend-opt key=value] --cwd "<PROJECT>"
+```
+
+The exact cost curve per backend is unknown. See [sessions-and-compact.md](sessions-and-compact.md).
+
+## 6. Backends
+
+A node's identity (charter, notes, contacts, role) does not depend on the backend. The backend is chosen per session with `--backend <name>` on `new` or `session new`, and is fixed for that session. Each adapter is a file in `skills/agent-new/assets/backends/`.
+
+| | `claude` (default) | `rush` | `codex` |
+| --- | --- | --- | --- |
+| `permissionModel` | `path-scoped` | `none` | `sandbox` |
+| `policyKeys` | `agent_engine`, `agent_push`, `initiative` | all three | `agent_push`, `initiative` |
+| `policyEnforced` | all three (see note) | none | none |
+| `envKeys` | all four `AGENT_TREE_*` | all four | none |
+| Cost reporting | `total_cost_usd` is known when numeric, zero included | booked only when positive; zero is `costAvailable: false` | tokens only: every completed turn is `costAvailable: false` |
+| Evidence | **test**; the commit `a2c6666` lists real-CLI checks by its implementing agent (not re-run here); model actually used is **unknown** | **live** (rush 0.3.0-alpha.1, Windows, 2026-12-09) | **live** for resume and fork on codex-cli 0.163.0 in an earlier round; sandbox containment and env pass-through **unknown** (shell and file calls did not complete on Windows) |
+
+Notes:
+
+- `none` means no write containment and no tool gating. Live probes showed rush's write, bash and view tools reach paths above the cell.
+- `sandbox` is codex's `workspace-write` mode. The adapter adds no path rules, so it cannot keep an agent out of `_meta/` or sibling cells on its own.
+- `path-scoped` (Claude): `Read`, `Glob` and `Grep` are denied on `_meta/**`. `Bash` is allowed on purpose, and its denies are guard rails.
+- `claude.js` lists `initiative` in `policyEnforced`, but the reactive default is only system-prompt text, which the adapter's own comment acknowledges. Whether that claim stands is open; the backend knowledge page records it.
+- Every adapter's `timeout` option: default 20 minutes; grammar and 24-hour maximum as in section 5.
+
+**Policy admission.**
+
+- A relaxed key that the backend does not list in `policyKeys` is refused before anything is billed, on every call.
+- A restrictive default (`agent_engine=deny`, `agent_push=deny`, `initiative=reactive`) that the backend does not list in `policyEnforced` is refused at `new` and `session new` (exit 1, nothing created or billed). The operator accepts that with `--backend-opt policy-unenforced=ack`. Only the value `ack` is accepted. It is stored with the session, shown by `session list`, and never passed to the backend.
+- For `rush` and `codex` every restrictive default therefore needs the ack at birth.
+
+**Writing an adapter.** Read [backends/README.md](../../agent-new/assets/backends/README.md): the contract, the required return fields, the orphan and cost rules, and the five due-diligence checks. Drop `backends/<name>.js` into the folder. The engine finds it on the commands that can wake a node. Declare only what you verified.
+
+## 7. Operating the tree
+
+### 7.1 Budgets and limits
+
+- Limits: `depth_max` and `fanout_max` are always enforced. `budget_usd` is off by default.
+- Tree defaults (owner): `config set --depth-max N --fanout-max N --budget N|off`. A node can carry its own at birth: `new --depth-max`, `--fanout-max`, `--budget`.
+- An agent records a change with `request-limit <address> --field <field> --value <v> --reason "..."` (exit 5). The owner applies it with `limits approve <address> --field <field> --value <v>`. Fields: `depth_max`, `fanout_max`, `budget_usd`.
+- A budgeted call reserves its estimate in the cost journal first. An unknown-cost call inside a capped scope refuses further calls in that scope until it is resolved.
+- `cost [address]`, `cost unresolved [address]`. The owner resolves unknowns with `cost acknowledge <journal-id> --cost N` (evidence of the amount) or `--unknown-accepted`. Never invent a price. Totals with unknown cost are a floor.
+
+### 7.2 Cell commits and the shared git
+
+- Birth, every turn and `task done` commit the cell folder to the checked-out branch, authored as the node's address. The engine never creates a repository, never writes the owner's git config and never force-adds.
+- `config set --cell-commits current|off` (owner; default `current`). `off` makes the engine commit nothing.
+- A commit is skipped with a stderr line when: there is no project repository, or git finds another repository from the cell; a merge, rebase, cherry-pick or revert is in progress; cell paths are unmerged or gitlinks; a `.gitignore` hides cell files (reported once). An `index.lock` held by the owner's git is retried, then the commit is skipped.
+- Commits take the cell mutex, then the tree-wide `_git.mutex`.
+- A git process whose kill cannot be confirmed flags the cell with a git orphan marker under `_meta/<address>/`. The cell refuses git work until the owner runs `locks clear-git-orphan <address> --force`. This marker is separate from the session lock flags.
+- Format 3 moved each cell's old nested `.git` to `_meta/<address>/legacy-cell.git`. History is kept.
+
+### 7.3 Tree format and migrate
+
+| Format | Change |
+| --- | --- |
+| 0 | No `format_version` field. |
+| 1 | Removes legacy per-cell `lock.json` files; stamps 1. |
+| 2 | Accepts the optional tree policy block; stamp only. |
+| 3 | Shared git: each cell's `.git` moves to `_meta/<address>/legacy-cell.git`. |
+| 4 | Accepts pending area requests (`pending_requests`, kind `area`); stamp only. |
+
+- `migrate --check` (read-only): prints the tree and engine formats. It exits 1 with `migration needed` when a migration is due, and prints `up to date` when none is.
+- `migrate` (owner): runs under `_meta/locks/_config.mutex`, applies each step in order, each one idempotent. It refuses with exit 7 while any node lock is live or a git orphan marker exists.
+- A tree newer than the engine is refused by every command (exit 1). An older tree gets one warning on stderr. On an older tree that has nodes, the commands that wake a node are refused with exit 1: `new`, `send`, `up`, `relay`, `delegate`, `compact`, `session new` and `area approve`.
+- The first successful birth into an empty tree stamps the engine's format. A birth into a tree that has nodes never stamps.
+
+### 7.4 Backups
+
+The engine has no backup or export command. Cell folders are committed to the project's git (section 7.2), but the engine does not commit `_meta/`, so passports, dialog logs, the cost journal and run descriptors exist only on disk. Back them up yourself, when `locks list` shows no busy node. Whether a given backup is complete is unknown to the engine.
+
+### 7.5 Promotion of the engine
+
+The project's own tree runs from a frozen engine copy, the worktree `worktrees/engine-stable` on branch `dev/engine-stable`. Changes on `main` reach it only by promotion:
+
+```sh
+npm run promote                        # dry run: checks, prints the plan, changes nothing
+npm run promote -- --apply             # fast-forward dev/engine-stable, verify, tag stable/YYYY-MM-DD-HH-MM-SS
+npm run promote -- --apply --migrate   # also run migrate when the new engine needs it
+npm run promote -- --rollback --apply  # move dev/engine-stable back to the previous stable/* tag
+```
+
+`--to <commit>` promotes another commit. Promotion refuses a dirty stable or main checkout, a target that is not a fast-forward, live locks, a tree newer than the engine, and any finding of `dev/scripts/artifacts.js`. `--rollback` skips the artifact check and applies the live-lock and format checks.
+
+## 8. Developing this project with its own tree
+
+These are the working rules that have held in this repository. The engine enforces only the reach and commit rules; the rest is practice.
+
+1. One git worktree and one branch per task, under `worktrees/<name>`. Branch names start with `feature/`, `bugfix/` or `dev/`.
+2. A written brief per task, in the node's `tasks/` folder (`task open` or `send --task`). It names the worktree, the branch, the deliverables and what is out of scope.
+3. A node writes only in its own worktree, and does not commit or push. The parent reviews the work.
+4. The parent runs the suite serially under a CPU cap, for example `capc 10 npm run test:serial`; parallel process tests miss their deadlines on a capped machine. Quick gates are `npm run check:structure` and `npm run check:artifacts`.
+5. The parent merges the branch, promotes the engine (section 7.5) when the engine changed, and closes the brief with `task done <address> <brief>` and a report on stdin. An agent cannot close its own brief.
+6. The parent then sends the node a status note, so its charter stays true to what the layer now promises.
