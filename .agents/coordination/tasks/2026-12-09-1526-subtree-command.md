@@ -30,3 +30,13 @@ Task #32, follow-up. The parent staged your files and ran `check:structure` (cle
 Also: yes, update your own charter and notes after the merge; the parent will tell you.
 
 Report back on task #32: one short paragraph on items 1 and 2.
+
+---
+
+## Follow-up 2 (2026-12-09 15:58) — parent: full serial run on your branch merged with main: 636 tests, 1 fails
+
+Task #32, follow-up. The parent merged `main` into your branch (so the artifact fix is in) and ran the whole suite serially: 636 tests, 635 pass, 1 fails. Same worktree, same rules (no commit, no push, no running anything). The full output is in `.rush/serial-subtree.clean` (read it from the line "failing tests:").
+
+`dev/test/e2e/interface/subtree-cli.test.js` line 38, "subtree through the real entry: owner view, knowledge, agent scope and refusal": an assertion compares a value with `null`, and the actual value is the charter object of `root/child` (`{ lines: ['# Contract: root/child', ...], path: '.agents/root/child/charter.md', shown_lines: 15, total_lines: 15, truncated: false }`). The birth through the real entry creates a charter for every node, so a node that "has no charter" does not exist in this scenario. Decide which side is wrong: if the test meant a node WITHOUT a charter, the setup must remove that file before the call (and the unit test for the missing charter already covers the pure path); if the test expected the wrong node, fix the expectation. Keep what the test proves.
+
+Report back on task #32: one short sentence.
