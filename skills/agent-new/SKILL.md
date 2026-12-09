@@ -120,8 +120,10 @@ waiting, verification and `task done` with the final report.
 
 The node's cell is `.agents/<address>/`: `charter.md` and `notes/` hold its memory,
 and `tasks/` holds router-authored briefs. Sessions, dialog, locks and journals
-live under `.agents/_meta/`. A cell has its own Git history. Birth does not create
-an isolated project worktree or merge code into the user's branch; arrange any
+live under `.agents/_meta/`. A cell has no Git repository of its own: it is a plain
+folder of the project's repository, and birth and each turn commit only that folder
+on the checked-out branch (`config set --cell-commits off` stops those commits).
+Birth does not create an isolated project worktree or merge code into the user's branch; arrange any
 requested worktree separately. Moving a live tree changes backend session cwd
 and can break resumption. This directory layout is not an OS sandbox.
 

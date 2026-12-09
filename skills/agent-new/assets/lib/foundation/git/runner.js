@@ -2,10 +2,10 @@
 // each git invocation and can confirm a timeout tree-kill by confirming the
 // ROOT pid's death (root-only confirmation — see killTree's Windows branch
 // for the accepted residual risk)
-// (gitCell), the project-root and per-cell .gitignore maintenance, cell repo
-// initialization, and the post-turn commit. Depends on state.js (paths,
-// writeJsonAtomic, sleepMs) and locks-core.js (withCellMutex, for
-// commitCell's serialization).
+// (gitCell), the project-root and per-cell .gitignore maintenance, and the
+// post-turn commit into the shared project repository (repository.js).
+// Depends on state.js (paths, writeJsonAtomic, sleepMs) and locks-core.js
+// (withCellMutex, withGitMutex, for commitCell's serialization).
 
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, relative as pathRelative } from 'node:path';
@@ -25,8 +25,9 @@ export const gitCellDeps = { spawnSync, readFileSync, unlinkSync, writeFileSync 
 // uncommitted, including an agent that never bothers. `git push` is denied
 // to it, so the repo stays local. "Nothing changed" is normal — commitCell
 // detects an empty index explicitly rather than swallowing a non-zero exit.
-// Every gitCell invocation is the engine's OWN bookkeeping (init/config/add/
-// diff/commit inside a cell's own repo — no user git passthrough) and runs
+// Every gitCell invocation is the engine's OWN bookkeeping (add/diff/commit
+// with the cell as cwd, so git resolves the project repository — no user git
+// passthrough) and runs
 // under the cell mutex with the session lock held: one blocking git —
 // commit.gpgsign=true waiting on pinentry, a credential helper, a hook, a
 // wedged filter — used to hang the engine on that cell FOREVER. Bound each
@@ -285,14 +286,20 @@ const GIT_SUPERVISOR_SRC = [
   "git.on('error', e => { spawnErr = e; finish(null, null); });",
   "git.on('close', (code, signal) => finish(code, signal));",
 ].join('\n');
+// The author of an engine commit is the node's address: the identity travels
+// with the content, and nothing is written into the owner's repo config.
+export function cellIdentityEmail(address) {
+  return `${address.replace(/\//g, '.')}@agent-tree.local`;
+}
+
 export function gitCell(address, args) {
   // The engine's own COMMITS are pinned invocation-locally: never sign
   // (commit.gpgsign=false — no pinentry), never run user hooks
-  // (core.hooksPath= — empty path, no pre-commit/commit-msg). A human
-  // committing by hand inside a cell keeps whatever their repo config says;
+  // (core.hooksPath= — empty path, no pre-commit/commit-msg), author as the
+  // node. A human committing by hand keeps whatever their repo config says;
   // only these automatic bookkeeping commits are pinned.
   const fullArgs = args[0] === 'commit'
-    ? ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=', ...args]
+    ? ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=', '-c', `user.name=${address}`, '-c', `user.email=${cellIdentityEmail(address)}`, ...args]
     : args;
   const cfg = {
     cmd: 'git',

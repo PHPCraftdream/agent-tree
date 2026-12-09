@@ -7,7 +7,7 @@ import {
   tasksDir, tasksDoneDir, resolveCaller, refuseAgentOwnerCommand,
 } from '../lib/foundation/state.js';
 import { readMeta, appendDialog } from '../lib/coordination/meta.js';
-import { checkTreeFormat } from '../lib/coordination/format.js';
+import { checkTreeFormat, refuseWakeOnOldTree } from '../lib/coordination/format.js';
 import { cmdMigrate } from '../lib/views/migrate.js';
 import {
   TaskBriefCollision, TaskMutexBusy, withTaskMutex,
@@ -219,6 +219,7 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
 
 export function dispatch({ commandName = processCommand, subName = processSub, parsedArgs = processArgs, argv = process.argv, deps = {} } = {}) {
   (deps.checkTreeFormat ?? checkTreeFormat)(commandName);
+  (deps.refuseWakeOnOldTree ?? refuseWakeOnOldTree)(commandName, subName);
   return dispatchCommand(commandName, subName, parsedArgs, { argv, deps });
 }
 

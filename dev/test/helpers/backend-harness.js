@@ -51,7 +51,9 @@ export function call({ resumeSessionId, message }) {
 }
 `;
 
-export function makeSandbox() {
+// gitRepo: the sandbox root becomes a git repository, the project repo the cells
+// commit into (shared git). Off by default: most tests need no commits.
+export function makeSandbox({ gitRepo = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'agent-tree-sandbox-'));
   const sandbox = {
     dir,
@@ -75,6 +77,10 @@ export function makeSandbox() {
     }
     if (!existsSync(sandbox.engine)) {
       throw new Error('engine copy missing: ' + sandbox.engine);
+    }
+    if (gitRepo) {
+      const init = spawnSync('git', ['init', '-q'], { cwd: dir, encoding: 'utf8', windowsHide: true });
+      if (init.status !== 0) throw new Error('git init of the sandbox failed: ' + init.stderr);
     }
   } catch (err) {
     sandbox.cleanup();

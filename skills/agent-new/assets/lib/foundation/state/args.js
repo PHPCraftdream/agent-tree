@@ -48,7 +48,9 @@ export const CELL_MUTEX_STALE_MS = 2 * 60 * 1000;
 // null means "no cap" everywhere it's read — never treat as 0 (refuses every
 // call).
 // policy: tree-wide agent permissions (state/policy.js). Nodes may override per key at birth.
-export const CONFIG_DEFAULTS = { depth_max: 4, fanout_max: 6, budget_usd: null, hand_worker: 'hl', policy: { ...POLICY_DEFAULTS } };
+// cell_commits: `current` commits each cell to the project repo's checked-out branch; `off` never touches it.
+export const CONFIG_DEFAULTS = { depth_max: 4, fanout_max: 6, budget_usd: null, hand_worker: 'hl', policy: { ...POLICY_DEFAULTS }, cell_commits: 'current' };
+export const CELL_COMMITS_VALUES = Object.freeze(['current', 'off']);
 export const LIMIT_FIELDS = ['depth_max', 'fanout_max', 'budget_usd'];
 
 // withMutexAt fail-closed timeout, TYPED: same message/exit code 7 as before
@@ -189,7 +191,7 @@ export const COMMAND_FLAGS = {
   cost: { '': ['json'], unresolved: ['json'], acknowledge: ['cost', 'unknown-accepted'] },
   config: {
     get: [],
-    set: ['depth-max', 'fanout-max', 'budget', 'hand-worker', 'policy'],
+    set: ['depth-max', 'fanout-max', 'budget', 'hand-worker', 'policy', 'cell-commits'],
   },
   contacts: {
     add: ['name', 'peer'],
