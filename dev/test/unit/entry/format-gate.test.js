@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EngineDie } from '../../../../skills/agent-new/assets/lib/foundation/state.js';
+import { checkTreeFormat } from '../../../../skills/agent-new/assets/lib/coordination/format.js';
+import { dispatch } from '../../../../skills/agent-new/assets/commands/dispatch.js';
+
+test('a tree newer than the engine refuses every command with exit 1, except migrate', () => {
+  for (const command of ['tree', 'send', 'config', 'locks']) {
+    assert.throws(() => checkTreeFormat(command, { readFormat: () => 2, writeError: () => assert.fail('no stderr') }),
+      (error) => error instanceof EngineDie && error.code === 1 && /newer than this engine/.test(error.message));
+  }
+  assert.doesNotThrow(() => checkTreeFormat('migrate', { readFormat: () => 2 }));
+});
+
+test('a tree older than the engine runs with one stderr line pointing to migrate', () => {
+  const lines = [];
+  assert.doesNotThrow(() => checkTreeFormat('tree', {
+    readFormat: () => 0, isEmpty: () => false, writeError: (line) => lines.push(line),
+  }));
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /older than this engine/);
+  assert.match(lines[0], /migrate/);
+});
+
+test('an empty project with format 0 prints nothing from the gate', () => {
+  const lines = [];
+  checkTreeFormat('tree', { readFormat: () => 0, isEmpty: () => true, writeError: (line) => lines.push(line) });
+  assert.deepEqual(lines, []);
+});
+
+test('a current tree and the migrate command stay silent', () => {
+  const lines = [];
+  checkTreeFormat('tree', { readFormat: () => 1, writeError: (line) => lines.push(line) });
+  checkTreeFormat('migrate', { readFormat: () => 0, writeError: (line) => lines.push(line) });
+  assert.deepEqual(lines, []);
+});
+
+test('dispatch runs the format gate before the command', () => {
+  let ran = 0;
+  assert.throws(() => dispatch({
+    commandName: 'tree',
+    parsedArgs: { _: [] },
+    deps: {
+      checkTreeFormat: () => { throw new EngineDie('gate refused', 1); },
+      cmdTree: () => { ran++; },
+    },
+  }), (error) => error instanceof EngineDie && error.message === 'gate refused');
+  assert.equal(ran, 0);
+});

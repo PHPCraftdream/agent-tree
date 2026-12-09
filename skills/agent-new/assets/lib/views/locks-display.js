@@ -1,6 +1,7 @@
 // Lock display facade.
 export {
   lockEntries,
+  lockEntriesReadOnly,
   rootLockGuardEntries,
   busyLabel,
   sessionLockLive,

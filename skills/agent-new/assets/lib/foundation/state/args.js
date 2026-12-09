@@ -217,6 +217,7 @@ export const COMMAND_FLAGS = {
     done: [],
   },
   runs: ['n', 'json'],
+  migrate: ['check'],
 };
 export const GLOBAL_FLAGS = ['cwd', 'agents-root'];
 

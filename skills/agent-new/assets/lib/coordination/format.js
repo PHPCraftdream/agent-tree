@@ -1,0 +1,123 @@
+// On-disk format of the agent tree: integer `format_version` in _meta/config.json.
+// A config without the field is format 0 (trees made before versioning).
+// ENGINE_FORMAT_VERSION is the format this engine writes and understands.
+import { existsSync, readFileSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { CONFIG_PATH, metaDir, die } from '../foundation/state.js';
+import { walkMeta, writeConfig } from './meta.js';
+import { withConfigMutex } from './locks-core.js';
+
+export const ENGINE_FORMAT_VERSION = 1;
+
+// The raw file as stored. CONFIG_DEFAULTS is NOT merged here: a missing
+// format_version must stay missing, or every old tree would read as current.
+export function readRawConfig() {
+  if (!existsSync(CONFIG_PATH)) return null;
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(CONFIG_PATH, 'utf8'));
+  } catch (e) {
+    return die(`Config file is corrupt and cannot be parsed: ${CONFIG_PATH}\n  ${e.message}\n`
+      + '  Delete it to fall back to session defaults, or restore it from your project history.', 1);
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return die(`Config file is not a JSON object: ${CONFIG_PATH}`, 1);
+  }
+  return parsed;
+}
+
+export function readTreeFormat() {
+  const raw = readRawConfig();
+  if (!raw || raw.format_version === undefined) return 0;
+  if (!Number.isInteger(raw.format_version) || raw.format_version < 0) {
+    return die(`format_version in ${CONFIG_PATH} must be a non-negative integer, found ${JSON.stringify(raw.format_version)}.`, 1);
+  }
+  return raw.format_version;
+}
+
+// Every address that can own node locks or a legacy cell lock. Only passports
+// and locks/ directories are walked: `_meta/<a>/lock.json` must never be
+// derived from a walk that could report a session's own locks/ directory
+// (a session named "lock" writes `_meta/<a>/locks/lock.json`).
+export function treeAddresses() {
+  return [...new Set([...walkMeta('', 'passport.json'), ...walkMeta('', 'locks')])].sort();
+}
+
+function removeLegacyCellLocks(addresses) {
+  // Pre-session-lock engines kept one whole-cell lock in _meta/<address>/lock.json.
+  // No current code writes it; lockEntries() deletes it only when some listing runs.
+  for (const address of addresses) {
+    const legacy = join(metaDir(address), 'lock.json');
+    if (existsSync(legacy)) unlinkSync(legacy);
+  }
+}
+
+// Ordered steps. Each one must be idempotent: a crash between steps leaves
+// the tree at the last stamped format, and re-running finishes the rest.
+export const MIGRATION_STEPS = [
+  { from: 0, to: 1, name: 'remove legacy cell lock.json files; stamp format_version 1', run: removeLegacyCellLocks },
+];
+
+export function migrationPlan(from, to = ENGINE_FORMAT_VERSION) {
+  if (from > to) return die(newerTreeMessage(from), 1);
+  const steps = [];
+  for (let v = from; v < to; v++) {
+    const step = MIGRATION_STEPS.find((s) => s.from === v);
+    if (!step) return die(`No migration step from format ${v} to ${v + 1} exists in this engine.`, 1);
+    steps.push(step);
+  }
+  return steps;
+}
+
+// Runs one step, then stamps its target format. The stamp is the last write of
+// the step, so a stamped format always means its step completed.
+export function runMigrationStep(step, addresses) {
+  step.run(addresses);
+  writeConfig({ ...(readRawConfig() ?? {}), format_version: step.to });
+}
+
+export function newerTreeMessage(format) {
+  return `Refused: the agent tree is format ${format}, newer than this engine (format ${ENGINE_FORMAT_VERSION}). `
+    + 'Upgrade the engine; an older engine must not read or write a newer tree.';
+}
+
+// Any passport is a node. A failed birth leaves no passport behind.
+export function treeHasNodes() {
+  return walkMeta('', 'passport.json').length > 0;
+}
+
+// Nothing to migrate yet: no node and no config.json.
+export function treeIsEmpty() {
+  return !existsSync(CONFIG_PATH) && !treeHasNodes();
+}
+
+// Called after a successful birth that found the tree without nodes: this engine
+// created the tree, so it starts at the engine's format. Serialized by the config
+// mutex and re-reads the format, so two first births stamp the same value in any
+// order. A failure must not fail the birth, which already created its node; the
+// tree then stays format 0 until `migrate`.
+export function stampFirstBirth(address) {
+  try {
+    withConfigMutex(() => {
+      if (readTreeFormat() !== 0) return;
+      writeConfig({ ...(readRawConfig() ?? {}), format_version: ENGINE_FORMAT_VERSION });
+    });
+  } catch (error) {
+    console.error(`[agent-tree] could not stamp the tree format after the first birth on ${address} `
+      + `(${error.message}) — run "migrate" to stamp it.`);
+  }
+}
+
+// Gate run before every command except `migrate`, which reports the format itself.
+// An empty project (no node, no config) has nothing to report yet.
+export function checkTreeFormat(commandName, {
+  readFormat = readTreeFormat, isEmpty = treeIsEmpty, writeError = console.error,
+} = {}) {
+  if (commandName === 'migrate') return;
+  const format = readFormat();
+  if (format > ENGINE_FORMAT_VERSION) die(newerTreeMessage(format), 1);
+  if (format < ENGINE_FORMAT_VERSION && !isEmpty()) {
+    writeError(`[agent-tree] tree format ${format} is older than this engine (format ${ENGINE_FORMAT_VERSION}): `
+      + 'run "migrate --check", then "migrate" to upgrade it.');
+  }
+}
