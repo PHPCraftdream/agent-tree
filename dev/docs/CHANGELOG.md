@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added `assets/package.json` so copied ES modules load on Node 18.
 - Restored the protected Claude backend. On Windows, its kill verdict uses independent spawned-root-PID death confirmation rather than `taskkill` exit status; it does not enumerate every descendant.
 - Made the embedded worker syntax check mandatory.
+- Turn commit subjects (`turn N [session]: ...`) use the prompt journal's clock: local date and time with seconds and the UTC offset (`2026-12-09 21:16:05+01:00`), not UTC to the minute. Earlier commits keep their subject. The shared helper is `localDateTime` in `lib/work/prompts/layout.js`.
 
 ### Fixed
 

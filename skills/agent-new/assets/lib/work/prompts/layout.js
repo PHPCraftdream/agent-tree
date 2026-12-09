@@ -7,18 +7,28 @@ import { cellDir } from '../../foundation/state.js';
 const pad = (n) => String(n).padStart(2, '0');
 const MAX_SLUG = 40;
 
-// Local-time parts of one moment: the folder (YYYY-MM/DD), the file's time (HH-MM-SS) and the ISO string.
-export function localStamp(date) {
-  const y = date.getFullYear();
-  const mo = pad(date.getMonth() + 1);
-  const d = pad(date.getDate());
-  const h = pad(date.getHours());
-  const mi = pad(date.getMinutes());
-  const s = pad(date.getSeconds());
+const localDay = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+const localClock = (date) => `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+const localZone = (date) => {
   const offset = -date.getTimezoneOffset();
   const abs = Math.abs(offset);
-  const zone = `${offset >= 0 ? '+' : '-'}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
-  return { folder: `${y}-${mo}/${d}`, time: `${h}-${mi}-${s}`, iso: `${y}-${mo}-${d}T${h}:${mi}:${s}${zone}` };
+  return `${offset >= 0 ? '+' : '-'}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
+};
+
+// Local date and time with seconds and the UTC offset: `YYYY-MM-DD HH:MM:SS+01:00`. Commit subjects use it.
+export function localDateTime(date) {
+  return `${localDay(date)} ${localClock(date)}${localZone(date)}`;
+}
+
+// Local-time parts of one moment: the folder (YYYY-MM/DD), the file's time (HH-MM-SS) and the ISO string.
+export function localStamp(date) {
+  const day = localDay(date);
+  const clock = localClock(date);
+  return {
+    folder: `${day.slice(0, 7)}/${day.slice(8)}`,
+    time: clock.replace(/:/g, '-'),
+    iso: `${day}T${clock}${localZone(date)}`,
+  };
 }
 
 // `null` is the owner (outside the tree); addresses write "/" as ".".

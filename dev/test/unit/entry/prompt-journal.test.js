@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
-  localStamp, endpointName, promptSlug, slugOfBrief, promptFileName, collectPromptFiles,
+  localStamp, localDateTime, endpointName, promptSlug, slugOfBrief, promptFileName, collectPromptFiles,
 } from '../../../../skills/agent-new/assets/lib/work/prompts/layout.js';
 import { treePath } from '../../../../skills/agent-new/assets/lib/work/prompts/chain.js';
 import { freeName, promptHeader, recordPrompt } from '../../../../skills/agent-new/assets/lib/work/prompts/record.js';
@@ -19,6 +19,12 @@ test('localStamp gives local folder, dashed time and ISO time with the UTC offse
   const hh = String(Math.floor(Math.abs(offset) / 60)).padStart(2, '0');
   const mm = String(Math.abs(offset) % 60).padStart(2, '0');
   assert.equal(stamp.iso, `2026-12-09T16:59:35${sign}${hh}:${mm}`);
+});
+
+test('localDateTime is the journal clock with a space and seconds: YYYY-MM-DD HH:MM:SS+HH:MM', () => {
+  const date = new Date(2026, 11, 9, 16, 59, 35);
+  assert.equal(localDateTime(date), localStamp(date).iso.replace('T', ' '));
+  assert.match(localDateTime(new Date()), /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
 });
 
 test('file names: from and to with "." for "/", "user" for the owner, dashes only', () => {
