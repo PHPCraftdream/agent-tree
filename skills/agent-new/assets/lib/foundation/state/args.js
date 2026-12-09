@@ -187,6 +187,7 @@ export const COMMAND_FLAGS = {
   send: ['task', 'task-resume', 'task-file', 'task-var', 'reason', 'session', 'json'],
   up: ['session', 'json'],
   relay: ['to', 'session', 'json'],
+  delegate: { task: ['task', 'task-var', 'session', 'json'] },
   tree: ['json'],
   subtree: ['depth', 'knowledge', 'lines', 'json'],
   status: ['json'],

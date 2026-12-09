@@ -16,7 +16,7 @@ function describeCaller(caller) {
 }
 
 // Header of one copy. `missing` lists the chain nodes whose copy failed (empty on the first write).
-export function promptHeader({ kind, from, to, session, iso, chain, brief, slug, caller, missing }) {
+export function promptHeader({ kind, from, to, session, iso, chain, brief, slug, caller, missing, delegatedBy = null }) {
   const lines = [
     `# Prompt ${kind}: ${endpointName(from)} -> ${to}`,
     '',
@@ -27,6 +27,7 @@ export function promptHeader({ kind, from, to, session, iso, chain, brief, slug,
     `- time: ${iso}`,
     `- chain: ${chain.join(', ')}`,
   ];
+  if (delegatedBy) lines.push(`- delegated by: ${delegatedBy}`);
   if (brief) lines.push(`- task slug: ${slug}`, `- brief file: tasks/${brief}`);
   lines.push(`- caller: ${describeCaller(caller)}`);
   if (missing.length) lines.push(`- copies not written: ${missing.map((f) => `${f.node} (${f.reason})`).join('; ')}`);
@@ -68,7 +69,7 @@ function placeCopy(address, folder, base, makeContent) {
 // Records one prompt. `from` null is the owner; `origin` (default `from`) is where the chain starts,
 // which differs only for an ASK_SIBLING consultation (origin = the child that sent `up`).
 // Returns { chain, placed, failures }, or null when recording is off or failed as a whole.
-export function recordPrompt({ kind, from = null, origin, to, session = 'main', text, slugText, brief = null, caller, enabled = true, now = new Date() }) {
+export function recordPrompt({ kind, from = null, origin, to, session = 'main', text, slugText, brief = null, caller, delegatedBy = null, enabled = true, now = new Date() }) {
   if (!enabled) return null;
   try {
     const chain = treePath(origin === undefined ? from : origin, to);
@@ -79,7 +80,7 @@ export function recordPrompt({ kind, from = null, origin, to, session = 'main', 
     if (who === undefined) {
       try { who = resolveCaller(); } catch { who = null; }
     }
-    const makeContent = (missing) => promptHeader({ kind, from, to, session, iso: local.iso, chain, brief, slug, caller: who, missing }) + `${text}\n`;
+    const makeContent = (missing) => promptHeader({ kind, from, to, session, iso: local.iso, chain, brief, slug, caller: who, missing, delegatedBy }) + `${text}\n`;
     const placed = [];
     const failures = [];
     for (const node of chain) {

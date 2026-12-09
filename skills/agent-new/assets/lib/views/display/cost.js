@@ -13,6 +13,7 @@ import {
 import { withConfigMutex, tokenPid, withCellMutex } from '../../coordination/locks-core.js';
 import { lockEntries, rootLockGuardEntries, busyLabel, sessionBusyLabel } from '../locks-display.js';
 import { readMeta, updateMeta, readConfig, writeConfig, segCount, walkMeta, stamp, runsPath, readRuns, foldFailedBirthCost } from '../../coordination/meta.js';
+import { inSubtree } from '../../foundation/state.js';
 import {
   journalEntryTaints, withJournalMutex, journalEntries, warnJournalCorruption, journalCorruption,
   nodeOrphanUnknownCount, rootOrphanUnknownCount, failedBirthKnownCost, replayPendingSettlements,
@@ -35,7 +36,8 @@ export function setCostDisplayDepsForTests({ journalEntries: readJournal = journ
   return () => { journalEntriesForDisplay = previous; };
 }
 
-export function cmdCost() {
+// `scope` (an agent's own node): the subtree total when no address is given (dispatcher sets it).
+export function cmdCost({ scope = null } = {}) {
   const json = jsonRequested(args);
   const say = json ? () => {} : (line) => console.log(line);
   let degraded = false;
@@ -46,7 +48,7 @@ export function cmdCost() {
   // sidecar for the next replay point and the read below still degrades
   // safely under a live mutex.
   replayPendingSettlements();
-  const root = args._[0] || null;
+  const root = scope || args._[0] || null;
   const allAddresses = walkMeta(); // unscoped — liveAddresses below needs every passport, not just this call's subtree
   const all = allAddresses.filter((a) => !root || a === root || a.startsWith(root + '/'));
   // Display-only journal read (same reasoning as printSendResult): under
@@ -236,9 +238,9 @@ export function cmdCostAcknowledge() {
 // instead of inviting a blind acknowledge — that drain is the one
 // mutation this command performs, like `cost`/`tree`.
 
-export function cmdCostUnresolved() {
+export function cmdCostUnresolved({ scope = null } = {}) {
   replayPendingSettlements();
-  const root = args._[1] || null; // args._[0] is the "unresolved" subcommand token itself
+  const root = scope || args._[1] || null; // args._[0] is the "unresolved" subcommand token itself
   // No MutexTimeoutError catch here, unlike cmdCost/cmdTree: those can
   // degrade to passport-only output since their primary data is the
   // passports and the journal only feeds orphan flags. HERE the journal

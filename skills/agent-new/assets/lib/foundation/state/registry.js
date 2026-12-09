@@ -26,7 +26,7 @@ function recordContractError(name, file, mod) {
 }
 
 export async function discoverBackends(command, sub, deps = registryDeps) {
-  const wakes = ['new', 'send', 'up', 'relay', 'compact'].includes(command) || (command === 'session' && sub === 'new');
+  const wakes = ['new', 'send', 'up', 'relay', 'delegate', 'compact'].includes(command) || (command === 'session' && sub === 'new');
   if (!wakes || !deps.existsSync(BACKENDS_DIR)) return;
   for (const file of deps.readdirSync(BACKENDS_DIR)) {
     if (!file.endsWith('.js') || file === 'claude.js') continue;

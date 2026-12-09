@@ -160,24 +160,20 @@ what the wrapper observed, so a missing end record does not prove the backend di
 
 Tree format: `format_version` in `_meta/config.json` (engine 3; a missing field is format 0; format 2 is the tree policy, where `config set --policy` and `new --policy` are refused on a tree below 2 that has nodes; format 3 is the shared project repository, where a cell has no `.git`). `migrate` runs under the config mutex and refuses (exit 7) while any node lock row is live or a git-suspected-orphan marker exists. Its steps remove legacy cell `lock.json` files, accept the policy, and for 2→3 move each cell's own `.git` to `_meta/<address>/legacy-cell.git` after committing its pending work (`lib/foundation/git/legacy.js`); sessions, passports and the journal are not touched (`lib/coordination/format.js`, `lib/views/migrate.js`). Below format 3, `new`, `send`, `up`, `relay`, `compact` and `session new` refuse with exit 1 on a tree that has a node. A successful birth into a tree with no passport stamps it too (`lib/lifecycle/birth/impl.js`); a birth into a tree that already has nodes never stamps.
 
-## Recovered pin proposal (historical)
-
-The unmerged pin proposal (`<pid>-<hrtime>-pin` tokens and a `.pin` sidecar, test header at
-`b54ae1e^:dev/test/process/locks/runtime.pin-lock.test.js`) is not current code; the engine writes
-native v1/v2 tokens and no sidecar ([current test header][pin-test-header]). Commit `b54ae1e`
-adjudicated its three recovered expectations by changing tests, not product code ([compact
-recovery][compact], [process-test findings][process-readme]). The design plan's start-time claim for
-Windows and POSIX `ps` is historical; `process.js` uses Linux `/proc` only ([plan discrepancy][plan]).
-
 ## Prompt journal
 
-`work/prompts` copies each prompt sent through `send`, `up` or `relay`, and each ASK_SIBLING question
-routed by `up`, into `prompts/YYYY-MM/DD/` of every node on the tree path, before the backend call
-([writer][prompt-record], [chain rule][prompt-chain]). Copies are atomic, under each cell mutex, and
-never overwrite (a numeric suffix is added); a failed copy is a warning and is listed in the other
-copies. `prompt_journal=off` writes nothing. Format is unchanged: older engines write no copies, and
-a new folder plus a defaulted config key need no migration. Prompts are tracked by the project
+`work/prompts` copies each prompt sent through `send`, `up`, `relay` or `delegate task`, and each
+ASK_SIBLING question routed by `up`, into `prompts/YYYY-MM/DD/` of every node on the tree path, before
+the backend call ([writer][prompt-record], [chain rule][prompt-chain]). Copies are atomic, under each
+cell mutex, and never overwrite (a numeric suffix is added); a failed copy is a warning, listed in the
+other copies. `prompt_journal=off` writes nothing. Format is unchanged: older engines write no copies,
+and a new folder plus a defaulted config key need no migration. Prompts are tracked by the project
 repository and are public if it is ([user guide][skill-journal]).
+
+## Node reach and delegation
+
+Agent reach is checked before a node is read: `reachOf` and `refuseOutOfReach` in [caller.js][reach-code] (strict descendants; own node or below; own node only for `up` and `request-limit`; reads use the subtree message, scoped to the agent's subtree when there is no address).
+`delegate task` ([dispatch][delegate-code]) is `send --task` with the delegator (`user` for the owner) recorded. A nested delegation can be refused by budget because the outer call's pending reserve already counts in the shared scope: correct accounting, not a bug (untested).
 
 ## Subtree view (read-only)
 
@@ -211,6 +207,7 @@ tests use temporary sandboxes and a local stub backend, never a user's agent tre
   display and force-release coverage is in [display-commands.test.js][display-test]. `--json` shapes and the stub-backed send/up/relay documents are in [json-output.test.js (unit)](../../test/unit/interface/json-output.test.js) and [json-output.test.js (e2e)](../../test/e2e/interface/json-output.test.js).
 - **Subtree:** unit tests in [subtree.test.js][subtree-unit] (scope rule, digest and render rules, CLI shape, depth, refusals, read-only snapshot); end-to-end through the real entry in [subtree-cli.test.js][subtree-e2e].
 - **Prompt journal:** [prompt-journal.test.js][prompt-unit] (layout, slugs, chain, header, suffixes) and [prompt-journal-cli.test.js][prompt-e2e] (copies per chain shape, failed call, failed copy, off switch, knowledge).
+- **Delegation and reach:** [delegate.test.js][delegate-unit] (reach table per command, provenance, busy and unknown targets) and [delegate-cli.test.js][delegate-e2e] (owner call, agent call to a child, refusal outside the subtree).
 
 The process README lists unrecovered real-process gaps, including outbox drain/bounded replay,
 uncapped-intent refusal, and mutex guard visibility ([process-test gaps][process-readme]).
@@ -222,8 +219,7 @@ runner's `--unit` and `--e2e` scopes confirm this ([package scripts][package-tes
 prescribes the capped Windows wrapper, `capc 10 node --test <file>`, and notes that compact takes
 about 100 seconds and a full file can take about 200 seconds ([process test instructions][process-run]).
 
-Historical evidence only: `b54ae1e` records Windows runs under `capc 10`: pin 4/4 in about 17 s, compact
-3/3 in about 204 s; no Node version is recorded and Linux was not run ([reported history][process-history]).
+Historical: `b54ae1e` ran pin 4/4 and compact 3/3 under `capc 10` on Windows; no Node version, no Linux run ([reported history][process-history]).
 No tests, builds, linters, or runtime checks were run for this documentation edit.
 
 ## Updating this page
@@ -267,8 +263,6 @@ When admission, migration, or outbox behavior changes, update the money invarian
 [git-repository]: ../../../skills/agent-new/assets/lib/foundation/git/repository.js#L1-L8
 [tasks]: ../../../skills/agent-new/assets/lib/work/tasks/impl.js#L1-L14
 [display-locks]: ../../../skills/agent-new/assets/lib/views/locks-display/core.js#L16-L55
-[plan]: ../design/plan-agent-tree.md#L1399-L1410
-[pin-test-header]: ../../test/process/locks/runtime.pin-lock.test.js#L1-L2
 [pin-test]: ../../test/process/locks/runtime.pin-lock.test.js#L61-L205
 [compact-test]: ../../test/process/postcall/postcall-birth-session-compact.test.js#L225-L302
 [process-readme]: ../../test/process/README.md#L3-L144
@@ -298,3 +292,7 @@ When admission, migration, or outbox behavior changes, update the money invarian
 [skill-journal]: ../../../skills/agent/SKILL.md
 [prompt-unit]: ../../test/unit/entry/prompt-journal.test.js
 [prompt-e2e]: ../../test/e2e/interface/prompt-journal-cli.test.js
+[reach-code]: ../../../skills/agent-new/assets/lib/foundation/state/caller.js
+[delegate-code]: ../../../skills/agent-new/assets/commands/dispatch.js
+[delegate-unit]: ../../test/unit/entry/delegate.test.js
+[delegate-e2e]: ../../test/e2e/interface/delegate-cli.test.js

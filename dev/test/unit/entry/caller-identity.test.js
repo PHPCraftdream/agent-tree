@@ -159,7 +159,8 @@ test('dispatch: an agent running an owner-only command runs nothing; request-lim
   assert.deepEqual(ran, []);
   dispatchCommand('request-limit', undefined, { _: ['a'], field: 'depth_max', value: '2', reason: 'growth' }, { deps, caller: AGENT_A });
   dispatchCommand('migrate', undefined, { _: [], check: true }, { deps, caller: AGENT_A });
-  dispatchCommand('session', 'new', { _: ['a', 'side'] }, { deps, caller: AGENT_A });
+  // argv as parsed: the subcommand is the first positional, so the node is _[1] (own node for AGENT_A).
+  dispatchCommand('session', 'new', { _: ['new', 'a', 'side'] }, { deps, caller: AGENT_A });
   dispatchCommand('config', 'set', { _: [] }, { deps, caller: OWNER });
   dispatchCommand('new', undefined, { _: [], budget: '5' }, { deps, caller: OWNER });
   assert.deepEqual(ran, ['request-limit', 'migrate', 'session', 'config', 'new']);
