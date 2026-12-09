@@ -9,6 +9,9 @@ export const STABLE_BRANCH = 'dev/engine-stable';
 const ENGINE_FILE = 'skills/agent-new/assets/agent-tree.js';
 const FORMAT_FILE = 'skills/agent-new/assets/lib/coordination/format.js';
 const TAG_PREFIX = 'stable/';
+const ARTIFACT_SCRIPT = 'dev/scripts/artifacts.js';
+const ARTIFACT_SUMMARY = /^(\d+) artifact finding\(s\)$/;
+const MAX_SHOWN_FINDINGS = 10;
 // `locks list --json` statuses that never block: a dead owner the engine reclaims
 // itself, or stranded reclaim guards (they wedge only reclaims). Any other status
 // blocks, including ones this list does not know yet.
@@ -154,6 +157,30 @@ function verifyNewEngine(opts, deps, engine, commit) {
   return `migrated: ${migrated.stdout.trim()}`;
 }
 
+// The candidate must be the main checkout's HEAD: the artifact check reads the working tree, and a clean
+// checkout's tracked files are exactly HEAD. Other commits are refused rather than checked in a temporary
+// worktree (no git metadata written, dry run stays a dry run). The check runs as the candidate's own
+// script in a child process, so it uses the candidate's code, not this file's or the stable copy's.
+function requireArtifactsClean(deps, commit, target) {
+  const head = gitOut(deps, deps.root, ['rev-parse', 'HEAD']);
+  if (head !== commit) {
+    throw new Refusal(`${target} is ${short(commit)} but the main checkout is at ${short(head)}: the artifact check runs on the main checkout, so check out ${short(commit)} there first`);
+  }
+  const result = deps.run(process.execPath, [join(deps.root, ARTIFACT_SCRIPT)], deps.root);
+  const lines = result.stderr.split(/\r?\n/).filter(Boolean);
+  const summary = lines.map((line) => ARTIFACT_SUMMARY.exec(line)).find(Boolean);
+  if (result.status === 0) return;
+  if (result.status !== 1 || !summary) {
+    throw new Refusal(`artifact check could not run (exit ${result.status}): ${result.stderr.trim() || result.stdout.trim()}. ${STABLE_BRANCH} is not moved; no tag was made`);
+  }
+  const findings = lines.filter((line) => !ARTIFACT_SUMMARY.test(line));
+  const count = Number(summary[1]);
+  const shown = findings.slice(0, MAX_SHOWN_FINDINGS);
+  const more = count > shown.length ? ` (${count - shown.length} more not shown)` : '';
+  throw new Refusal(`artifact check fails on ${target} (${short(commit)}): ${count} finding(s)${more}:\n${shown.join('\n')}\n`
+    + `${STABLE_BRANCH} is not moved; no tag was made. Fix the findings, then promote again.`);
+}
+
 export function promote(opts, deps) {
   const target = opts.to ?? 'main';
   const stable = findStable(deps);
@@ -178,20 +205,23 @@ export function promote(opts, deps) {
   const migrating = tree < engine;
   if (migrating && !opts.migrate) throw new Refusal(`migration needed: tree format ${tree}, engine format ${engine} at ${short(commit)}; rerun with --migrate`);
   deps.log(`4. format: tree ${tree}, engine ${engine}${migrating ? ', migration will run' : ''}`);
+  requireArtifactsClean(deps, commit, target);
+  deps.log(`5. artifact check: ${target} = ${short(commit)} passes (run from the main checkout)`);
   if (!opts.apply) {
-    deps.log(`5. would fast-forward ${STABLE_BRANCH} ${short(stable.head)} -> ${short(commit)}`);
-    deps.log(`6. would verify with the new engine: migrate --check${migrating ? ', then migrate' : ''}`);
-    deps.log(`7. would tag ${tag}`);
+    deps.log(`6. would fast-forward ${STABLE_BRANCH} ${short(stable.head)} -> ${short(commit)}`);
+    deps.log(`7. would verify with the new engine: migrate --check${migrating ? ', then migrate' : ''}`);
+    deps.log(`8. would tag ${tag}`);
     deps.log('dry run: nothing changed; rerun with --apply to promote');
     return;
   }
   gitOut(deps, stable.path, ['merge', '--ff-only', commit]);
-  deps.log(`5. fast-forwarded ${STABLE_BRANCH} to ${short(commit)}`);
-  deps.log(`6. new engine: ${verifyNewEngine(opts, deps, stable.engine, commit)}`);
+  deps.log(`6. fast-forwarded ${STABLE_BRANCH} to ${short(commit)}`);
+  deps.log(`7. new engine: ${verifyNewEngine(opts, deps, stable.engine, commit)}`);
   gitOut(deps, deps.root, ['tag', tag, commit]);
-  deps.log(`7. tagged ${tag}`);
+  deps.log(`8. tagged ${tag}`);
 }
 
+// Rollback does NOT run the artifact check: a rollback must stay possible while the tree is red.
 // Moves the stable branch back to the newest stable/* tag behind it (an ancestor, not the current head).
 // Same live-lock refusal as promote, asked from the same current stable engine, before anything else.
 export function rollback(opts, deps) {

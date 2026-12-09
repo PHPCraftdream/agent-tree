@@ -25,7 +25,7 @@ also given. `--serial` adds `--test-concurrency=1` (one file at a time) and comb
 and coverage options. The runner launches the current Node executable with `--test`, discovered
 files, inherited stdio/environment, and returns the child's exit code (or 1 for a null code)
 ([tests.js](../../scripts/tests.js#L22-L30), [launch](../../scripts/tests.js#L41-L49)).
-`npm run promote` (`dev/scripts/promote.js`) is not a test; it moves the stable engine copy. See
+`npm run promote` (`dev/scripts/promote.js`) is not a test; it moves the stable engine copy, and first runs the artifact check on the main checkout HEAD (the candidate), refusing with up to ten findings. Rollback skips that check on purpose. See
 [Contributing](../../../.github/CONTRIBUTING.md#working-from-the-stable-engine-copy).
 
 Unit tests live in `dev/test/unit/`, CLI workflows in `dev/test/e2e/`, real-engine child processes
@@ -97,8 +97,7 @@ Focused tests protect tooling contracts; this maps assertions, not runs.
   cover root-only exclusions, deterministic discovery, symlinks, and command results.
 - [embedded.test.js](../../test/unit/tooling/embedded.test.js#L10-L45) protects parsing failures,
   required production targets, and checking both embedded workers.
-- [promote.test.js](../../test/unit/tooling/promote.test.js) uses a fake git/engine runner (no real
-  repository): every `npm run promote` refusal, lock statuses, format gate before any move, rollback target and its live-lock refusal.
+- [promote.test.js](../../test/unit/tooling/promote.test.js) uses a fake git/engine runner (no real repository): every `npm run promote` refusal, lock statuses, format gate before any move, the artifact gate (findings, ten-line cap, `--to` rule, no tag on refusal), rollback target and its live-lock refusal, and the rollback exemption from the artifact check.
 - [cli.test.js](../../test/unit/tooling/cli.test.js#L9-L21) protects that development command
   entrypoints invoke their checked implementations and return expected output.
 - [process-cleanup.test.js](../../test/process/accounting/process-cleanup.test.js#L37-L53) covers

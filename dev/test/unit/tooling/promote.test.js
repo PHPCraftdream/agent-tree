@@ -41,7 +41,9 @@ const DEFAULTS = [
   ['[engine-stable] git status --porcelain', {}],
   ['[engine-stable] git rev-parse HEAD', { stdout: `${STABLE_SHA}\n` }],
   ['[repo] git status --porcelain --untracked-files=no', {}],
+  ['[repo] git rev-parse HEAD', { stdout: `${TARGET_SHA}\n` }],
   ['[repo] git rev-parse --verify --quiet main^{commit}', { stdout: `${TARGET_SHA}\n` }],
+  ['artifacts.js', {}],
   ['[repo] git merge-base --is-ancestor', {}],
   [`refs/tags/${TAG}`, { status: 1 }],
   ['locks list --json', { stdout: '[]' }],
@@ -180,7 +182,22 @@ test('a migration is planned in the dry run when --migrate is given', () => {
   assert.ok(r.logs.some((line) => line.includes('then migrate')));
 });
 
+// The artifact check's own output: one line per finding on stderr, then the count (exit 1).
+const artifactsFail = (count) => ['artifacts.js', {
+  status: 1,
+  stderr: [...Array.from({ length: count }, (_, i) => `dev/x${i}.md:${i + 1}: finding ${i + 1}`), `${count} artifact finding(s)`].join('\n') + '\n',
+}];
+
 const REFUSALS = [
+  ['artifact findings refuse (apply)', ['--apply'], happy([artifactsFail(2)]), {}, /artifact check fails on main \(c{7}\): 2 finding\(s\):\ndev\/x0\.md:1: finding 1\ndev\/x1\.md:2: finding 2\n/],
+  ['artifact findings refuse (dry run)', [], happy([artifactsFail(1)]), {}, /artifact check fails on main \(c{7}\): 1 finding\(s\)/],
+  ['artifact check cannot run', ['--apply'], happy([['artifacts.js', { status: 2, stderr: 'boom' }]]), {}, /artifact check could not run \(exit 2\): boom/],
+  ['--to a commit other than the main checkout HEAD', ['--to', 'v2'], happy([
+    ['[repo] git rev-parse --verify --quiet v2^{commit}', { stdout: `${'e'.repeat(40)}\n` }],
+  ]), {}, /v2 is eeeeeee but the main checkout is at ccccccc: the artifact check runs on the main checkout/],
+  ['main checkout on another branch than the target', ['--apply'], happy([
+    ['[repo] git rev-parse HEAD', { stdout: `${'f'.repeat(40)}\n` }],
+  ]), {}, /main is ccccccc but the main checkout is at fffffff/],
   ['no worktree on the stable branch', ['--apply'], happy([
     ['[repo] git worktree list', { stdout: `worktree ${ROOT}\nHEAD ${MAIN_SHA}\nbranch refs/heads/main\n` }],
   ]), {}, /no worktree on dev\/engine-stable/],
@@ -336,4 +353,39 @@ test('rollback to a commit before the format module refuses a format 1 tree', ()
   assert.equal(r.code, 1);
   assert.match(r.errors.join('\n'), /is newer than format 0 of stable\/2026-12-08/);
   assert.ok(!called(r.calls, 'reset --keep'));
+});
+
+test('a clean artifact check runs before the fast-forward and the tag, in dry runs too', () => {
+  const dry = run([]);
+  assert.equal(dry.code, 0, dry.errors.join('\n'));
+  assert.ok(called(dry.calls, '[repo] node '), dry.calls.join('\n'));
+  assert.ok(dry.logs.some((line) => line.includes('5. artifact check: main = ccccccc passes')));
+  const applied = run(['--apply']);
+  const at = (text) => applied.calls.findIndex((call) => call.includes(text));
+  assert.ok(at('artifacts.js') >= 0 && at('artifacts.js') < at('merge --ff-only') && at('merge --ff-only') < at(`git tag ${TAG}`), applied.calls.join('\n'));
+});
+
+test('artifact findings print at most ten lines and the total count, and move nothing', () => {
+  const r = run(['--apply'], happy([artifactsFail(12)]));
+  assert.equal(r.code, 1);
+  const text = r.errors.join('\n');
+  assert.match(text, /artifact check fails on main \(c{7}\): 12 finding\(s\) \(2 more not shown\):/);
+  assert.ok(text.includes('dev/x9.md:10: finding 10'));
+  assert.ok(!text.includes('finding 11'), text);
+  assert.ok(!called(r.calls, 'merge --ff-only') && !called(r.calls, 'git tag '));
+});
+
+test('--to a commit equal to the main checkout HEAD passes the rule', () => {
+  const r = run(['--to', 'v2'], happy([
+    ['[repo] git rev-parse --verify --quiet v2^{commit}', { stdout: `${TARGET_SHA}\n` }],
+  ]));
+  assert.equal(r.code, 0, r.errors.join('\n'));
+  assert.ok(called(r.calls, 'artifacts.js'));
+});
+
+test('rollback does not run the artifact check, so it stays possible while the tree is red', () => {
+  const r = run(['--rollback', '--apply'], happy([...ROLLBACK_TAGS, artifactsFail(3)]));
+  assert.equal(r.code, 0, r.errors.join('\n'));
+  assert.ok(!called(r.calls, 'artifacts.js'), r.calls.join('\n'));
+  assert.ok(called(r.calls, 'reset --keep'));
 });
