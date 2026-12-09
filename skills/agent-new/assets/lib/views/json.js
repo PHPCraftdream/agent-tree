@@ -51,26 +51,39 @@ export function costOf(outcomes) {
   return total;
 }
 
-function sendDocument({ address, session, answer, cost, exit, partial, warnings, error, extra }) {
+function sendDocument({ address, session, answer, cost, exit, partial, warnings, footer, error, extra }) {
   return {
     address, session, answer, cost_usd: cost, exit, asks: parseAsks(answer),
-    partial, warnings, error, ...extra,
+    partial, warnings, cost_footer: footer ?? null, error, ...extra,
   };
+}
+
+// The cost footer of a send-like run: `[<node> | session | cost | total for this node]`, printed on
+// stderr as before. Inside a collected run it is recorded apart from `warnings` (it is information).
+let footerCollector = null;
+export function printCostFooter(line) {
+  if (!footerCollector) { console.error(line); return; }
+  footerCollector.footerAt = footerCollector.stderr.length;
+  footerCollector.stderr.push(line.replace(/^\n+|\n+$/g, ''));
+  footerCollector.echo(line);
 }
 
 // Runs `run` with console captured (stdout dropped, stderr kept in `warnings`) and every backend
 // outcome collected through setOutcomeSink. Emits nothing; the detached child reuses it too.
+// `stderr` is every stderr line in order (the footer included); `warnings` is the same minus the footer.
 export function collectSendRun({ flags, run, setOutcomeSink }) {
   const session = typeof flags.session === 'string' ? flags.session : 'main';
   const outcomes = [];
-  const warnings = [];
   const realLog = console.log;
   const realError = console.error;
+  const collector = { stderr: [], footerAt: -1, echo: realError };
+  const previousCollector = footerCollector;
   console.log = () => {};
   console.error = (...parts) => {
-    warnings.push(format(...parts).replace(/^\n+|\n+$/g, ''));
+    collector.stderr.push(format(...parts).replace(/^\n+|\n+$/g, ''));
     realError(...parts);
   };
+  footerCollector = collector;
   const restoreSink = setOutcomeSink((out) => { if (out) outcomes.push(out); });
   let result;
   let failure = null;
@@ -81,22 +94,26 @@ export function collectSendRun({ flags, run, setOutcomeSink }) {
   } finally {
     console.log = realLog;
     console.error = realError;
+    footerCollector = previousCollector;
     restoreSink();
   }
-  return { session, outcomes, warnings, result, failure };
+  const { stderr, footerAt } = collector;
+  const footer = footerAt >= 0 ? stderr[footerAt] : null;
+  const warnings = stderr.filter((_, i) => i !== footerAt);
+  return { session, outcomes, stderr, warnings, footer, result, failure };
 }
 
 // The --json document of a collected run. null when it failed before any backend call.
 // `extra` adds fields to the document (delegate task: delegated_by, chain).
 export function sendJsonDocument({ address, collected, extra = null }) {
-  const { session, outcomes, warnings, result, failure } = collected;
+  const { session, outcomes, warnings, footer, result, failure } = collected;
   if (failure) {
     if (!(failure instanceof EngineDie) || outcomes.length === 0) return null;
     const last = outcomes[outcomes.length - 1];
     const answer = last.isError ? null : last.result;
     return sendDocument({
       address, session, answer, cost: costOf(outcomes), exit: failure.code,
-      partial: false, warnings, error: failure.message, extra,
+      partial: false, warnings, footer, error: failure.message, extra,
     });
   }
   return sendDocument({
@@ -107,6 +124,7 @@ export function sendJsonDocument({ address, collected, extra = null }) {
     exit: 0,
     partial: Boolean(result.partial),
     warnings,
+    footer,
     error: null,
     extra,
   });

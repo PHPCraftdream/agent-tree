@@ -66,7 +66,8 @@ test('tree, send, relay and up print one schema-1 document each with --json', ()
   assert.deepEqual(sent.asks, [{ kind: 'ASK', name: 'parent', question: 'which budget?' }]);
   assert.equal(sent.partial, false);
   assert.equal(sent.error, null);
-  assert.ok(sent.warnings.some((line) => line.startsWith('[root/child |')), JSON.stringify(sent.warnings));
+  assert.match(sent.cost_footer, /^\[root\/child \| session: stub-session \| cost: \$0\.0000 \| total for this node: \$/, JSON.stringify(sent));
+  assert.ok(!sent.warnings.some((line) => line.includes('total for this node')), JSON.stringify(sent.warnings));
   assert.match(out.stderr, /wants to ask its parent/);
 
   out = run(['relay', 'root', '--to', 'child', '--json'], 'question');
@@ -76,6 +77,7 @@ test('tree, send, relay and up print one schema-1 document each with --json', ()
   assert.equal(relayed.answer, 'stub resumed');
   assert.equal(relayed.exit, 0);
   assert.deepEqual(relayed.asks, []);
+  assert.equal(relayed.cost_footer, null); // relay prints no cost footer (text or JSON)
 
   out = run(['up', 'root/child', '--json'], 'parent update');
   assert.equal(out.status, 0, out.stderr);
@@ -83,6 +85,7 @@ test('tree, send, relay and up print one schema-1 document each with --json', ()
   assert.equal(upped.address, 'root/child');
   assert.equal(upped.answer, 'stub resumed');
   assert.equal(upped.exit, 0);
+  assert.equal(upped.cost_footer, null); // up prints no cost footer (text or JSON)
 
   out = run(['up', 'root', '--json'], 'to the user');
   assert.equal(out.status, 0, out.stderr);

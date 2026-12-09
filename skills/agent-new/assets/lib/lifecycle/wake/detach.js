@@ -167,7 +167,7 @@ export function runDetachedChild(runId, { address, onAnswer }) {
     exit: failure ? (failure.code ?? 1) : 0,
     result: failure ? null : collected.result.result,
     document: sendJsonDocument({ address, collected, extra: desc.extra }),
-    warnings: collected.warnings,
+    warnings: collected.stderr, // full stderr, footer included: `runs wait` replays it
     error: failure ? failure.message : null,
   }));
   if (failure) throw failure;

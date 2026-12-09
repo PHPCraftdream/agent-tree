@@ -40,10 +40,10 @@ export function cmdDelegateArea({ caller } = {}) {
   if (json) {
     emitJson({
       address, session: null, answer: null, cost_usd: 0, exit: 5, asks: [], partial: false,
-      warnings, error: null, delegated_by: agent, chain, pending_request: request,
+      warnings, cost_footer: null, error: null, delegated_by: agent, chain, pending_request: request,
     });
   } else {
-    console.log(`Request recorded, area NOT created. ${who} decides: approve with "node agent-tree.js area approve ${address}" or refuse with "node agent-tree.js area refuse ${address} --reason \"...\"".`);
+    console.log(`Request recorded, area NOT created. ${who} decides: approve with node "$AGENT_TREE_ENGINE" area approve ${address} --cwd "$AGENT_TREE_PROJECT", or refuse with node "$AGENT_TREE_ENGINE" area refuse ${address} --reason "..." --cwd "$AGENT_TREE_PROJECT".`);
   }
   throw new EngineDie('', 5);
 }
@@ -85,7 +85,7 @@ function recordRequest(caller, agent) {
     `- effort: ${effort}`,
     `- charter from (source): ${source ?? '(none)'}`,
     `- reason: ${reason}`,
-    `Decide with: area approve ${address}, or area refuse ${address} --reason "...".`,
+    `Decide with: node "$AGENT_TREE_ENGINE" area approve ${address} --cwd "$AGENT_TREE_PROJECT", or node "$AGENT_TREE_ENGINE" area refuse ${address} --reason "..." --cwd "$AGENT_TREE_PROJECT".`,
   ].join('\n');
   journalArea({
     kind: 'area_request', from: agent, to: senior ?? 'user', chain: chainOfRequest,

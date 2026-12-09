@@ -89,6 +89,17 @@ test('the owner approves an agent request; the node exists and the request is go
   assert.equal(copiesOf(agents, 'root', /^- kind: area_decision$/m).length > 0, true);
 });
 
+test('the decide hints name the engine as the agent environment does, not a bare file name', () => {
+  const { run } = setup();
+  must(run(['new', 'root', '--role', 'lead']));
+  const asked = must(run(['delegate', 'area', 'root/lead2', '--role', 'reviewer'], { caller: 'root' }), 5);
+  assert.match(asked.stdout, /node "\$AGENT_TREE_ENGINE" area approve root\/lead2 --cwd "\$AGENT_TREE_PROJECT"/);
+  assert.match(asked.stdout, /node "\$AGENT_TREE_ENGINE" area refuse root\/lead2 --reason "\.\.\." --cwd "\$AGENT_TREE_PROJECT"/);
+  assert.doesNotMatch(asked.stdout, /agent-tree\.js/);
+  const listed = must(run(['area', 'list'])).stdout;
+  assert.match(listed, /decide: node "\$AGENT_TREE_ENGINE" area approve root\/lead2 --cwd "\$AGENT_TREE_PROJECT"/);
+});
+
 test('a child asks, its parent approves; the child may not approve its own request', () => {
   const { run, agents } = setup();
   must(run(['new', 'root', '--role', 'lead']));
