@@ -49,13 +49,13 @@ export function runViaWorkerForTests(cmd, opts, inject) {
 export const name = 'claude';
 export const permissionModel = 'path-scoped';
 // Tree policy keys this adapter honors: the deny list (call.js) for agent_engine and
-// agent_push; initiative reaches the agent through the engine's systemPrompt, which
-// this adapter appends verbatim. Undeclared non-default keys are refused at admission.
+// agent_push; initiative (advisory) reaches the agent through the engine's systemPrompt,
+// which this adapter appends verbatim. Undeclared non-default keys are refused at admission.
 export const policyKeys = ['agent_engine', 'agent_push', 'initiative'];
-// Keys whose RESTRICTIVE value this adapter enforces (the denies in argv; initiative through
-// the engine prompt, which this adapter cannot bypass). Restrictive values of other keys need
+// Rule keys whose RESTRICTIVE value this adapter enforces (the denies in argv). initiative is
+// advisory and never listed here. Restrictive values of other rule keys need
 // --backend-opt policy-unenforced=ack at birth and session new.
-export const policyEnforced = ['agent_engine', 'agent_push', 'initiative'];
+export const policyEnforced = ['agent_engine', 'agent_push'];
 // Environment this adapter passes to the spawned claude process (call()'s env,
 // agent_engine=allow only): the four AGENT_TREE_* names the engine builds.
 export const envKeys = ['AGENT_TREE_ENGINE', 'AGENT_TREE_PROJECT', 'AGENT_TREE_ADDRESS', 'AGENT_TREE_CALLER'];

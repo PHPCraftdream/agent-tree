@@ -50,6 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Restored the protected Claude backend. On Windows, its kill verdict uses independent spawned-root-PID death confirmation rather than `taskkill` exit status; it does not enumerate every descendant.
 - Made the embedded worker syntax check mandatory.
 - Turn commit subjects (`turn N [session]: ...`) use the prompt journal's clock: local date and time with seconds and the UTC offset (`2026-12-09 21:16:05+01:00`), not UTC to the minute. Earlier commits keep their subject. The shared helper is `localDateTime` in `lib/work/prompts/layout.js`.
+- Policy key `initiative` is advisory: a sentence in the system prompt that no tool applies. It never needs `policy-unenforced=ack`, and a backend lists it in `policyEnforced` only as a contract error. Claude no longer lists it there. Refusals name only the rule keys (`agent_engine`, `agent_push`).
+- Project `.gitignore`: the engine block now ignores `.agents/_meta/` (service data: passports, dialogs, run records, cost journal, tree config, locks). Projects get the line when the engine next writes the block (a birth or a format migration), not at every start. Owners on earlier blocks keep the narrower lines until then.
 
 ### Fixed
 

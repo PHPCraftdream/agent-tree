@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as claudeBackend from '../../../backends/claude.js';
 import { die } from './errors.js';
-import { POLICY_KEYS, POLICY_DEFAULTS, AGENT_ENV_KEYS } from './policy.js';
+import { POLICY_KEYS, POLICY_DEFAULTS, POLICY_ADVISORY, POLICY_RULE_KEYS, AGENT_ENV_KEYS } from './policy.js';
 
 const BACKENDS_DIR = join(fileURLToPath(new URL('../../..', import.meta.url)), 'backends');
 const BACKENDS = { claude: claudeBackend };
@@ -24,6 +24,8 @@ function recordContractError(name, file, mod) {
   if (mod.policyKeys !== undefined && !(Array.isArray(mod.policyKeys) && mod.policyKeys.every((key) => POLICY_KEYS.includes(key)))) return `backends/${file} exports policyKeys that is not an array of ${POLICY_KEYS.join(', ')} — see backends/README.md for the contract.`;
   if (mod.envKeys !== undefined && !(Array.isArray(mod.envKeys) && mod.envKeys.every((key) => AGENT_ENV_KEYS.includes(key)))) return `backends/${file} exports envKeys that is not an array of ${AGENT_ENV_KEYS.join(', ')} — see backends/README.md for the contract.`;
   if (mod.policyEnforced !== undefined && !(Array.isArray(mod.policyEnforced) && mod.policyEnforced.every((key) => POLICY_KEYS.includes(key)))) return `backends/${file} exports policyEnforced that is not an array of ${POLICY_KEYS.join(', ')} — see backends/README.md for the contract.`;
+  const advisory = Array.isArray(mod.policyEnforced) ? mod.policyEnforced.filter((key) => POLICY_ADVISORY.includes(key)) : [];
+  if (advisory.length) return `backends/${file} lists advisory policy key ${advisory.join(', ')} in policyEnforced: an advisory key is a prompt sentence no tool applies, so it is a contract error there — list it in policyKeys only (backends/README.md).`;
   return null;
 }
 
@@ -91,13 +93,13 @@ export function backendOptsForBackend(backendOpts = {}) {
   return rest;
 }
 
-// A restrictive key (its default value) the backend cannot ENFORCE (policyEnforced) is refused at
-// birth and session new: the restriction would exist only as prompt text. The operator accepts that
-// with --backend-opt policy-unenforced=ack, stored with the session.
+// A restrictive RULE key (its default value; advisory keys excluded) the backend cannot ENFORCE
+// (policyEnforced) is refused at birth and session new: the restriction would exist only as prompt
+// text. The operator accepts that with --backend-opt policy-unenforced=ack, stored with the session.
 export function assertRestrictionsEnforced(backendName, policy, backendOpts = {}) {
   const backend = resolveBackendModule(backendName);
   const enforced = Array.isArray(backend.policyEnforced) ? backend.policyEnforced : [];
-  const unenforced = POLICY_KEYS.filter((key) => policy[key] === POLICY_DEFAULTS[key] && !enforced.includes(key));
+  const unenforced = POLICY_RULE_KEYS.filter((key) => policy[key] === POLICY_DEFAULTS[key] && !enforced.includes(key));
   if (!unenforced.length || (backendOpts || {})[POLICY_ACK_OPT] === 'ack') return;
   die(`Backend "${backendName}" cannot enforce the restrictive tree policy ${unenforced.map((key) => `${key}=${policy[key]}`).join(', ')}: `
     + 'the restriction would exist only as prompt text, not as a rule the tool enforces. '

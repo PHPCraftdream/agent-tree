@@ -29,7 +29,7 @@ function plantMarkerBackend(sb) {
   const src = `import { appendFileSync } from 'node:fs';\n`
     + `appendFileSync(${JSON.stringify(log)}, 'imported\\n');\n`
     + `export const name = 'other';\n`
-    + `export const permissionModel = 'path-scoped'; export const policyEnforced = ['agent_engine', 'agent_push', 'initiative'];\n`
+    + `export const permissionModel = 'path-scoped'; export const policyEnforced = ['agent_engine', 'agent_push'];\n`
     + `export function call() { return { isError: true, result: 'unused stub' }; }\n`;
   writeFileSync(join(sb.dir, 'assets', 'backends', 'other.js'), src);
   return log;

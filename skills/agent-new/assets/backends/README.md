@@ -43,12 +43,15 @@ Three required exports, plus optional ones:
   relaxed setting silently. Omitted means none listed. Anything that is not an array
   of those names fails the load-time contract check. Defaults: `deny`, `deny`,
   `reactive`. `policyKeys` means the adapter can REALIZE a relaxed value; it does
-  not mean the restrictive value is enforced.
-- `policyEnforced?: string[]` — the keys whose RESTRICTIVE value (the default) the
-  backend can ENFORCE as a rule its tool applies (Claude: all three, through its
-  argv denies and the engine prompt it cannot bypass). For a restrictive key not
-  listed here, `new` and `session new` refuse before anything is billed or created,
-  naming the keys, and say the restriction would exist only as prompt text. The
+  not mean the restrictive value is enforced. `initiative` is ADVISORY (a sentence
+  in the engine's system prompt that no tool applies); every backend can realize it.
+- `policyEnforced?: string[]` — the RULE keys (`agent_engine`, `agent_push`) whose
+  RESTRICTIVE value (the default) the backend can ENFORCE as a rule its tool applies
+  (Claude: both, through its argv denies). An ADVISORY key (`initiative`) listed here
+  is a load-time contract error: advisory keys are never enforced rules. For a
+  restrictive rule key not listed here, `new` and `session new` refuse before anything
+  is billed or created, naming those keys, and say the restriction would exist only as
+  prompt text. Advisory keys never need the ack. The
   operator accepts that with `--backend-opt policy-unenforced=ack`. The ack is an
   engine-level option: it is validated by the engine (only `ack`), stored with the
   session (`session list` shows it), and never passed to the backend's
@@ -174,7 +177,7 @@ Optional, and worth implementing if the backend takes options at all:
   interpreting AND validating it is the backend's job.
 - `policy` — the resolved tree policy for this call: `agent_engine` (`deny` or
   `allow`: may an agent run the engine), `agent_push` (`deny` or `allow`) and
-  `initiative` (`reactive` or `free`). Each key resolves from the node's own
+  `initiative` (`reactive` or `free`, advisory). Each key resolves from the node's own
   `new --policy` override, else the nearest ancestor's, else the tree default.
   The engine already builds `systemPrompt` from `initiative`; a backend maps the
   other two onto its own permissions. Omitted means the defaults.

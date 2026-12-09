@@ -11,7 +11,7 @@ Evidence labels used below: **live** (observed in this repository on the stated 
 - **Node.** An address (`backend/db`), a role and a charter. A node's parent is its address without the last segment. A root has no parent; its `up` goes to the user.
 - **Cell.** `.agents/<address>/` holds the node's memory: `charter.md`, `notes/`, `tasks/` (briefs; closed ones in `tasks/done/`), `prompts/` (journal copies) and optionally `preamble.md`. A cell has no git repository of its own. It is a folder of the project's repository, and the engine commits only that folder.
 - **Sessions.** A node has named sessions; the default is `main`. Each session has one backend and its backend options, fixed when the session is created. A session id returned by the backend is stored verbatim in the passport.
-- **Service data.** `.agents/_meta/` holds `config.json` (tree defaults, tree policy, `format_version`), `cost-journal.jsonl` (one tree-wide journal), `runs/` (descriptors of detached calls), `locks/` (tree mutexes such as `_config.mutex`), and per node `<address>/passport.json`, `<address>/dialog.md`, `<address>/runs.jsonl` and `<address>/locks/<session>.json`. The engine does not commit `_meta/`. This repository's `.gitignore` ignores only its lock and orphan-marker files, so `_meta/` shows as untracked.
+- **Service data.** `.agents/_meta/` holds `config.json` (tree defaults, tree policy, `format_version`), `cost-journal.jsonl` (one tree-wide journal), `runs/` (descriptors of detached calls), `locks/` (tree mutexes such as `_config.mutex`), and per node `<address>/passport.json`, `<address>/dialog.md`, `<address>/runs.jsonl` and `<address>/locks/<session>.json`. The engine does not commit `_meta/`, and the engine-managed block in the project's `.gitignore` ignores `.agents/_meta/`. The engine writes that line when it writes the block: at a birth or a format migration. A project whose block predates it gets the line at its next birth or migration. Charter, notes, tasks and prompts are tracked; service data stays local.
 - **Addresses.** `/`-separated segments. A segment is refused when it is empty, `.` or `..`; contains `\ / : * ? " < > |` or parentheses; ends with `.` or a space; is a Windows device name (`CON`, `NUL`, `COM1` and so on); is `_meta`; is `parent` (reserved for `ASK(parent)`); or is a built-in JavaScript property name. A first segment may not be `config.json`, `cost-journal.jsonl`, `root_orphan_ledger.json` or `preamble.md`. Source: `lib/foundation/state/paths.js`.
 - **Tree format.** An integer `format_version` in `_meta/config.json`; a missing field means 0. The engine's format is 4 (`ENGINE_FORMAT_VERSION`, `lib/coordination/format.js`). See section 7.3.
 
@@ -176,7 +176,7 @@ A node's identity (charter, notes, contacts, role) does not depend on the backen
 | --- | --- | --- | --- |
 | `permissionModel` | `path-scoped` | `none` | `sandbox` |
 | `policyKeys` | `agent_engine`, `agent_push`, `initiative` | all three | `agent_push`, `initiative` |
-| `policyEnforced` | all three (see note) | none | none |
+| `policyEnforced` | `agent_engine`, `agent_push` (see note) | none | none |
 | `envKeys` | all four `AGENT_TREE_*` | all four | none |
 | Cost reporting | `total_cost_usd` is known when numeric, zero included | booked only when positive; zero is `costAvailable: false` | tokens only: every completed turn is `costAvailable: false` |
 | Evidence | **test**; the commit `a2c6666` lists real-CLI checks by its implementing agent (not re-run here); model actually used is **unknown** | **live** (rush 0.3.0-alpha.1, Windows, 2026-12-09) | **live** for resume and fork on codex-cli 0.163.0 in an earlier round; sandbox containment and env pass-through **unknown** (shell and file calls did not complete on Windows) |
@@ -186,14 +186,14 @@ Notes:
 - `none` means no write containment and no tool gating. Live probes showed rush's write, bash and view tools reach paths above the cell.
 - `sandbox` is codex's `workspace-write` mode. The adapter adds no path rules, so it cannot keep an agent out of `_meta/` or sibling cells on its own.
 - `path-scoped` (Claude): `Read`, `Glob` and `Grep` are denied on `_meta/**`. `Bash` is allowed on purpose, and its denies are guard rails.
-- `claude.js` lists `initiative` in `policyEnforced`, but the reactive default is only system-prompt text, which the adapter's own comment acknowledges. Whether that claim stands is open; the backend knowledge page records it.
+- `initiative` is advisory: only a system-prompt sentence, which no tool applies. No backend lists it in `policyEnforced`, and it never needs the ack.
 - Every adapter's `timeout` option: default 20 minutes; grammar and 24-hour maximum as in section 5.
 
 **Policy admission.**
 
 - A relaxed key that the backend does not list in `policyKeys` is refused before anything is billed, on every call.
-- A restrictive default (`agent_engine=deny`, `agent_push=deny`, `initiative=reactive`) that the backend does not list in `policyEnforced` is refused at `new` and `session new` (exit 1, nothing created or billed). The operator accepts that with `--backend-opt policy-unenforced=ack`. Only the value `ack` is accepted. It is stored with the session, shown by `session list`, and never passed to the backend.
-- For `rush` and `codex` every restrictive default therefore needs the ack at birth.
+- A restrictive default of a rule key (`agent_engine=deny`, `agent_push=deny`) that the backend does not list in `policyEnforced` is refused at `new` and `session new` (exit 1, nothing created or billed). The operator accepts that with `--backend-opt policy-unenforced=ack`. Only the value `ack` is accepted. It is stored with the session, shown by `session list`, and never passed to the backend. The advisory key `initiative` is never refused this way.
+- For `rush` and `codex` both `agent_engine` and `agent_push` defaults therefore need the ack at birth.
 
 **Writing an adapter.** Read [backends/README.md](../../agent-new/assets/backends/README.md): the contract, the required return fields, the orphan and cost rules, and the five due-diligence checks. Drop `backends/<name>.js` into the folder. The engine finds it on the commands that can wake a node. Declare only what you verified.
 

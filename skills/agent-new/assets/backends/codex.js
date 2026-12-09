@@ -12,8 +12,9 @@
 // policyKeys: agent_push (relaxed = network_access on) and initiative (relaxed = the engine's
 // prompt text). agent_engine is NOT listed: no writable root reaches .agents/_meta and no
 // AGENT_TREE_* environment is passed, so agent_engine=allow is refused at admission.
-// policyEnforced: none. No restrictive value was observed to hold live, so every restrictive
-// default needs --backend-opt policy-unenforced=ack at birth and session new.
+// policyEnforced: none. No restrictive value was observed to hold live, so agent_engine and
+// agent_push need --backend-opt policy-unenforced=ack at birth and session new (initiative is
+// advisory: no ack).
 export { validateOpts, timeoutMs } from './codex/opts.js';
 export { call } from './codex/call.js';
 export const name = 'codex';

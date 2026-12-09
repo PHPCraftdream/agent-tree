@@ -13,8 +13,8 @@
 // policyKeys: all three. Relaxing a key means "do not deny", which rush satisfies:
 // agent_engine=allow and agent_push=allow pass through (the agent's shell gets the
 // AGENT_TREE_* variables, live-verified). policyEnforced: none. The restrictive values
-// (deny, deny, reactive) are prompt text only, so birth and session new need
-// --backend-opt policy-unenforced=ack for a restrictive key.
+// (deny, deny) are prompt text only, so birth and session new need --backend-opt
+// policy-unenforced=ack for them. initiative is advisory and needs no ack.
 //
 // envKeys: all four AGENT_TREE_* names, merged over the environment of the rush process.
 // Live-verified: with AGENT_TREE_PROBE=zebra-42 set for `rush run`, the agent's bash tool
