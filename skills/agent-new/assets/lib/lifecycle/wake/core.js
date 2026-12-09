@@ -21,11 +21,12 @@ import {
 } from '../../coordination/journal.js';
 import { cellGitOrphanSuspected, commitCell, refuseIfCellGitOrphanSuspected } from '../../foundation/git.js';
 import { callBackend } from '../../foundation/backend-call.js';
+import { recordWakePrompt } from '../../work/prompts/record.js';
 
 export let dispatchedBrief = null;
 export function setDispatchedBrief(v) { dispatchedBrief = v; }
 
-export function wake(address, meta, messageOrThunk, { resume = true, fork = false, callKind = 'send', session = 'main', externalLock = null, onBackendOutcome = null, backendCall = callBackend, postCall = postCallCellRetry, commit = commitCell, cellGitOrphan = cellGitOrphanSuspected, settle = journalSettleFromOut, markLock = markLockSuspectedOrphan } = {}) {
+export function wake(address, meta, messageOrThunk, { resume = true, fork = false, callKind = 'send', session = 'main', externalLock = null, onBackendOutcome = null, backendCall = callBackend, postCall = postCallCellRetry, commit = commitCell, cellGitOrphan = cellGitOrphanSuspected, settle = journalSettleFromOut, markLock = markLockSuspectedOrphan, prompt = null } = {}) {
 
   assertValidName(session);
 
@@ -86,6 +87,8 @@ try {
     ? reserveBudget(jScope, { scopeAddress, budget, scopeLabel: scopeAddress || '(whole session)', limitHint: address })
     : journalIntent(jScope);
   message = typeof messageOrThunk === 'function' ? messageOrThunk() : messageOrThunk;
+  // Before the backend call: a failed or killed call still leaves its prompt on record.
+  if (prompt) recordWakePrompt(address, prompt, message, { enabled: config.prompt_journal !== 'off', session });
   runId = runStart(address, { call: callKind, session, brief: dispatchedBrief });
 
   if (onBackendOutcome) onBackendOutcome(null);

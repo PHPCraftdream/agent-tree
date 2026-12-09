@@ -179,7 +179,7 @@ export function cmdTask() {
   }
   commitCell(address, `task done: ${name}`);
   console.log(`tasks/done/${name}`);
-  console.error(`[task done: ${address} | ${name} | committed to the cell's own git]`);
+  console.error(`[task done: ${address} | ${name} | committed to the project repository]`);
 }
 
 /// COLD read of the call ledger — "did that dispatch finish?", answered
