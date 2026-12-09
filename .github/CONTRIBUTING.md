@@ -135,7 +135,12 @@ npm run promote -- --rollback --apply  # move dev/engine-stable back to the prev
 
 `--to <commit>` promotes a commit other than `main`. Promotion refuses a dirty stable worktree or
 main checkout, a target that is not a fast-forward, live locks (read from the current stable engine
-with `locks list --json`), and a tree newer than the engine. `--rollback` applies the same live-lock
+with `locks list --json`), and a tree newer than the engine. Before anything moves, promotion runs
+`dev/scripts/artifacts.js` (the candidate's own copy) on the candidate; any finding refuses the
+promotion (dry run too) and prints the first ten findings with the count. The check runs in the main
+checkout, so the candidate must be that checkout's HEAD: a target that is not HEAD is refused, which
+includes `main` while the main checkout sits on another branch. `--rollback` skips the artifact check, so a rollback stays
+possible while the tree is red. `--rollback` applies the same live-lock
 refusal, and the same format check against the earlier engine. The tree's data stays in `.agents/`.
 
 Branch prefixes: `feature/` for new behavior, `bugfix/` for fixes, `dev/` for a layer's maintenance
