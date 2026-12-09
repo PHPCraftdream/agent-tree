@@ -90,7 +90,7 @@ export function dispatchAskReplies(result, address, meta, deps = defaultDispatch
   }
 }
 
-function taskDispatch(address, parsedArgs, argv, deps) {
+function taskDispatch(address, parsedArgs, argv, deps, caller = null) {
   let message = deps.readStdin();
   const session = deps.resolveSessionFlag();
   deps.assertValidName(session);
@@ -105,6 +105,7 @@ function taskDispatch(address, parsedArgs, argv, deps) {
 
   let dispatch = message;
   let dispatchedMessage = null;
+  let briefName = null; // brief file name of this dispatch, read by the prompt journal
   if (taskFile) {
     deps.preflightSend(address, session);
     if (message) die('--task-file sends the brief file itself — do not also pipe a message on stdin.\n'
@@ -132,6 +133,7 @@ function taskDispatch(address, parsedArgs, argv, deps) {
         throw error;
       }
       deps.setDispatchedBrief(name);
+      briefName = name;
       dispatchedMessage = `${briefBody}\n\n---\n(Durable copy of this brief: ${rel} — in your own working directory. Reread it whenever you need the original wording; it outlives this conversation.)`;
       return dispatchedMessage;
     };
@@ -148,6 +150,7 @@ function taskDispatch(address, parsedArgs, argv, deps) {
         throw error;
       }
       deps.setDispatchedBrief(rel.slice('tasks/'.length));
+      briefName = rel.slice('tasks/'.length);
       dispatchedMessage = `${body}\n\n---\n(Durable copy of this brief: ${rel} — in your own working directory. Reread it whenever you need the original wording; it outlives this conversation.)`;
       return dispatchedMessage;
     };
@@ -167,11 +170,12 @@ function taskDispatch(address, parsedArgs, argv, deps) {
         throw error;
       }
       deps.setDispatchedBrief(name);
+      briefName = name;
       dispatchedMessage = `${roundBody}\n\n---\n(Follow-up ${round} on ${rel} — the whole task, including this round, is in that one file in your own working directory.)`;
       return dispatchedMessage;
     };
   }
-  const out = deps.cmdSend(address, dispatch, 'send', session);
+  const out = deps.cmdSend(address, dispatch, 'send', session, { kind: 'send', from: caller?.agent ?? null, caller, brief: () => briefName });
   const meta = deps.readMeta(address);
   deps.appendDialog(address, 'router', address, dispatchedMessage !== null ? dispatchedMessage : dispatch, out.result);
   deps.printSendResult(out, address, meta, session);
@@ -195,7 +199,7 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
   refuseAgentOwnerCommand(commandName, subName, parsedArgs, caller);
   switch (commandName) {
     case 'new': return deps.cmdNew();
-    case 'send': return sendLike(parsedArgs, () => taskDispatch(parsedArgs._[0], parsedArgs, argv, deps));
+    case 'send': return sendLike(parsedArgs, () => taskDispatch(parsedArgs._[0], parsedArgs, argv, deps, caller));
     case 'up': return sendLike(parsedArgs, () => deps.cmdUp());
     case 'relay': return sendLike(parsedArgs, () => deps.cmdRelay());
     case 'tree': return deps.cmdTree();

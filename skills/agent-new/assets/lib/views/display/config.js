@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, appendFileSync, existsSync, unlinkSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  LIMIT_FIELDS, CELL_COMMITS_VALUES,
+  LIMIT_FIELDS, CELL_COMMITS_VALUES, PROMPT_JOURNAL_VALUES,
   EngineDie, die, MutexTimeoutError,
   parseNumberArg, parseBudgetArg, parseLimitFieldValue, parseTaskVars, parsePolicyArgv,
   args, sub,
@@ -46,13 +46,14 @@ export function cmdConfig() {
     // scope) truthy assignment guard below — switching only this one to
     // !== undefined without also fixing that assignment would let
     // `--hand-worker ""` alone pass this guard and then silently no-op.
-    if (args['depth-max'] === undefined && args['fanout-max'] === undefined && args.budget === undefined && !args['hand-worker'] && args.policy === undefined && args['cell-commits'] === undefined) {
-      die('config set requires at least one of: --depth-max N, --fanout-max N, --budget N|off, --hand-worker <alias>, --policy key=value, --cell-commits current|off', 1);
+    if (args['depth-max'] === undefined && args['fanout-max'] === undefined && args.budget === undefined && !args['hand-worker'] && args.policy === undefined && args['cell-commits'] === undefined && args['prompt-journal'] === undefined) {
+      die('config set requires at least one of: --depth-max N, --fanout-max N, --budget N|off, --hand-worker <alias>, --policy key=value, --cell-commits current|off, --prompt-journal on|off', 1);
     }
     // Validated before the mutex: a bad key/value dies with nothing written.
     const policyChanges = parsePolicyArgv(process.argv.slice(3));
     if (args.policy !== undefined) assertPolicyFormat(readConfig());
     const cellCommits = args['cell-commits'] === undefined ? undefined : parseCellCommits(args['cell-commits']);
+    const promptJournal = args['prompt-journal'] === undefined ? undefined : parsePromptJournal(args['prompt-journal']);
     // Read-modify-write under one mutex: two concurrent `config set`
     // calls both reading the same starting state used to let the
     // second writeConfig clobber the first's change (a lost update).
@@ -66,13 +67,23 @@ export function cmdConfig() {
       if (args['hand-worker']) c.hand_worker = String(args['hand-worker']);
       if (args.policy !== undefined) c.policy = { ...c.policy, ...policyChanges };
       if (cellCommits !== undefined) c.cell_commits = cellCommits;
+      if (promptJournal !== undefined) c.prompt_journal = promptJournal;
       writeConfig(c);
       return c;
     });
     console.log(JSON.stringify(cfg, null, 2));
     return;
   }
-  die('Usage: config get | config set [--depth-max N] [--fanout-max N] [--budget N|off] [--hand-worker <alias>] [--policy key=value] [--cell-commits current|off]  (budget is off by default)', 1);
+  die('Usage: config get | config set [--depth-max N] [--fanout-max N] [--budget N|off] [--hand-worker <alias>] [--policy key=value] [--cell-commits current|off] [--prompt-journal on|off]  (budget is off by default)', 1);
+}
+
+// `on` (default): every prompt sent through the tree is copied into the prompts/ folder of each node on its path.
+// `off`: no prompt copies are written. Prompts are tracked by the project repository (public if it is).
+function parsePromptJournal(raw) {
+  if (!PROMPT_JOURNAL_VALUES.includes(raw)) {
+    die(`--prompt-journal takes on or off, not ${JSON.stringify(raw)}.`, 1);
+  }
+  return raw;
 }
 
 // `current`: each cell commits to the checked-out branch of the project repo.

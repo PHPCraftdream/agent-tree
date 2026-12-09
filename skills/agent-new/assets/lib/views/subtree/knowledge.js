@@ -4,6 +4,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { charterPath, notesDir, projectDir, tasksDir } from '../../foundation/state.js';
 import { openTaskFiles } from '../../work/tasks.js';
+import { listPromptFiles } from '../../work/prompts/layout.js';
 
 export const SUMMARY_CHARS = 120;
 
@@ -70,10 +71,17 @@ export function openBriefPaths(address) {
   return openTaskFiles(address).sort().map((name) => projectRelative(join(tasksDir(address), name)));
 }
 
+// Prompts copied into this cell: how many, and the last five (oldest first), as project-relative paths.
+export function promptSummary(address) {
+  const files = listPromptFiles(address);
+  return { count: files.length, last: files.slice(-5).map(projectRelative) };
+}
+
 export function readKnowledge(address, lines) {
   return {
     charter: readCharter(address, lines),
     notes: readNotes(address),
     open_tasks: { briefs: openBriefPaths(address) },
+    prompts: promptSummary(address),
   };
 }

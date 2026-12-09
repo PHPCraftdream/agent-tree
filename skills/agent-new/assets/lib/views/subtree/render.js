@@ -21,6 +21,10 @@ export function digestLines(node, { lines }) {
   }
   for (const note of node.notes || []) out.push(`${pad}note ${note.path} (${note.size} bytes): ${note.summary}`);
   if (node.open_tasks && node.open_tasks.briefs.length) out.push(`${pad}open briefs: ${node.open_tasks.briefs.join(', ')}`);
+  if (node.prompts) {
+    const last = node.prompts.last.length ? `; last: ${node.prompts.last.join(', ')}` : '';
+    out.push(`${pad}prompts: ${node.prompts.count} recorded${last}`);
+  }
   return out;
 }
 

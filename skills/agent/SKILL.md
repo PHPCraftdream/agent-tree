@@ -89,7 +89,7 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 | `retire <address>` | Make a node unwakeable; retain memory and history. |
 | `locks list [address] [--json]` | Inspect busy, stale and suspected-orphan state, including incomplete births. |
 | `config get` | Read tree-wide default limits and the tree policy. |
-| `config set [--depth-max N] [--fanout-max N] [--budget N\|off] [--hand-worker <alias>] [--policy key=value]` | Change authorized defaults. `--policy` is repeatable: `agent_engine=deny\|allow` (may an agent run the engine), `agent_push=deny\|allow`, `initiative=reactive\|free`. Owner decision only. Refused on a tree below format 2 (run `migrate`). |
+| `config set [--depth-max N] [--fanout-max N] [--budget N\|off] [--hand-worker <alias>] [--policy key=value] [--prompt-journal on\|off]` | Change authorized defaults. `--prompt-journal` switches the prompt journal (see Prompt journal). `--policy` is repeatable: `agent_engine=deny\|allow` (may an agent run the engine), `agent_push=deny\|allow`, `initiative=reactive\|free`. Owner decision only. Refused on a tree below format 2 (run `migrate`). |
 | `request-limit <address> --field <field> --value <value> --reason "..."` | Record a request; it does not raise the limit. |
 | `limits approve <address> --field <field> --value <value>` | Apply an authorized limit change. Fields: `depth_max`, `fanout_max`, `budget_usd`. |
 | `migrate --check` | Read-only: print the tree format and the engine format. Exit 1 when a migration is needed or the tree is newer than the engine. |
@@ -149,6 +149,20 @@ New briefs can render `{{variables}}` from `.agents/<address>/preamble.md`, fall
 back to `.agents/_meta/preamble.md`. Pass repeatable `--task-var key=value` only
 with `send --task` or `task open`. Missing and unused variables are refused.
 `--task-file` and `--task-resume` use already-rendered rules and reject this flag.
+
+## Prompt journal
+
+Every prompt sent to a node through `send`, `up` or `relay`, and every ASK_SIBLING
+question the engine routes through `up`, is written to disk before the backend runs.
+Each node on the tree path from sender to recipient gets its own copy at
+`.agents/<address>/prompts/YYYY-MM/DD/HH-MM-SS-<from>-to-<to>-<slug>.md` (local
+time; `.` for `/`; `user` for the owner). The header gives kind, sender, chain,
+session, time with UTC offset, caller and, for a task brief, the brief file. Answers
+are not journaled. A copy that cannot be written is a stderr warning; the message
+still goes.
+
+Prompts are tracked by the project repository and are public if that repository is.
+`config set --prompt-journal off` stops new copies; existing copies stay.
 
 ## Waiting, routing and accepting results
 

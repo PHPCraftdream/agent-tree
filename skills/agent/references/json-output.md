@@ -69,6 +69,7 @@ With `--knowledge`, `lines` is the charter cap and every node also has:
 - `charter`: `{ "path", "total_lines", "shown_lines", "truncated", "lines": [...] }`, or `null` when the cell has no `charter.md`.
 - `notes`: one `{ "path", "size", "summary" }` per regular file in `notes/`, by name. `summary` is the first heading, else the first sentence of the first text line; at most 120 characters.
 - `open_tasks`: `{ "briefs": [...] }`, the open brief paths at the top of `tasks/` (closed briefs under `done/` are not listed).
+- `prompts`: `{ "count": 7, "last": [...] }`, the prompt copies in the cell's `prompts/` folder and the last five, oldest first, as project-relative paths.
 
 - `start` is the node the listing starts at: the address given, or the caller's own address for an agent. `null` means the whole tree (the owner, no address).
 - `depth` is relative to `start`: 0 is `start` itself; for the whole tree, the top-level nodes are 0. `--depth N` keeps depths up to N.

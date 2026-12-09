@@ -22,7 +22,8 @@ import {
 import { cellGitOrphanSuspected, commitCell, refuseIfCellGitOrphanSuspected } from '../../foundation/git.js';
 import { callBackend } from '../../foundation/backend-call.js';
 
-export function cmdSend(addressOverride, messageOverride, callKind = 'send', session = 'main') {
+// `prompt` (optional): what the prompt journal records for this message; see work/prompts/record.js.
+export function cmdSend(addressOverride, messageOverride, callKind = 'send', session = 'main', prompt = null) {
   const address = addressOverride || args._[0];
   if (!address) die('Usage: send <address>   (message comes from stdin)', 1);
   const meta = readMeta(address);
@@ -35,7 +36,7 @@ export function cmdSend(addressOverride, messageOverride, callKind = 'send', ses
   const message = messageOverride !== undefined ? messageOverride : readFileSync(0, 'utf8').trim();
   if (!message) die('No message (stdin was empty).', 1);
 
-  return commandWake(address, meta, message, { callKind, session, ...(outcomeSink ? { onBackendOutcome: outcomeSink } : {}) });
+  return commandWake(address, meta, message, { callKind, session, prompt, ...(outcomeSink ? { onBackendOutcome: outcomeSink } : {}) });
 }
 
 export function preflightSend(address, session) {
@@ -108,12 +109,14 @@ export function partialConsultBanner(p) {
   return `[PARTIAL RESULT — the consult answer from ${p.targetAddress} was produced and billed ($${p.targetCostUsd.toFixed(4)}) but could NOT be fed back through ${p.askerAddress} session "${p.session}": ${p.reason}. The full answer is on stdout above and in ${p.targetAddress}'s dialog; nothing was billed for the undelivered follow-up. Re-running the same relay/up does NOT deliver this saved answer — it re-invokes the target and RE-PAYS for a fresh round. To deliver it without new spend, forward the answer above to ${p.askerAddress} yourself (e.g. send ${p.askerAddress} --session "${p.session}" with the answer text).]`;
 }
 
-export function consultPeer(askerAddress, targetAddress, label, question, callKind, session = 'main') {
+// `record` (prompt-journal description of the question) is null for the answer going back to the asker:
+// answers are not journaled, only prompts.
+export function consultPeer(askerAddress, targetAddress, label, question, callKind, session = 'main', record = null) {
   const sQuestion = `[from: ${askerAddress} -> to: ${targetAddress}]\n${question}`;
 
   preflightSend(askerAddress, session);
 
-  const sOut = cmdSend(targetAddress, sQuestion, callKind, 'main');
+  const sOut = cmdSend(targetAddress, sQuestion, callKind, 'main', record);
   appendDialog(targetAddress, askerAddress, targetAddress, sQuestion, sOut.result);
 
   const followup = `Answer from ${label}: ${sOut.result}`;
@@ -148,7 +151,7 @@ export function cmdUp(messageOverride) {
   const parent = meta.parent;
   const senderShort = shortName(address);
   const envelope = `[from: ${address} -> to: ${parent}]\n${message}`;
-  let out = cmdSend(parent, envelope, 'up', session);
+  let out = cmdSend(parent, envelope, 'up', session, { kind: 'up', from: address });
   appendDialog(parent, address, parent, envelope, out.result);
 
   const m = out.result.match(/^ASK_SIBLING\(([^)]+)\):\s*(.+)/m);
@@ -178,7 +181,8 @@ export function cmdUp(messageOverride) {
       return { ...out, session };
     }
     try {
-      out = consultPeer(parent, siblingAddress, siblingShort, question, 'up', session);
+      // The chain of an ASK_SIBLING starts at the child that sent `up`: child, parent, sibling.
+      out = consultPeer(parent, siblingAddress, siblingShort, question, 'up', session, { kind: 'ask_sibling', from: parent, origin: address });
     } catch (e) {
 
       if (e instanceof PostCallBookkeepingError) throw e;
@@ -225,7 +229,7 @@ export function cmdRelay(messageOverride) {
   if (!question) die('No message (stdin was empty).', 1);
 
   const session = resolveSessionFlag();
-  const out = consultPeer(address, targetAddress, toName, question, 'send', session);
+  const out = consultPeer(address, targetAddress, toName, question, 'send', session, { kind: 'relay', from: address });
   if (out.partial) {
     console.log(out.result);
     console.error(partialConsultBanner(out.partial));

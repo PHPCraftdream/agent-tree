@@ -162,17 +162,22 @@ Tree format: `format_version` in `_meta/config.json` (engine 3; a missing field 
 
 ## Recovered pin proposal (historical)
 
-The unmerged pin proposal used a held-open `.pin` sidecar and `<pid>-<hrtime>-pin` tokens to prove
-owner death without a start-time probe. Its test header is at
-`b54ae1e^:dev/test/process/locks/runtime.pin-lock.test.js`. The engine today writes native v1/v2
-tokens and no sidecar ([current test header][pin-test-header]). Commit `b54ae1e` adjudicated the three
-recovered expectations, removed their todos, and changed tests rather than product code: (1) no fresh
-`-pin` tokens or sidecars are produced; (2) a live PID with a legacy `-pin` token stays `unknown` on
-non-Linux (busy, exit 7, no backend call), while Linux may classify it dead by `/proc` comparison;
-(3) a compact after two identity-persistence timeouts exits 9 and keeps a suspected-orphan lock, not
-exit 0 ([compact recovery][compact], [process-test findings][process-readme]). The design plan's claim
-of start-time fingerprints on Windows and POSIX `ps` is historical: `process.js` uses Linux `/proc`
-only and falls back to v1 elsewhere ([plan discrepancy][plan]).
+The unmerged pin proposal (`<pid>-<hrtime>-pin` tokens and a `.pin` sidecar, test header at
+`b54ae1e^:dev/test/process/locks/runtime.pin-lock.test.js`) is not current code; the engine writes
+native v1/v2 tokens and no sidecar ([current test header][pin-test-header]). Commit `b54ae1e`
+adjudicated its three recovered expectations by changing tests, not product code ([compact
+recovery][compact], [process-test findings][process-readme]). The design plan's start-time claim for
+Windows and POSIX `ps` is historical; `process.js` uses Linux `/proc` only ([plan discrepancy][plan]).
+
+## Prompt journal
+
+`work/prompts` copies each prompt sent through `send`, `up` or `relay`, and each ASK_SIBLING question
+routed by `up`, into `prompts/YYYY-MM/DD/` of every node on the tree path, before the backend call
+([writer][prompt-record], [chain rule][prompt-chain]). Copies are atomic, under each cell mutex, and
+never overwrite (a numeric suffix is added); a failed copy is a warning and is listed in the other
+copies. `prompt_journal=off` writes nothing. Format is unchanged: older engines write no copies, and
+a new folder plus a defaulted config key need no migration. Prompts are tracked by the project
+repository and are public if it is ([user guide][skill-journal]).
 
 ## Subtree view (read-only)
 
@@ -205,6 +210,7 @@ tests use temporary sandboxes and a local stub backend, never a user's agent tre
 - **End-to-end:** lifecycle workflows with a local stub in [stub-engine.test.js][stub-e2e-test]; lock
   display and force-release coverage is in [display-commands.test.js][display-test]. `--json` shapes and the stub-backed send/up/relay documents are in [json-output.test.js (unit)](../../test/unit/interface/json-output.test.js) and [json-output.test.js (e2e)](../../test/e2e/interface/json-output.test.js).
 - **Subtree:** unit tests in [subtree.test.js][subtree-unit] (scope rule, digest and render rules, CLI shape, depth, refusals, read-only snapshot); end-to-end through the real entry in [subtree-cli.test.js][subtree-e2e].
+- **Prompt journal:** [prompt-journal.test.js][prompt-unit] (layout, slugs, chain, header, suffixes) and [prompt-journal-cli.test.js][prompt-e2e] (copies per chain shape, failed call, failed copy, off switch, knowledge).
 
 The process README lists unrecovered real-process gaps, including outbox drain/bounded replay,
 uncapped-intent refusal, and mutex guard visibility ([process-test gaps][process-readme]).
@@ -287,3 +293,8 @@ When admission, migration, or outbox behavior changes, update the money invarian
 [journal-readonly]: ../../../skills/agent-new/assets/lib/coordination/journal/readers.js
 [subtree-unit]: ../../test/unit/interface/subtree.test.js
 [subtree-e2e]: ../../test/e2e/interface/subtree-cli.test.js
+[prompt-record]: ../../../skills/agent-new/assets/lib/work/prompts/record.js
+[prompt-chain]: ../../../skills/agent-new/assets/lib/work/prompts/chain.js
+[skill-journal]: ../../../skills/agent/SKILL.md
+[prompt-unit]: ../../test/unit/entry/prompt-journal.test.js
+[prompt-e2e]: ../../test/e2e/interface/prompt-journal-cli.test.js
