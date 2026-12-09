@@ -9,6 +9,7 @@ import {
   dispatchCommand, defaultDispatchDeps, validateCommandFlags,
 } from '../../../../skills/agent-new/assets/commands/dispatch.js';
 import { promptHeader } from '../../../../skills/agent-new/assets/lib/work/prompts/record.js';
+import { timeoutFromFlag } from '../../../../skills/agent-new/assets/lib/lifecycle/wake/runs-wait.js';
 import { systemPrompt } from '../../../../skills/agent-new/assets/lib/foundation/backend-call/prompt.js';
 
 const KNOWN = new Set(['a', 'a/b', 'a/b/x', 'a/c', 'a/bc']);
@@ -284,8 +285,8 @@ test('a delegation never targets the caller or a node above it', () => {
   assert.doesNotThrow(() => refuseOnOwnChain(OWNER, 'a'));
 });
 
-test('delegate flags: task, task-var, session and json only; unknown subcommands are named', () => {
-  assert.deepEqual(COMMAND_FLAGS.delegate.task, ['task', 'task-var', 'session', 'json']);
+test('delegate flags: task, task-var, session, json, detach and the internal run-detached only; unknown subcommands are named', () => {
+  assert.deepEqual(COMMAND_FLAGS.delegate.task, ['task', 'task-var', 'session', 'json', 'detach', 'run-detached']);
   assert.doesNotThrow(() => validateCommandFlags('delegate', 'task', parseArgs(['task', 'a', '--task', 's', '--json'])));
   assert.throws(() => validateCommandFlags('delegate', 'task', parseArgs(['task', 'a', '--reason', 'x'])), /Unknown flag --reason/);
   assert.throws(() => validateCommandFlags('delegate', 'bogus', parseArgs(['bogus', 'a'])), /Unknown subcommand "bogus" for "delegate"/);
@@ -315,4 +316,47 @@ test('the engine paragraph names delegation and the refusal outside the subtree,
   assert.match(allow, /Nodes outside your subtree are refused/);
   const deny = systemPrompt(meta, { agent_engine: 'deny' });
   assert.doesNotMatch(deny, /delegate task|AGENT_TREE_|subtree/);
+});
+
+// Detached calls (`--detach`, `runs wait|result`): only the refusals and the pure checks run here;
+// a detached child is spawned only by the process test (dev/test/process/misc/detach-runs.test.js).
+test('--detach refusals come back before any brief, prompt record or spawn', () => {
+  const busy = attempt('send', undefined, ['a/b'], { flags: { detach: true }, busy: true });
+  assert.equal(busy.code, 7);
+  assert.ok(!busy.calls.some(([kind]) => kind === 'send' || kind === 'write'));
+  const delegated = attempt('delegate', 'task', ['task', 'a/b'], { flags: { detach: true, task: 'schema' }, busy: true });
+  assert.equal(delegated.code, 7);
+  assert.ok(!delegated.calls.some(([kind]) => kind === 'write' || kind === 'send'));
+  assert.equal(attempt('send', undefined, ['zz'], { flags: { detach: true } }).code, 3);
+  assert.equal(attempt('send', undefined, ['a/b'], { flags: { detach: 'a/b' } }).code, 1);
+});
+
+test('the internal child switch is refused without the starter\'s marker, and --timeout belongs to runs wait', () => {
+  assert.equal(attempt('send', undefined, ['a/b'], { flags: { 'run-detached': '41237-1765301234567' } }).code, 1);
+  assert.equal(attempt('runs', undefined, ['a'], { flags: { timeout: '5' } }).code, 1);
+  assert.ok(COMMAND_FLAGS.send.includes('detach'));
+  assert.ok(COMMAND_FLAGS.delegate.task.includes('detach'));
+  assert.ok(COMMAND_FLAGS.runs.includes('timeout'));
+});
+
+test('runs wait and runs result name a run, so no node reach applies; a malformed run id dies before any read', () => {
+  assert.equal(reachOf('runs', 'wait', { _: ['wait', '41237-1765301234567'] }), null);
+  assert.equal(reachOf('runs', 'result', { _: ['result', '41237-1765301234567'] }), null);
+  assert.deepEqual(reachOf('runs', undefined, { _: ['a/b'] }), { verb: 'runs', address: 'a/b', mode: 'read' });
+  assert.equal(attempt('runs', 'wait', ['wait', '../x']).code, 1);
+  assert.equal(attempt('runs', 'result', ['result', '']).code, 1);
+});
+
+test('runs wait --timeout takes whole seconds from 1 to 600 (default 90)', () => {
+  assert.equal(timeoutFromFlag(undefined), 90);
+  assert.equal(timeoutFromFlag('600'), 600);
+  for (const bad of ['0', '601', '1.5', 'soon', true]) {
+    assert.throws(() => timeoutFromFlag(bad), (error) => error.code === 1, String(bad));
+  }
+});
+
+test('the detach sentence reaches the agent_engine=allow prompt only', () => {
+  const meta = { role: 'worker', address: 'a/b', parent: 'a', children: [], contacts: [] };
+  assert.doesNotMatch(systemPrompt(meta, {}), /--detach|runs wait/);
+  assert.match(systemPrompt(meta, { agent_engine: 'allow' }), /add --detach to send or delegate task.*runs wait <id>.*runs result <id>/);
 });

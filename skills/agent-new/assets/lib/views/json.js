@@ -58,14 +58,9 @@ function sendDocument({ address, session, answer, cost, exit, partial, warnings,
   };
 }
 
-// Runs send / up / relay / delegate task. Text mode is untouched by the caller; here stdout text
-// is replaced by the document, stderr is kept byte-for-byte and copied into
-// `warnings`. `extra` adds fields to the document (delegate task: delegated_by, chain).
-// A failure that happened after a backend call still emits a
-// document (its exit code is the error's code) and then rethrows, so
-// handleCliError prints the human message and exits as before. A failure before
-// any backend call emits nothing.
-export function runSendJson({ address, flags, run, setOutcomeSink, extra = null }) {
+// Runs `run` with console captured (stdout dropped, stderr kept in `warnings`) and every backend
+// outcome collected through setOutcomeSink. Emits nothing; the detached child reuses it too.
+export function collectSendRun({ flags, run, setOutcomeSink }) {
   const session = typeof flags.session === 'string' ? flags.session : 'main';
   const outcomes = [];
   const warnings = [];
@@ -88,17 +83,23 @@ export function runSendJson({ address, flags, run, setOutcomeSink, extra = null 
     console.error = realError;
     restoreSink();
   }
+  return { session, outcomes, warnings, result, failure };
+}
+
+// The --json document of a collected run. null when it failed before any backend call.
+// `extra` adds fields to the document (delegate task: delegated_by, chain).
+export function sendJsonDocument({ address, collected, extra = null }) {
+  const { session, outcomes, warnings, result, failure } = collected;
   if (failure) {
-    if (!(failure instanceof EngineDie) || outcomes.length === 0) throw failure;
+    if (!(failure instanceof EngineDie) || outcomes.length === 0) return null;
     const last = outcomes[outcomes.length - 1];
     const answer = last.isError ? null : last.result;
-    emitJson(sendDocument({
+    return sendDocument({
       address, session, answer, cost: costOf(outcomes), exit: failure.code,
       partial: false, warnings, error: failure.message, extra,
-    }));
-    throw failure;
+    });
   }
-  emitJson(sendDocument({
+  return sendDocument({
     address,
     session: 'session' in result ? result.session : session,
     answer: result.result,
@@ -108,6 +109,22 @@ export function runSendJson({ address, flags, run, setOutcomeSink, extra = null 
     warnings,
     error: null,
     extra,
-  }));
-  return result;
+  });
+}
+
+// Runs send / up / relay / delegate task. Text mode is untouched by the caller; here stdout text
+// is replaced by the document, stderr is kept byte-for-byte and copied into
+// `warnings`. A failure that happened after a backend call still emits a
+// document (its exit code is the error's code) and then rethrows, so
+// handleCliError prints the human message and exits as before. A failure before
+// any backend call emits nothing.
+export function runSendJson({ address, flags, run, setOutcomeSink, extra = null }) {
+  const collected = collectSendRun({ flags, run, setOutcomeSink });
+  if (collected.failure) {
+    if (!(collected.failure instanceof EngineDie) || collected.outcomes.length === 0) throw collected.failure;
+    emitJson(sendJsonDocument({ address, collected, extra }));
+    throw collected.failure;
+  }
+  emitJson(sendJsonDocument({ address, collected, extra }));
+  return collected.result;
 }

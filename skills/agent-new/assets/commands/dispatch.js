@@ -16,6 +16,8 @@ import {
   writeTaskBrief, composeBrief, appendTaskFollowup, resolveTaskFile, assertNoOpenSlugClash,
 } from '../lib/work/tasks.js';
 import { setDispatchedBrief, cmdSend, preflightSend, printSendResult, cmdUp, cmdRelay, setOutcomeSink } from '../lib/lifecycle/wake.js';
+import { startDetachedRun, runDetachedChild, detachRequested } from '../lib/lifecycle/wake/detach.js';
+import { cmdRunsWait, cmdRunsResult, timeoutFromFlag } from '../lib/lifecycle/wake/runs-wait.js';
 import { jsonRequested, runSendJson, parseAsks } from '../lib/views/json.js';
 import { cmdNew } from '../lib/lifecycle/birth.js';
 import { cmdDelegateArea } from '../lib/lifecycle/area/request.js';
@@ -97,7 +99,8 @@ export function dispatchAskReplies(result, address, meta, deps = defaultDispatch
 
 // `delegation` ({ by, chain }) is set by `delegate task`: the brief names the delegator and the
 // chain, and the prompt record says so. Without it the path is exactly `send --task`.
-function taskDispatch(address, parsedArgs, argv, deps, caller = null, delegation = null) {
+// `detach`: the same pre-checks and brief writing, but the call runs in a detached child (wake/detach.js).
+function taskDispatch(address, parsedArgs, argv, deps, caller = null, delegation = null, detach = false) {
   let message = deps.readStdin();
   const session = deps.resolveSessionFlag();
   deps.assertValidName(session);
@@ -189,6 +192,13 @@ function taskDispatch(address, parsedArgs, argv, deps, caller = null, delegation
     kind: delegation ? 'delegate' : 'send', from: caller?.agent ?? null, caller, brief: () => briefName,
     ...(delegation ? { delegatedBy: delegation.by } : {}),
   };
+  if (detach) {
+    return startDetachedRun({
+      address, session, dispatch, prompt, parsedArgs, caller, preflight: deps.preflightSend,
+      call: delegation ? 'delegate' : 'send',
+      extra: delegation ? { delegated_by: delegation.by, chain: delegation.chain } : null,
+    });
+  }
   const out = deps.cmdSend(address, dispatch, 'send', session, prompt);
   const meta = deps.readMeta(address);
   deps.appendDialog(address, 'router', address, dispatchedMessage !== null ? dispatchedMessage : dispatch, out.result);
@@ -213,14 +223,24 @@ function delegationOf(caller, address) {
 
 // `delegate task <address> --task <slug>`: send --task with provenance. The reach rule is applied
 // by dispatchCommand (refuseOutOfReach); the chain guard and the slug requirement are here.
-function delegateDispatch(parsedArgs, argv, deps, caller) {
+function delegateDispatch(parsedArgs, argv, deps, caller, detach = false) {
   const address = parsedArgs._[1];
   if (!address) die('Usage: delegate task <address> --task <slug>   (brief body comes from stdin)', 1);
   if (!deps.requireFlagValue('task', '--task requires a slug: delegate task <address> --task <slug>')) {
     die('delegate task needs --task <slug>: the brief is written under that slug.', 1);
   }
   refuseOnOwnChain(caller, address);
-  return taskDispatch(address, parsedArgs, argv, deps, caller, delegationOf(caller, address));
+  return taskDispatch(address, parsedArgs, argv, deps, caller, delegationOf(caller, address), detach);
+}
+
+// The detached child of `send --detach` / `delegate task --detach` (internal `--run-detached <run-id>`).
+// Only the process that started the run sets its marker in the child's environment, so a bare
+// invocation (an agent's shell included) is refused; see wake/detach.js.
+function runChildOf(address, parsedArgs, deps) {
+  return runDetachedChild(parsedArgs['run-detached'], {
+    address,
+    onAnswer: (out, meta) => dispatchAskReplies(out.result, address, meta, deps),
+  });
 }
 
 // relay reaches a child (always below the asking node, so in reach) or a contact, which may sit
@@ -248,10 +268,19 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
   const scoped = caller?.agent && reach?.mode === 'read' && !reach.address ? [{ scope: caller.agent }] : [];
   switch (commandName) {
     case 'new': return deps.cmdNew();
-    case 'send': return sendLike(parsedArgs, () => taskDispatch(parsedArgs._[0], parsedArgs, argv, deps, caller));
+    case 'send': {
+      if (parsedArgs['run-detached'] !== undefined) return runChildOf(parsedArgs._[0], parsedArgs, deps);
+      if (detachRequested(parsedArgs)) {
+        if (!parsedArgs._[0]) die('Usage: send <address> --detach   (message comes from stdin)', 1);
+        return taskDispatch(parsedArgs._[0], parsedArgs, argv, deps, caller, null, true);
+      }
+      return sendLike(parsedArgs, () => taskDispatch(parsedArgs._[0], parsedArgs, argv, deps, caller));
+    }
     case 'delegate': {
       if (subName === 'area') return deps.cmdDelegateArea({ caller });
       const delegation = delegationOf(caller, parsedArgs._[1]);
+      if (parsedArgs['run-detached'] !== undefined) return runChildOf(parsedArgs._[1], parsedArgs, deps);
+      if (detachRequested(parsedArgs)) return delegateDispatch(parsedArgs, argv, deps, caller, true);
       return sendLike(parsedArgs, () => delegateDispatch(parsedArgs, argv, deps, caller),
         { address: parsedArgs._[1] ?? null, extra: { delegated_by: delegation.by, chain: delegation.chain } });
     }
@@ -273,7 +302,14 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     case 'compact': return deps.cmdCompact();
     case 'session': return deps.cmdSession();
     case 'task': return deps.cmdTask();
-    case 'runs': return deps.cmdRuns(...scoped);
+    case 'runs': {
+      if (subName === 'wait') {
+        return cmdRunsWait({ runId: parsedArgs._[1], timeoutS: timeoutFromFlag(parsedArgs.timeout), json: jsonRequested(parsedArgs), caller });
+      }
+      if (subName === 'result') return cmdRunsResult({ runId: parsedArgs._[1], json: jsonRequested(parsedArgs), caller });
+      if (parsedArgs.timeout !== undefined) die('--timeout applies to "runs wait" only.', 1);
+      return deps.cmdRuns(...scoped);
+    }
     case 'migrate': return deps.cmdMigrate();
     default: return die('Commands: new, send, up, relay, delegate, area, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, migrate', 1);
   }

@@ -26,7 +26,7 @@ import { recordWakePrompt } from '../../work/prompts/record.js';
 export let dispatchedBrief = null;
 export function setDispatchedBrief(v) { dispatchedBrief = v; }
 
-export function wake(address, meta, messageOrThunk, { resume = true, fork = false, callKind = 'send', session = 'main', externalLock = null, onBackendOutcome = null, backendCall = callBackend, postCall = postCallCellRetry, commit = commitCell, cellGitOrphan = cellGitOrphanSuspected, settle = journalSettleFromOut, markLock = markLockSuspectedOrphan, prompt = null } = {}) {
+export function wake(address, meta, messageOrThunk, { resume = true, fork = false, callKind = 'send', session = 'main', externalLock = null, onBackendOutcome = null, backendCall = callBackend, postCall = postCallCellRetry, commit = commitCell, cellGitOrphan = cellGitOrphanSuspected, settle = journalSettleFromOut, markLock = markLockSuspectedOrphan, prompt = null, presetRunId = null } = {}) {
 
   assertValidName(session);
 
@@ -89,7 +89,7 @@ try {
   message = typeof messageOrThunk === 'function' ? messageOrThunk() : messageOrThunk;
   // Before the backend call: a failed or killed call still leaves its prompt on record.
   if (prompt) recordWakePrompt(address, prompt, message, { enabled: config.prompt_journal !== 'off', session });
-  runId = runStart(address, { call: callKind, session, brief: dispatchedBrief });
+  runId = runStart(address, { call: callKind, session, brief: dispatchedBrief, id: presetRunId });
 
   if (onBackendOutcome) onBackendOutcome(null);
   out = backendCall(meta, message, {

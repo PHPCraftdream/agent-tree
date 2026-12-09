@@ -176,6 +176,18 @@ A failure gets a document only when at least one backend call was made (the call
 
 Why `cost_usd` can be `null` on a success: the backend did not report a price for that call. The total is then a floor and `cost unresolved` may list the entry. See [cost-and-limits.md](cost-and-limits.md).
 
+### Detached calls: `send --detach`, `delegate task --detach`
+
+With `--detach` the command starts the call in the background and returns at once:
+
+```json
+{ "schema": 1, "run_id": "41237-1765301234567", "address": "backend/db", "session": "main", "status": "started" }
+```
+
+`status` is always `"started"`. A refusal (unknown or busy target, budget, policy) is not a run: the command exits with the refusal's code and prints no document. Text form: `run <run-id> started on <address>`.
+
+`runs wait <run-id> --json` and `runs result <run-id> --json` print, once the run has ended, the same document the foreground call would have printed (the `send, up, relay, delegate task` shape above, with the same `exit`). A run that failed before any backend call has no document: its error is on stderr and the exit code is the call's. While the run is still going, `runs wait` exits `10` with one line on stderr and no stdout. A lost run exits `4` with no document.
+
 ## area list
 
 `area list [address] --json` lists pending area requests (`delegate area`). An agent gets its own requests and its direct children's; the owner gets all of them, or with an address that node's and its direct children's.

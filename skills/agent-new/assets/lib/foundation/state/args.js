@@ -184,11 +184,13 @@ export const args = parseArgs(process.argv.slice(3));
 // new subcommand = one more key; a new plain command = one more flat list.
 export const COMMAND_FLAGS = {
   new: ['role', 'model', 'effort', 'backend', 'backend-opt', 'policy', 'from', 'depth-max', 'fanout-max', 'budget'],
-  send: ['task', 'task-resume', 'task-file', 'task-var', 'reason', 'session', 'json'],
+  // detach / run-detached: `--detach` starts the call in the background (lifecycle/wake/detach.js);
+  // `run-detached` is the child's internal switch, not a user flag.
+  send: ['task', 'task-resume', 'task-file', 'task-var', 'reason', 'session', 'json', 'detach', 'run-detached'],
   up: ['session', 'json'],
   relay: ['to', 'session', 'json'],
   delegate: {
-    task: ['task', 'task-var', 'session', 'json'],
+    task: ['task', 'task-var', 'session', 'json', 'detach', 'run-detached'],
     area: ['role', 'model', 'effort', 'from', 'reason', 'json'],
   },
   area: {
@@ -232,7 +234,10 @@ export const COMMAND_FLAGS = {
     resolve: [],
     done: [],
   },
-  runs: ['n', 'json'],
+  // A flat list on purpose: `runs <address>` must still reach a ledger of an address with no
+  // passport (a failed birth), which a nested subcommand table would refuse. `--timeout` belongs to
+  // `runs wait` only and is refused elsewhere by the dispatcher.
+  runs: ['n', 'json', 'timeout'],
   migrate: ['check'],
 };
 export const GLOBAL_FLAGS = ['cwd', 'agents-root'];
