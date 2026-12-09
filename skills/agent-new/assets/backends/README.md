@@ -40,6 +40,13 @@ Three required exports, plus optional ones:
   relaxed setting silently. Omitted means none listed. Anything that is not an array
   of those names fails the load-time contract check. Defaults: `deny`, `deny`,
   `reactive`.
+- `envKeys?: string[]` — the environment variables the backend PASSES to the process
+  it spawns, each one of `AGENT_TREE_ENGINE`, `AGENT_TREE_PROJECT`,
+  `AGENT_TREE_ADDRESS`, `AGENT_TREE_CALLER` (`lib/foundation/state/policy.js`). A
+  backend that cannot pass environment omits it. The engine needs all four for
+  `agent_engine=allow` and refuses that policy before anything is billed otherwise,
+  because the agent is told to run `$AGENT_TREE_ENGINE`. Anything that is not an array
+  of those names fails the load-time contract check.
 - `call(opts)` — one turn, synchronous (the engine already runs the whole CLI as
   a blocking background job). Returns:
 
@@ -157,6 +164,12 @@ Optional, and worth implementing if the backend takes options at all:
   `new --policy` override, else the nearest ancestor's, else the tree default.
   The engine already builds `systemPrompt` from `initiative`; a backend maps the
   other two onto its own permissions. Omitted means the defaults.
+- `env?` — present ONLY when `policy.agent_engine` is `allow`: the four
+  `AGENT_TREE_*` variables (see `envKeys`). `AGENT_TREE_ENGINE` is the absolute path of
+  the running engine entry, `AGENT_TREE_PROJECT` the project directory,
+  `AGENT_TREE_ADDRESS` and `AGENT_TREE_CALLER` the node's own address. Merge them over
+  the environment of the spawned process. Absent means the child inherits the
+  environment exactly as before; the engine never sends an empty object.
 
 ## Due-diligence checklist — verify empirically
 

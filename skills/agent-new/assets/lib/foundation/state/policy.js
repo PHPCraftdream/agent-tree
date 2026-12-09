@@ -14,6 +14,10 @@ export const POLICY_VALUES = Object.freeze({
 // First tree format whose config and passports may carry a policy. An older
 // engine ignores unknown fields, so it would silently run the defaults.
 export const POLICY_FORMAT = 2;
+// Environment the engine hands an agent when agent_engine=allow (backend-call/agent-env.js).
+// A backend that passes it declares all four names in `envKeys`; without that, the
+// relaxed key is refused at admission, before anything is billed.
+export const AGENT_ENV_KEYS = Object.freeze(['AGENT_TREE_ENGINE', 'AGENT_TREE_PROJECT', 'AGENT_TREE_ADDRESS', 'AGENT_TREE_CALLER']);
 
 // Error text for one key=value entry, or null when it is valid.
 export function policyEntryError(key, value) {

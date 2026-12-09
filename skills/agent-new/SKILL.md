@@ -87,7 +87,7 @@ skill.
 | `--effort <level>` | Override the engine default `low`. Defaults do not vary automatically by depth. |
 | `--backend <name>` | Choose a backend; default `claude`. |
 | `--backend-opt key=value` | Repeatable backend options; validated before the birth call. |
-| `--policy key=value` | Repeatable node override of a tree policy key: `agent_engine`, `agent_push`, `initiative`. Unset keys inherit the parent chain, then the tree default. Refused before the birth call if the backend does not honor a relaxed key, or on a tree below format 2 (run `migrate`). |
+| `--policy key=value` | Repeatable node override of a tree policy key: `agent_engine`, `agent_push`, `initiative`. Unset keys inherit the parent chain, then the tree default. Refused before the birth call if the backend does not honor a relaxed key, or on a tree below format 2 (run `migrate`). Owner only: an agent cannot run `new` at all (creating a node from an agent will be done through delegation), so this flag and the limit flags are refused to it too. |
 | `--from <source-address>` | Seed a fresh identity from an existing charter. |
 | `--depth-max N` / `--fanout-max N` | Explicit limits on this node; ancestor/default admission still applies to birth. |
 | `--budget N` / `--budget off` | Set this node's budget or explicitly disable its inherited cap when authorized. |

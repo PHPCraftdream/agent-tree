@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as claudeBackend from '../../../backends/claude.js';
 import { die } from './errors.js';
-import { POLICY_KEYS, POLICY_DEFAULTS } from './policy.js';
+import { POLICY_KEYS, POLICY_DEFAULTS, AGENT_ENV_KEYS } from './policy.js';
 
 const BACKENDS_DIR = join(fileURLToPath(new URL('../../..', import.meta.url)), 'backends');
 const BACKENDS = { claude: claudeBackend };
@@ -21,6 +21,7 @@ function recordContractError(name, file, mod) {
   if (typeof mod.permissionModel !== 'string' || !mod.permissionModel) return `backends/${file} exports no (or empty) 'permissionModel' string — see backends/README.md for the contract.`;
   if (!PERMISSION_MODELS.includes(mod.permissionModel)) return `backends/${file} exports permissionModel '${mod.permissionModel}', not one of ${PERMISSION_MODELS.join(', ')} — see backends/README.md for the contract.`;
   if (mod.policyKeys !== undefined && !(Array.isArray(mod.policyKeys) && mod.policyKeys.every((key) => POLICY_KEYS.includes(key)))) return `backends/${file} exports policyKeys that is not an array of ${POLICY_KEYS.join(', ')} — see backends/README.md for the contract.`;
+  if (mod.envKeys !== undefined && !(Array.isArray(mod.envKeys) && mod.envKeys.every((key) => AGENT_ENV_KEYS.includes(key)))) return `backends/${file} exports envKeys that is not an array of ${AGENT_ENV_KEYS.join(', ')} — see backends/README.md for the contract.`;
   return null;
 }
 
@@ -59,6 +60,8 @@ export function backendTimeoutMs(backendName, backendOpts) {
 
 // A non-default policy key the backend does not list in policyKeys is refused
 // here, before any billed work: a backend must never ignore a relaxed setting.
+// agent_engine=allow also needs the AGENT_TREE_* environment (envKeys): without
+// it the agent would be told to call $AGENT_TREE_ENGINE and could not.
 export function assertPolicyHonored(backendName, policy) {
   const backend = resolveBackendModule(backendName);
   const honored = Array.isArray(backend.policyKeys) ? backend.policyKeys : [];
@@ -66,6 +69,14 @@ export function assertPolicyHonored(backendName, policy) {
   if (refused.length) {
     die(`Backend "${backendName}" does not honor tree policy ${refused.map((key) => `${key}=${policy[key]}`).join(', ')} — refusing the call before anything is billed. `
       + 'Reset those keys to their defaults, or use a backend that lists them in policyKeys (backends/README.md).', 1);
+  }
+  if (policy.agent_engine === 'allow') {
+    const passed = Array.isArray(backend.envKeys) ? backend.envKeys : [];
+    const missing = AGENT_ENV_KEYS.filter((key) => !passed.includes(key));
+    if (missing.length) {
+      die(`Backend "${backendName}" does not pass the environment an agent needs for agent_engine=allow (${missing.join(', ')}) — refusing the call before anything is billed. `
+        + 'Use a backend that lists them in envKeys (backends/README.md).', 1);
+    }
   }
 }
 

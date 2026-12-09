@@ -6,6 +6,11 @@ export function systemPrompt(meta, policy = {}) {
   const parent = meta.parent ? meta.parent : '(no parent — your "up" is addressed to the user directly)';
   const children = (meta.children || []).length ? meta.children.join(', ') : '(none yet)';
   const contactsLine = (meta.contacts || []).length ? meta.contacts.map((c) => `${c.name} (${c.address})`).join(', ') : '(none)';
+  // agent_engine=allow only: how to call the engine, and what the engine refuses to an agent
+  // (state/caller.js ownerOnlyName). Refused by the engine, not by the sandbox.
+  const engineCall = policy.agent_engine === 'allow'
+    ? `You may run this engine yourself, to look at your own subtree: node "$AGENT_TREE_ENGINE" <command> --cwd "$AGENT_TREE_PROJECT", with your address in $AGENT_TREE_ADDRESS. Keep to your own subtree. The engine refuses these to an agent: new (creating a node will be done through delegation, not directly), config set, limits approve, migrate (migrate --check is allowed), locks release, locks clear-git-orphan, cost acknowledge, and any command with --policy. To ask for a limit change, use request-limit.\n\n`
+    : '';
   const text = `You are an agent for the layer "${meta.role}". Your address in the tree: ${meta.address}.
 Your memory: charter.md (your contract and children map) and notes/ — both in
 your working directory, both yours to write. Beside them, tasks/ holds dated
@@ -43,7 +48,7 @@ message saying what and why. Not on every trivial edit — the engine commits
 after each of your turns anyway, so nothing is lost if you skip it; your own
 commits exist so the history carries your reasoning, not just timestamps.
 
-${initiative}`;
+${engineCall}${initiative}`;
   return text.replace(/\s+/g, ' ').trim();
 }
 

@@ -23,7 +23,9 @@ function orphanPossibleTurn(res) {
 // argument, so every default below is the real implementation.
 // policy (the resolved tree policy, see lib/foundation/state/policy.js) decides only
 // which accident guard rails below are dropped; a missing key keeps the default.
-export function call({ cwd, addDir, agentsRootAbs, model, effort, systemPrompt, resumeSessionId, fork, message, backendOpts = {}, policy = {} }, inject = {}) {
+// env (agent_engine=allow only) is merged over process.env for the spawned process;
+// absent means the child inherits the environment exactly as before.
+export function call({ cwd, addDir, agentsRootAbs, model, effort, systemPrompt, resumeSessionId, fork, message, backendOpts = {}, policy = {}, env }, inject = {}) {
   const {
     runViaWorker: runWorker = runViaWorker,
     sleep = sleepSync,
@@ -89,7 +91,9 @@ export function call({ cwd, addDir, agentsRootAbs, model, effort, systemPrompt, 
     console.error('DEBUG cwd=' + cwd);
     console.error('DEBUG cmd=' + cmd);
   }
-  let res = runWorker(cmd, { cwd, input: message, timeout, maxBuffer: 64 * 1024 * 1024 }, inject);
+  const spawnOpts = { cwd, input: message, timeout, maxBuffer: 64 * 1024 * 1024 };
+  if (env) spawnOpts.env = { ...process.env, ...env };
+  let res = runWorker(cmd, spawnOpts, inject);
   // Round 15 (Findings 1/3): a lost spawn worker or unconfirmed tree kill comes
   // back as a typed orphanPossible result, not a throw — a throw would book a
   // clean rejected and release the lock while the child may still run, and the
@@ -107,7 +111,7 @@ export function call({ cwd, addDir, agentsRootAbs, model, effort, systemPrompt, 
     retry++
   ) {
     sleep(500 * 2 ** (retry - 1));
-    res = runWorker(cmd, { cwd, input: message, timeout, maxBuffer: 64 * 1024 * 1024 }, inject);
+    res = runWorker(cmd, spawnOpts, inject);
     if (res.orphanPossible) return orphanPossibleTurn(res); // never retried either — see above
   }
   if (res.error) {

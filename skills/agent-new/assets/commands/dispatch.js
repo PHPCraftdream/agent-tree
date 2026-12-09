@@ -4,7 +4,7 @@ import {
   EngineDie, die, command as processCommand, sub as processSub, args as processArgs,
   COMMAND_FLAGS, GLOBAL_FLAGS, parseTaskVars,
   isSafeShortName, assertValidName, requireFlagValue, resolveSessionFlag,
-  tasksDir, tasksDoneDir,
+  tasksDir, tasksDoneDir, resolveCaller, refuseAgentOwnerCommand,
 } from '../lib/foundation/state.js';
 import { readMeta, appendDialog } from '../lib/coordination/meta.js';
 import { checkTreeFormat } from '../lib/coordination/format.js';
@@ -179,11 +179,14 @@ function taskDispatch(address, parsedArgs, argv, deps) {
   dispatchAskReplies(out.result, address, meta, deps);
 }
 
+// `caller` is resolved once per invocation (state/caller.js): an invalid
+// AGENT_TREE_CALLER dies here for every command, and an agent is refused owner-only commands.
 export function dispatchCommand(commandName, subName, parsedArgs, {
-  argv = process.argv, deps: overrides = {}, validate = validateCommandFlags,
+  argv = process.argv, deps: overrides = {}, validate = validateCommandFlags, caller = resolveCaller(),
 } = {}) {
   const deps = { ...defaultDispatchDeps, ...overrides };
   validate(commandName, subName, parsedArgs, { readAgent: deps.readMeta });
+  refuseAgentOwnerCommand(commandName, subName, parsedArgs, caller);
   switch (commandName) {
     case 'new': return deps.cmdNew();
     case 'send': return taskDispatch(parsedArgs._[0], parsedArgs, argv, deps);

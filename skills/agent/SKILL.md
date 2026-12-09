@@ -100,6 +100,22 @@ lock bookkeeping. Answer from them when possible. `send`, `up`, `relay`,
 session and spending authorization; do not create extra agents or raise limits
 to get around a refusal. New nodes use [agent-new](../agent-new/SKILL.md).
 
+Who may run what. The engine decides the caller (`lib/foundation/state/caller.js`):
+`AGENT_TREE_CALLER` in the environment if set, else a working directory inside an
+existing cell, else the owner (the user or the harness). Under tree policy
+`agent_engine=allow` an agent is told to run the engine itself, with
+`AGENT_TREE_ENGINE`, `AGENT_TREE_PROJECT`, `AGENT_TREE_ADDRESS` and
+`AGENT_TREE_CALLER` set. An agent is refused with exit 1: `new` (creating a node
+from an agent will be done through delegation, not directly, so this covers the
+`--budget`, `--depth-max` and `--fanout-max` flags too), `config set`,
+`limits approve`, `migrate` (not `migrate --check`), `locks release`,
+`locks clear-git-orphan`, `cost acknowledge`, and any `--policy`. It may use
+`request-limit`, `session new`, `send`, `up`, `relay`, `compact`, `retire`,
+`contacts`, `task` and the read commands are open to an agent for now. Confining an agent to its own subtree is not built yet. This
+is a guard rail against accidents, not a security boundary: an agent with a
+shell can still edit files, and leaving its cell with `cd` makes the engine see
+the owner.
+
 ## Durable tasks
 
 Use a task brief for substantial work. All commands still need `--cwd "<PROJECT>"`.

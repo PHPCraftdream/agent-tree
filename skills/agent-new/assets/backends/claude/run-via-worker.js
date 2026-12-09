@@ -31,7 +31,7 @@ function lostWorkerResult(note) {
   };
 }
 
-export function runViaWorker(cmd, { cwd, input, timeout, maxBuffer }, inject = {}) {
+export function runViaWorker(cmd, { cwd, input, timeout, maxBuffer, env }, inject = {}) {
   // The inject seam (round 15): the two watchdog failure modes cannot be
   // produced against a live worker — the suite injects worker source and a
   // throwing Worker constructor; production never passes it.
@@ -47,7 +47,7 @@ export function runViaWorker(cmd, { cwd, input, timeout, maxBuffer }, inject = {
   try {
     worker = new WorkerCtor(workerSrc, {
       eval: true,
-      workerData: { cmd, cwd, input, timeout, maxBuffer, outPath, sab },
+      workerData: { cmd, cwd, input, timeout, maxBuffer, outPath, sab, env },
     });
   } catch (e) {
     // Construction failure is the one clean pre-call throw: no thread was ever

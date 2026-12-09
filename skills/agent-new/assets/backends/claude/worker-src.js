@@ -39,6 +39,8 @@ function buildWorkerSrc(resolveTaskkillPathLines) {
   "  // Windows doesn't need it: taskkill /T walks parent/child links directly.",
   "  detached: process.platform !== 'win32',",
   "  windowsHide: true,",
+  "  // env is set only under agent_engine=allow (call() merges it over process.env); absent = inherit.",
+  "  ...(workerData.env ? { env: workerData.env } : {}),",
   "});",
   "// A bare 'taskkill' resolves via PATH/cwd — and cwd here is the agent's own",
   "// writable cell, searched by Windows BEFORE PATH, so a planted no-op",
