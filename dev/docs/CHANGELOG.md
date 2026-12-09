@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On-disk tree format: `format_version` in `_meta/config.json` (engine format 1; a missing field is format 0). `migrate --check` reads it; `migrate` upgrades it; the first birth into an empty tree stamps it. Trees newer than the engine are refused by every command.
 - Added `npm run test:serial` and `--serial` for `dev/scripts/tests.js`: runs test files one at a time (`--test-concurrency=1`) for CPU-capped local runs.
 - Added `npm run check:artifacts` (also run by `npm test` and CI): fails on drift between tracked skills, docs, installer and engine (command table, dead links, npm references, machine-specific paths, tree format, skill registry).
+- Added `npm run promote` (`dev/scripts/promote.js`): fast-forwards the frozen engine copy `dev/engine-stable` to a verified commit after a live-lock check and the new engine's `migrate --check`, then tags `stable/YYYY-MM-DD-HH-MM-SS`; `--rollback` returns to the previous tag, refusing while locks are live or the tree is newer than that engine.
 - Added community files under `.github/`: code of conduct, issue and pull request templates, and Dependabot for GitHub Actions. `CONTRIBUTING.md` and `SECURITY.md` moved there from `dev/docs/`; CI now cancels superseded runs.
 
 ### Changed

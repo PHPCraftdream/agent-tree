@@ -119,3 +119,24 @@ has been empirically verified.
 - Branch names start with `feature/`, `bugfix/` or `dev/`; no other prefix is used.
 - Commit messages follow `type(scope): summary` (for example `fix(budget): ...`).
 - Report suspected vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
+
+## Working from the stable engine copy
+
+The project's own agent tree runs from a frozen copy of the engine: the worktree
+`worktrees/engine-stable` on branch `dev/engine-stable`. Commits on `main` or in feature
+worktrees reach that copy only when it is promoted:
+
+```sh
+npm run promote                        # dry run: runs the checks, prints the plan, changes nothing
+npm run promote -- --apply             # fast-forward dev/engine-stable, verify, tag stable/YYYY-MM-DD-HH-MM-SS
+npm run promote -- --apply --migrate   # also run migrate when the new engine reports one is needed
+npm run promote -- --rollback --apply  # move dev/engine-stable back to the previous stable/* tag
+```
+
+`--to <commit>` promotes a commit other than `main`. Promotion refuses a dirty stable worktree or
+main checkout, a target that is not a fast-forward, live locks (read from the current stable engine
+with `locks list --json`), and a tree newer than the engine. `--rollback` applies the same live-lock
+refusal, and the same format check against the earlier engine. The tree's data stays in `.agents/`.
+
+Branch prefixes: `feature/` for new behavior, `bugfix/` for fixes, `dev/` for a layer's maintenance
+branch (for example `dev/engine-stable`, the stable engine copy).

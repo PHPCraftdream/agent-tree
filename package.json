@@ -30,7 +30,8 @@
     "check:tests": "node dev/scripts/tests.js --list",
     "check:embedded": "node dev/scripts/check-embedded-src.js",
     "check:structure": "node dev/scripts/structure.js",
-    "check:artifacts": "node dev/scripts/artifacts.js"
+    "check:artifacts": "node dev/scripts/artifacts.js",
+    "promote": "node dev/scripts/promote.js"
   },
   "bin": {
     "subagent-tree": "installer/bin/subagent-tree.js"
