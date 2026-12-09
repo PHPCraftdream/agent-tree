@@ -122,6 +122,8 @@ describe('send --detach and runs wait / runs result', { timeout: 600000 }, () =>
       const starts = stubCount(sb, 'start');
       const ends = stubCount(sb, 'end');
       const id = startDetached(sb, ['send', 'a'], { env: { AT_STUB_SLOW_MS: '2000' } });
+      // The real child must be inside its stub call before the descriptor is rewritten: under a CPU cap it can still be waiting for its go.
+      for (let i = 0; i < 600 && stubCount(sb, 'start') <= starts; i++) sleepSync(100);
       const path = join(sandboxRuns(sb), `${id}.json`);
       const d = JSON.parse(readFileSync(path, 'utf8'));
       writeFileSync(path, JSON.stringify({ ...d, state: 'started', pid: 2147483646 }, null, 2) + '\n');
