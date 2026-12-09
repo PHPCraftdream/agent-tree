@@ -14,8 +14,7 @@ both skills. The [`/agent` skill](skills/agent/SKILL.md) operates existing nodes
 
 Early (0.x) and developed in the open. The code was rebuilt from earlier sources;
 that history is in the [changelog](dev/docs/CHANGELOG.md) and the notes under
-`dev/docs/design/`, and `dev/archive/system-install.zip` is an older monolithic
-installation kept as reference, not current source. The package is marked
+`dev/docs/design/`. The package is marked
 `private` and is not published to npm; there is no release workflow yet.
 
 ## What it looks like

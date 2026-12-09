@@ -63,8 +63,7 @@ tool-data directories at the repository root.
   contains CLI, scope, bundled source, sentinel/ownership, filesystem, and
   install/inspect/doctor logic.
 - `dev/scripts/` contains test discovery and repository checks; tests live under
-  `dev/test/`. `dev/archive/system-install.zip` and the design notes in
-  `dev/docs/design/` are historical references.
+  `dev/test/`. The design notes in `dev/docs/design/` are historical references.
 - `dev/docs/knowledge/` has one page per area (coordination, backend, tests):
   invariants, traps, decisions, and how to check a change. Read the page before
   changing that area and update it with the change; its README lists the rules.
@@ -109,5 +108,6 @@ has been empirically verified.
 - Do not add dependencies, lockfiles, machine-specific paths, or secrets.
 - Do not bump versions or publish; releases are the maintainer's decision.
 - Contributions are dual licensed under MIT OR Apache-2.0, as stated in the README.
+- Branch names start with `feature/`, `bugfix/` or `dev/`; no other prefix is used.
 - Commit messages follow `type(scope): summary` (for example `fix(budget): ...`).
 - Report suspected vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
