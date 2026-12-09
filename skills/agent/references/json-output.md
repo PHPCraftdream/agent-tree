@@ -58,7 +58,7 @@ When this applies: a harness or an agent reads engine results as data instead of
     {
       "address": "backend/db", "parent": "backend", "children": [], "role": "db", "state": "active",
       "depth": 1, "busy": false, "busy_label": null, "sessions": 1, "last_used": "2026-12-09T10:00:00.000Z",
-      "calls": 2, "cost_usd": 0.25, "unknown_cost_calls": 0, "open_briefs": 1, "pending_limit_requests": 0
+      "calls": 2, "cost_usd": 0.25, "unknown_cost_calls": 0, "open_briefs": 1, "pending_limit_requests": 0, "pending_area_requests": 0
     }
   ]
 }
@@ -175,6 +175,52 @@ One entry of `dialog.md`:
 A failure gets a document only when at least one backend call was made (the call "got far enough" to have a result). Then `exit` is nonzero, `answer` and `cost_usd` describe what the calls produced, and stderr still carries the human text. Refusals before the first call (budget, busy session, unknown agent) print no document.
 
 Why `cost_usd` can be `null` on a success: the backend did not report a price for that call. The total is then a floor and `cost unresolved` may list the entry. See [cost-and-limits.md](cost-and-limits.md).
+
+## area list
+
+`area list [address] --json` lists pending area requests (`delegate area`). An agent gets its own requests and its direct children's; the owner gets all of them, or with an address that node's and its direct children's.
+
+```json
+{
+  "schema": 1,
+  "scope": "root/child",
+  "requests": [
+    { "address": "root/child/leaf", "requester": "root/child", "senior": "root", "role": "review the parser", "model": "sonnet", "effort": "medium", "source": null, "reason": "load", "time": "2026-12-09T18:00:00.000Z", "may_decide": false }
+  ]
+}
+```
+
+- `scope` is the address the view is for, or `null` for the owner's whole tree.
+- `senior` is the requester's direct parent, or `"user"` for a top-level requester.
+- `may_decide` is true when the caller may run `area approve` or `area refuse` on the request.
+- `area approve|refuse` have no `--json` form: their outcome is the exit code, the text line and the journal record.
+
+## delegate area --json
+
+`delegate area <address> --role "..." --json` records a pending request (no backend call). On success the document has the same fields as `send, up, relay, delegate task`, with the request's values:
+
+```json
+{
+  "schema": 1,
+  "address": "root/child/leaf",
+  "session": null,
+  "answer": null,
+  "cost_usd": 0,
+  "exit": 5,
+  "asks": [],
+  "partial": false,
+  "warnings": [],
+  "error": null,
+  "delegated_by": "root/child",
+  "chain": ["root/child", "root"],
+  "pending_request": { "kind": "area", "address": "root/child/leaf", "role": "review the parser", "model": "sonnet", "effort": "medium", "source": null, "reason": "load", "time": "2026-12-09T18:00:00.000Z", "requester": "root/child" }
+}
+```
+
+- `address` is the requested node, which does not exist yet. `exit` is `5`: pending, not failed; `error` is `null`.
+- `delegated_by` is the requester (the caller). `chain` is the path the request message takes, from the requester to its senior, or `["root/child"]` for a top-level requester whose senior is the user.
+- `pending_request` is the entry stored in the requester's passport.
+- A refused request (not a direct child, a refusal `new` also gives, the owner calling it) prints no document; the exit code and stderr say why.
 
 ## Reading the output
 

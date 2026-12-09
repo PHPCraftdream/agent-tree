@@ -118,11 +118,11 @@ test('an agent is refused owner-only commands with exit 1; the owner and open co
   assert.doesNotThrow(() => refuseAgentOwnerCommand('migrate', '--check', { check: true }, AGENT_A));
 });
 
-test('an agent calling new is refused with or without limit flags, and told creation goes through delegation', () => {
+test('an agent calling new is refused with or without limit flags, and pointed at delegate area', () => {
   for (const parsed of [{}, { budget: '5' }, { 'depth-max': '2', 'fanout-max': '3' }]) {
     assert.throws(
       () => refuseAgentOwnerCommand('new', undefined, parsed, AGENT_A),
-      (error) => error instanceof EngineDie && error.code === 1 && /delegation, not directly/.test(error.message),
+      (error) => error instanceof EngineDie && error.code === 1 && /delegate area/.test(error.message),
       JSON.stringify(parsed),
     );
   }

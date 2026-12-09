@@ -15,11 +15,10 @@ cycles and duplicate shared state. The implementation boundary is documented in 
 [lock-core header][lock-header], not just in the facade.
 
 Lifecycle callers include [birth][birth], [wake/send][wake], session creation in [sessions][sessions],
-retire, close, and [compact][compact]. Paid backend calls run outside the short cell-mutex sections.
-Repository operations also take the cell mutex through [Git coordination][git-repository]. Task-brief
-read/modify/write work uses that same mutex through [work/tasks][tasks]. Lock display and force-release
-commands are separate from lock acquisition: [display classification][display-locks] and
-[command dispatch][lock-commands] live under views.
+retire, close, [compact][compact] and area approval. Paid backend calls run outside the short cell-mutex
+sections. Repository operations take the cell mutex through [Git coordination][git-repository]; task
+briefs use it through [work/tasks][tasks]. Lock display and force-release live under views:
+[display classification][display-locks] and [command dispatch][lock-commands].
 
 `updateMeta` rereads the passport while holding the cell mutex. Mutation callbacks should apply a
 delta to that fresh state, not overwrite it with a snapshot read before the lock. `recomputeLedger`
@@ -158,32 +157,38 @@ Sessions use a null-prototype map. `postCallCellRetry` retries one mutex timeout
 what the wrapper observed, so a missing end record does not prove the backend did not finish
 ([metadata implementation][meta-impl], [runs ledger][meta-runs]). Machine-readable output: `tree`, `subtree`, `status`, `log`, `cost`, `send`, `up` and `relay` take `--json` (one schema-1 document; [shapes](../../../skills/agent/references/json-output.md), [code](../../../skills/agent-new/assets/lib/views/json.js)). It reports the same journal-derived figures and unknown-cost counts as the text and adds no writes of its own.
 
-Tree format: `format_version` in `_meta/config.json` (engine 3; a missing field is format 0; format 2 is the tree policy, where `config set --policy` and `new --policy` are refused on a tree below 2 that has nodes; format 3 is the shared project repository, where a cell has no `.git`). `migrate` runs under the config mutex and refuses (exit 7) while any node lock row is live or a git-suspected-orphan marker exists. Its steps remove legacy cell `lock.json` files, accept the policy, and for 2→3 move each cell's own `.git` to `_meta/<address>/legacy-cell.git` after committing its pending work (`lib/foundation/git/legacy.js`); sessions, passports and the journal are not touched (`lib/coordination/format.js`, `lib/views/migrate.js`). Below format 3, `new`, `send`, `up`, `relay`, `compact` and `session new` refuse with exit 1 on a tree that has a node. A successful birth into a tree with no passport stamps it too (`lib/lifecycle/birth/impl.js`); a birth into a tree that already has nodes never stamps.
+Tree format: `format_version` in `_meta/config.json` (engine 4; a missing field is format 0). Format 2 is the tree policy; format 3 is the shared project repository (cells have no `.git`, moved aside by `migrate` for 2→3, `lib/foundation/git/legacy.js`); format 4 accepts pending area requests in passports, which an older engine would misread, so it refuses the tree (stamp-only step). `migrate` runs under the config mutex, refuses (exit 7) while a node lock is live or a git-suspected-orphan marker exists, and each step stamps last (`lib/coordination/format.js`, `lib/views/migrate.js`). On a tree below the engine format with a node, the wake commands (`new`, `send`, `up`, `relay`, `delegate`, `compact`, `session new`, `area approve`) refuse with exit 1. A first birth into an empty tree stamps the engine format; a birth into a tree with nodes never stamps.
 
 ## Prompt journal
 
-`work/prompts` copies each prompt sent through `send`, `up`, `relay` or `delegate task`, and each
-ASK_SIBLING question routed by `up`, into `prompts/YYYY-MM/DD/` of every node on the tree path, before
-the backend call ([writer][prompt-record], [chain rule][prompt-chain]). Copies are atomic, under each
-cell mutex, and never overwrite (a numeric suffix is added); a failed copy is a warning, listed in the
-other copies. `prompt_journal=off` writes nothing. Format is unchanged: older engines write no copies,
-and a new folder plus a defaulted config key need no migration. Prompts are tracked by the project
-repository and are public if it is ([user guide][skill-journal]).
+`work/prompts` copies each prompt sent through `send`, `up`, `relay` or `delegate task`, each area
+request and decision (kinds `area_request`, `area_decision`), and each ASK_SIBLING routed by `up`, into
+`prompts/YYYY-MM/DD/` of every node on the tree path, before the backend call ([writer][prompt-record],
+[chain rule][prompt-chain]). Copies are atomic, under each cell mutex, never overwritten; a failed copy
+is a warning. `prompt_journal=off` writes nothing. Prompts are tracked by the project repository and
+are public if it is ([user guide][skill-journal]).
 
 ## Node reach and delegation
 
-Agent reach is checked before a node is read: `reachOf` and `refuseOutOfReach` in [caller.js][reach-code] (strict descendants; own node or below; own node only for `up` and `request-limit`; reads use the subtree message, scoped to the agent's subtree when there is no address).
-`delegate task` ([dispatch][delegate-code]) is `send --task` with the delegator (`user` for the owner) recorded. A nested delegation can be refused by budget because the outer call's pending reserve already counts in the shared scope: correct accounting, not a bug (untested).
+Reach is checked before a node is read: `reachOf` and `refuseOutOfReach` in [caller.js][reach-code]
+(strict descendants; own node or below; own node only for `up`, `request-limit`, `area list`).
+`delegate task` ([dispatch][delegate-code]) is `send --task` with the delegator (`user` for the owner)
+recorded. A nested delegation can be refused by budget because the outer call's pending reserve counts
+in the shared scope (untested).
+
+## Area requests (`delegate area`, `area list|approve|refuse`)
+
+Code: `lib/lifecycle/area/` (`request.js`, `decide.js`, `list.js`, `store.js`). A request is recorded
+in the requester's passport (`pending_requests`, kind `area`) and exits 5. It runs the same preflight as
+`new` ([preflight][birth-preflight]) and records nothing when refused. Approval calls `birthNode`
+([birth][birth], the internal path `new` also uses; `new` stays owner-only for agents). A failed birth
+keeps the request. The owner decides always; an agent only as the requester's direct parent, never its
+own request; `--from` stays inside the requester's subtree. The requester learns the outcome from its `area_decision` copy and from `subtree`; nothing wakes it.
+`delegate area --json` prints the request; `area approve|refuse` have no JSON form.
 
 ## Subtree view (read-only)
 
-`subtree` ([command][subtree-command]) lists a node and its descendants with passport state, busy
-label, the figures `tree` shows, open brief count and, with `--knowledge`, the charter head, notes
-digest and open brief paths ([knowledge reader][subtree-knowledge]). It takes no lock-listing deletion
-([read-only lock listing][display-locks]) and writes nothing. A journal that still needs its one-time
-migration, or a busy journal mutex, gives `journal_degraded` and passport-mirror figures
-([read-only journal reader][journal-readonly]). It does not drain the settlement outbox. An agent caller
-may ask only for itself and its descendants: a segment-boundary prefix check ([scope][subtree-scope]).
+`subtree` ([command][subtree-command]) lists a node and its descendants: state, busy label, cost, open briefs and, with `--knowledge`, charter head, notes digest and brief paths ([knowledge reader][subtree-knowledge]). It writes nothing and takes no lock-listing deletion ([read-only lock listing][display-locks]). An uncertified journal gives `journal_degraded` ([read-only journal reader][journal-readonly]); it does not drain the settlement outbox. An agent may ask only for itself and its descendants ([scope][subtree-scope]).
 
 ## Verification map (not run for this page)
 
@@ -200,24 +205,20 @@ tests use temporary sandboxes and a local stub backend, never a user's agent tre
 - **Real-process:** session lock behavior and races in [runtime.locks.test.js][runtime-lock-test],
   admission and retire race files under `dev/test/process/locks/`, accounting files under
   `dev/test/process/accounting/` and `dev/test/process/cost/`, and post-call/compact scenarios under
-  `dev/test/process/postcall/`. The three adjudicated cases are in
-  [runtime.pin-lock.test.js][pin-test] and [postcall-birth-session-compact.test.js][compact-test].
+  `dev/test/process/postcall/`. The three adjudicated cases are in [runtime.pin-lock.test.js][pin-test] and [postcall-birth-session-compact.test.js][compact-test].
   Unit/injected coverage is not evidence that a process race was exercised.
 - **End-to-end:** lifecycle workflows with a local stub in [stub-engine.test.js][stub-e2e-test]; lock
   display and force-release coverage is in [display-commands.test.js][display-test]. `--json` shapes and the stub-backed send/up/relay documents are in [json-output.test.js (unit)](../../test/unit/interface/json-output.test.js) and [json-output.test.js (e2e)](../../test/e2e/interface/json-output.test.js).
 - **Subtree:** unit tests in [subtree.test.js][subtree-unit] (scope rule, digest and render rules, CLI shape, depth, refusals, read-only snapshot); end-to-end through the real entry in [subtree-cli.test.js][subtree-e2e].
 - **Prompt journal:** [prompt-journal.test.js][prompt-unit] (layout, slugs, chain, header, suffixes) and [prompt-journal-cli.test.js][prompt-e2e] (copies per chain shape, failed call, failed copy, off switch, knowledge).
-- **Delegation and reach:** [delegate.test.js][delegate-unit] (reach table per command, provenance, busy and unknown targets) and [delegate-cli.test.js][delegate-e2e] (owner call, agent call to a child, refusal outside the subtree).
+- **Delegation and reach:** [delegate.test.js][delegate-unit] (reach table, provenance, busy and unknown targets) and [delegate-cli.test.js][delegate-e2e] (owner call, agent call to a child, refusal outside the subtree).
+- **Area requests:** [area-rules.test.js][area-unit] (in process: decider rules, refusals, records, list visibility, approval and limit re-checks, failed birth, refusal) and [area-cli.test.js][area-e2e] (through the real entry with a stub backend, including the format gate).
 
 The process README lists unrecovered real-process gaps, including outbox drain/bounded replay,
 uncapped-intent refusal, and mutex guard visibility ([process-test gaps][process-readme]).
 
-To run one file (not run for this page), use `node --test <specific-file>`. `npm run test:unit` and
-`npm run test:e2e` select only those respective directories; neither includes process tests. The test
-runner's `--unit` and `--e2e` scopes confirm this ([package scripts][package-tests],
-[test runner scopes][test-runner]). Process files should be run sequentially: the README also
-prescribes the capped Windows wrapper, `capc 10 node --test <file>`, and notes that compact takes
-about 100 seconds and a full file can take about 200 seconds ([process test instructions][process-run]).
+One file (not run for this page): `node --test <file>`. `npm run test:unit` and `npm run test:e2e` exclude
+process tests; process files run sequentially, with `capc 10` on Windows ([process test instructions][process-run]).
 
 Historical: `b54ae1e` ran pin 4/4 and compact 3/3 under `capc 10` on Windows; no Node version, no Linux run ([reported history][process-history]).
 No tests, builds, linters, or runtime checks were run for this documentation edit.
@@ -278,8 +279,9 @@ When admission, migration, or outbox behavior changes, update the money invarian
 [runtime-lock-test]: ../../test/process/locks/runtime.locks.test.js#L65-L187
 [stub-e2e-test]: ../../test/e2e/lifecycle/stub-engine.test.js#L34-L78
 [display-test]: ../../test/e2e/interface/display-commands.test.js
-[package-tests]: ../../../package.json#L24-L31
-[test-runner]: ../../scripts/tests.js#L6-L17
+[birth-preflight]: ../../../skills/agent-new/assets/lib/lifecycle/birth/preflight.js
+[area-unit]: ../../test/e2e/lifecycle/area-rules.test.js
+[area-e2e]: ../../test/e2e/lifecycle/area-cli.test.js
 [contributing]: ../../../.github/CONTRIBUTING.md#L29-L36
 [subtree-command]: ../../../skills/agent-new/assets/lib/views/subtree/command.js
 [subtree-scope]: ../../../skills/agent-new/assets/lib/views/subtree/scope.js

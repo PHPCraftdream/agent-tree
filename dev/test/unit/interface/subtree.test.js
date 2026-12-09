@@ -10,7 +10,7 @@ import { renderText } from '../../../../skills/agent-new/assets/lib/views/subtre
 const now = '2026-01-01T00:00:00.000Z';
 const NODE_FIELDS = [
   'address', 'parent', 'children', 'role', 'state', 'depth', 'busy', 'busy_label', 'sessions', 'last_used',
-  'calls', 'cost_usd', 'unknown_cost_calls', 'open_briefs', 'pending_limit_requests',
+  'calls', 'cost_usd', 'unknown_cost_calls', 'open_briefs', 'pending_limit_requests', 'pending_area_requests',
 ];
 
 function seedTree(project) {

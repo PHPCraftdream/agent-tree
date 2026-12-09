@@ -78,6 +78,10 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 | `up <address> [--session <name>] [--json]` | Forward stdin to its parent; a root forwards to the user without a backend call. An agent may name only its own address (it forwards its own message to its parent). |
 | `relay <address> --to <child-or-contact> [--session <name>] [--json]` | Ask the peer using stdin, then feed its answer back through the caller. |
 | `delegate task <address> --task <slug> [--task-var key=value ...] [--session <name>] [--json]` | Hand a brief to a node below the caller (brief body on stdin). Same as `send --task`, plus provenance: the brief and the prompt record name the delegator and the chain of nodes; `--json` adds `delegated_by` and `chain`. An agent may name only a strict descendant; the owner any node. |
+| `delegate area <address> --role "..." [--model <name>] [--effort <level>] [--from <address>] [--reason "..."] [--json]` | An agent asks for a NEW node directly below itself. Nothing is created: the request is recorded in the caller's passport and journaled, and the exit code is 5 (pending); `--json` prints the pending request as one document. The same refusals as `new` are checked now. `--from` must lie in the requester's own subtree (the requester and the nodes below it), so a charter is never taken from outside it. The owner creates nodes with `new`. |
+| `area list [address] [--json]` | Pending area requests. An agent sees its own and its direct children's (no address = its own view); the owner sees all, or the requests of `<address>` and its direct children. `--json`: schema 1. |
+| `area approve <address> [--model <name>] [--effort <level>]` | The senior creates the requested node (same checks as `new`, all re-checked now) and removes the request. The owner may always decide; an agent only as the requester's direct parent, never its own request. A failed birth keeps the request pending. |
+| `area refuse <address> --reason "..."` | The senior removes the request; no node is created. Same decider rule as `area approve`. The requester is told in its own prompt journal. |
 | `contacts list [address] [--json]` | Inspect directional contact aliases. An agent gets its own subtree (no address) or any node inside it. |
 | `contacts add <address> --name <alias> --peer <peer-address>` | Add an existing peer. Owner only. |
 | `contacts remove <address> --name <alias>` | Remove an alias. Owner only. |
@@ -98,7 +102,7 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 
 Inspection commands make no backend calls, although some reconcile journals or
 lock bookkeeping. Answer from them when possible. `send`, `up`, `relay`,
-`delegate task`, `session new` and `compact` can incur cost. Honor the user's selected node,
+`delegate task`, `area approve` (it births a node), `session new` and `compact` can incur cost. Honor the user's selected node,
 session and spending authorization; do not create extra agents or raise limits
 to get around a refusal. New nodes use [agent-new](../agent-new/SKILL.md).
 
@@ -107,21 +111,23 @@ Who may run what. The engine decides the caller (`lib/foundation/state/caller.js
 existing cell, else the owner (the user or the harness). Under tree policy
 `agent_engine=allow` an agent is told to run the engine itself, with
 `AGENT_TREE_ENGINE`, `AGENT_TREE_PROJECT`, `AGENT_TREE_ADDRESS` and
-`AGENT_TREE_CALLER` set. An agent is refused with exit 1: `new` (creating a node
-from an agent will be done through delegation, not directly, so this covers the
-`--budget`, `--depth-max` and `--fanout-max` flags too), `config set`,
+`AGENT_TREE_CALLER` set. An agent is refused with exit 1: `new` (an agent asks for a
+node with `delegate area` instead; this covers the `--budget`, `--depth-max` and
+`--fanout-max` flags too), `config set`,
 `limits approve`, `migrate` (not `migrate --check`), `locks release`,
 `locks clear-git-orphan`, `cost acknowledge`, `contacts add`, `contacts remove`, and any `--policy`.
 
 Node reach: an agent is refused with exit 1, before the node is read, when it names a
 node outside its reach (the message names the rule). The owner is never restricted.
 - Strict descendants only, never its own node: `send`, `relay` (the asked node, and
-  the contact if `--to` names one), `delegate task`, `task open`, `task done`,
-  `task resolve`, `task list`, `retire`. `task done` on its own brief stays refused:
-  the delegator verifies the work and closes the brief.
+  the contact if `--to` names one), `delegate task`, `delegate area` (a direct child only),
+  `area approve`, `area refuse` (the caller must also be the requester's direct parent),
+  `task open`, `task done`, `task resolve`, `task list`, `retire`. `task done` on its
+  own brief stays refused: the delegator verifies the work and closes the brief.
 - Its own node or a descendant: `session new`, `session close`, `session list`, `compact`.
-- Its own node only: `up` and `request-limit`. An agent forwards its own message to its
-  parent and asks for its own limits.
+- Its own node only: `up`, `request-limit`, and `area list` (no address: its own requests
+  and its direct children's). An agent forwards its own message to its parent and asks
+  for its own limits.
 - Its own node or a descendant, refused with the `subtree` message ("is outside your
   subtree"): `status`, `log`, `runs`, `cost`, `cost unresolved`, `tree`, `locks list`,
   `contacts list`. Without an address, `tree`, `runs`, `cost`, `cost unresolved`,
@@ -175,8 +181,11 @@ nothing and creates no node: a busy target answers with exit 7.
 
 ## Prompt journal
 
-Every prompt sent to a node through `send`, `up` or `relay`, and every ASK_SIBLING
-question the engine routes through `up`, is written to disk before the backend runs.
+Every prompt sent to a node through `send`, `up`, `relay` or `delegate task`, every
+area request and decision (`delegate area`, `area approve`, `area refuse`; kinds
+`area_request` and `area_decision`), and every ASK_SIBLING question the engine routes
+through `up`, is written to disk before the backend runs. A decision is written into
+the requester's copies, so the requester learns the outcome from its own cell.
 Each node on the tree path from sender to recipient gets its own copy at
 `.agents/<address>/prompts/YYYY-MM/DD/HH-MM-SS-<from>-to-<to>-<slug>.md` (local
 time; `.` for `/`; `user` for the owner). The header gives kind, sender, chain,
@@ -219,7 +228,7 @@ Prompts are tracked by the project repository and are public if that repository 
 | `2` | Limit/budget refusal or task conflict: resolve it without speculative retries. |
 | `3` | Requested agent not found: check the project and address. |
 | `4` | Backend failure: files may have changed; inspect the recorded outcome. |
-| `5` | Limit request recorded and pending; relay it for a decision. |
+| `5` | Limit or area request recorded and pending; relay it for a decision. The decision comes later, through a later command; nothing waits. |
 | `6` | Retired node or closed session; do not silently recreate it. |
 | `7` | Busy mutex/session or suspected orphan; inspect locks and wait for the known owner. |
 | `8` | Session not found: inspect `session list`; create one only if requested. |
