@@ -9,11 +9,11 @@ export const NPM_SCRIPTS = [
 
 // Lines (matched by a fragment unique to that line) whose drive or path text is not a machine path.
 export const PRIVATE_PATH_LINES = [
-  { file: 'dev/test/unit/backend/claude-units.test.js', text: "quoteArg('C:", reason: 'synthetic quoteArg fixture with a trailing backslash' },
-  { file: 'dev/test/unit/backend/claude-units.test.js', text: 'sameAbsPath(', reason: 'synthetic case-insensitive path comparison' },
-  { file: 'dev/test/unit/backend/claude-units.test.js', text: 'buildWorkerSrcForTests(', reason: 'synthetic fixed taskkill path, forward-slash rewrite' },
-  { file: 'dev/test/unit/backend/claude-units.test.js', text: 'the fixed path must appear forward-slashed', reason: 'assertion message of the same fixture' },
+  { file: 'dev/test/unit/backend/claude/claude-units.test.js', text: "quoteArg('C:", reason: 'synthetic quoteArg fixture with a trailing backslash' },
+  { file: 'dev/test/unit/backend/claude/claude-units.test.js', text: 'sameAbsPath(', reason: 'synthetic case-insensitive path comparison' },
+  { file: 'dev/test/unit/backend/claude/claude-units.test.js', text: 'buildWorkerSrcForTests(', reason: 'synthetic fixed taskkill path, forward-slash rewrite' },
+  { file: 'dev/test/unit/backend/claude/claude-units.test.js', text: 'the fixed path must appear forward-slashed', reason: 'assertion message of the same fixture' },
   { file: 'dev/docs/design/test-plan-agent-tree.md', text: 'work&echo>marker.txt', reason: 'illustrative injection sample in a historical note' },
   { file: 'dev/docs/design/test-plan-agent-tree.md', text: 'передаваемый вместе со следующим аргументом', reason: 'generic example path in a historical note' },
-  { file: 'skills/agent-new/assets/backends/claude/argv.js', text: 'reproduced with a bare', reason: 'generic example path in a code comment' },
+  { file: 'skills/agent-new/assets/backends/shared/argv.js', text: 'reproduced with a bare', reason: 'generic example path in a code comment' },
 ];

@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs';
-import { resolveBackendModule, cellDir, projectDir, AGENTS_ROOT_GLOB, die, setBackendMalformed, clearBackendMalformed, POLICY_DEFAULTS } from '../state.js';
+import { resolveBackendModule, cellDir, projectDir, AGENTS_ROOT_GLOB, die, setBackendMalformed, clearBackendMalformed, POLICY_DEFAULTS, backendOptsForBackend } from '../state.js';
 import { runEnd } from '../../coordination/meta.js';
 import { systemPrompt } from './prompt.js';
 import { agentEnv } from './agent-env.js';
@@ -33,7 +33,7 @@ export function callBackend(meta, message, { resumeSessionId, fork = false, back
       resumeSessionId,
       fork,
       message,
-      backendOpts,
+      backendOpts: backendOptsForBackend(backendOpts),
       policy,
       ...(env ? { env } : {}),
     });

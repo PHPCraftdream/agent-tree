@@ -8,7 +8,8 @@ import { POLICY_KEYS, POLICY_DEFAULTS, AGENT_ENV_KEYS } from './policy.js';
 
 const BACKENDS_DIR = join(fileURLToPath(new URL('../../..', import.meta.url)), 'backends');
 const BACKENDS = { claude: claudeBackend };
-const PERMISSION_MODELS = ['path-scoped', 'sandbox', 'tool-scoped'];
+// 'none': the backend gives no write containment and no tool-name gating of its own (rush).
+const PERMISSION_MODELS = ['path-scoped', 'sandbox', 'tool-scoped', 'none'];
 const BACKEND_ERRORS = {};
 
 export const backendRegistry = BACKENDS;
@@ -22,6 +23,7 @@ function recordContractError(name, file, mod) {
   if (!PERMISSION_MODELS.includes(mod.permissionModel)) return `backends/${file} exports permissionModel '${mod.permissionModel}', not one of ${PERMISSION_MODELS.join(', ')} — see backends/README.md for the contract.`;
   if (mod.policyKeys !== undefined && !(Array.isArray(mod.policyKeys) && mod.policyKeys.every((key) => POLICY_KEYS.includes(key)))) return `backends/${file} exports policyKeys that is not an array of ${POLICY_KEYS.join(', ')} — see backends/README.md for the contract.`;
   if (mod.envKeys !== undefined && !(Array.isArray(mod.envKeys) && mod.envKeys.every((key) => AGENT_ENV_KEYS.includes(key)))) return `backends/${file} exports envKeys that is not an array of ${AGENT_ENV_KEYS.join(', ')} — see backends/README.md for the contract.`;
+  if (mod.policyEnforced !== undefined && !(Array.isArray(mod.policyEnforced) && mod.policyEnforced.every((key) => POLICY_KEYS.includes(key)))) return `backends/${file} exports policyEnforced that is not an array of ${POLICY_KEYS.join(', ')} — see backends/README.md for the contract.`;
   return null;
 }
 
@@ -80,9 +82,33 @@ export function assertPolicyHonored(backendName, policy) {
   }
 }
 
+// Engine-level option: the operator accepts a restrictive policy the backend cannot enforce.
+// It is stored with the session like any option, but never reaches the backend.
+export const POLICY_ACK_OPT = 'policy-unenforced';
+
+export function backendOptsForBackend(backendOpts = {}) {
+  const { [POLICY_ACK_OPT]: _ack, ...rest } = backendOpts || {};
+  return rest;
+}
+
+// A restrictive key (its default value) the backend cannot ENFORCE (policyEnforced) is refused at
+// birth and session new: the restriction would exist only as prompt text. The operator accepts that
+// with --backend-opt policy-unenforced=ack, stored with the session.
+export function assertRestrictionsEnforced(backendName, policy, backendOpts = {}) {
+  const backend = resolveBackendModule(backendName);
+  const enforced = Array.isArray(backend.policyEnforced) ? backend.policyEnforced : [];
+  const unenforced = POLICY_KEYS.filter((key) => policy[key] === POLICY_DEFAULTS[key] && !enforced.includes(key));
+  if (!unenforced.length || (backendOpts || {})[POLICY_ACK_OPT] === 'ack') return;
+  die(`Backend "${backendName}" cannot enforce the restrictive tree policy ${unenforced.map((key) => `${key}=${policy[key]}`).join(', ')}: `
+    + 'the restriction would exist only as prompt text, not as a rule the tool enforces. '
+    + `To accept that for this session, pass --backend-opt ${POLICY_ACK_OPT}=ack; or use a backend that enforces these keys (backends/README.md). Nothing was created or billed.`, 1);
+}
+
 export function validateBackendOpts(backendName, backendOpts) {
   const backend = resolveBackendModule(backendName);
+  const ack = (backendOpts || {})[POLICY_ACK_OPT];
+  if (ack !== undefined && ack !== 'ack') die(`--backend-opt ${POLICY_ACK_OPT} takes only the value "ack", got "${ack}".`, 1);
   if (typeof backend.validateOpts !== 'function') return;
-  try { backend.validateOpts(backendOpts || {}); }
+  try { backend.validateOpts(backendOptsForBackend(backendOpts)); }
   catch (e) { die(`Backend "${backendName}" rejected --backend-opt: ${e.message}`, 1); }
 }

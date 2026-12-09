@@ -24,7 +24,7 @@ const STUB_SOURCE = `// <sandbox>/assets/backends/claude.js — STUB. Never call
 import { appendFileSync } from 'node:fs';
 
 export const name = 'claude';
-export const permissionModel = 'path-scoped';
+export const permissionModel = 'path-scoped'; export const policyEnforced = ['agent_engine', 'agent_push', 'initiative'];
 
 function sleepSync(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
 
@@ -60,7 +60,7 @@ export function makeSandbox({ gitRepo = false } = {}) {
     agentsRoot: join(dir, '.agents'),
     engine: join(dir, 'assets', 'agent-tree.js'),
     stubLog: join(dir, 'stub-calls.jsonl'),
-    cleanup: () => rmSync(dir, { recursive: true, force: true }),
+    cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }),
   };
   try {
     cpSync(ASSETS_SRC, join(dir, 'assets'), { recursive: true });

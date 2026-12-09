@@ -32,7 +32,8 @@ run it through the host's terminal tool, and interpret its result.
    `--agents-root` is a testing override, not the normal project-selection flag.
 
 Node.js must be available. The selected backend CLI is needed only for commands
-that invoke an agent. For example, the default backend runs `claude` from PATH.
+that invoke an agent. For example, the default backend runs `claude` from PATH; a node
+created with `--backend rush` runs `rush` from PATH.
 
 ## Translate the invocation into a command
 

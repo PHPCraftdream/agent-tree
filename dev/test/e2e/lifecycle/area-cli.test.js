@@ -11,7 +11,7 @@ import { sandbox, assetsRoot } from '../../helpers/lifecycle/fixture.js';
 // A role containing FAILME makes the stub's birth fail.
 const STUB_CLAUDE = [
   "export const name = 'claude';",
-  "export const permissionModel = 'sandbox';",
+  "export const permissionModel = 'sandbox'; export const policyEnforced = ['agent_engine', 'agent_push', 'initiative'];",
   "export const policyKeys = ['agent_engine', 'agent_push', 'initiative'];",
   "export const envKeys = [];",
   'export function timeoutMs() { return 5000; }',

@@ -13,7 +13,7 @@ function setup() {
   cpSync(assetsRoot(), engine, { recursive: true });
   writeFileSync(join(engine, 'backends', 'stub.js'), [
     "export const name = 'stub';",
-    "export const permissionModel = 'sandbox';",
+    "export const permissionModel = 'sandbox'; export const policyEnforced = ['agent_engine', 'agent_push', 'initiative'];",
     "export function timeoutMs() { return 5000; }",
     "export function validateOpts(opts) {",
     "  for (const key of Object.keys(opts)) if (!['cost', 'mode'].includes(key)) throw new Error('unknown stub option');",

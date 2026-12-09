@@ -122,6 +122,8 @@ describe('send --detach and runs wait / runs result', { timeout: 600000 }, () =>
       const starts = stubCount(sb, 'start');
       const ends = stubCount(sb, 'end');
       const id = startDetached(sb, ['send', 'a'], { env: { AT_STUB_SLOW_MS: '2000' } });
+      // The real child must be inside its stub call before the descriptor is rewritten: under a CPU cap it can still be waiting for its go.
+      for (let i = 0; i < 600 && stubCount(sb, 'start') <= starts; i++) sleepSync(100);
       const path = join(sandboxRuns(sb), `${id}.json`);
       const d = JSON.parse(readFileSync(path, 'utf8'));
       writeFileSync(path, JSON.stringify({ ...d, state: 'started', pid: 2147483646 }, null, 2) + '\n');
@@ -131,7 +133,7 @@ describe('send --detach and runs wait / runs result', { timeout: 600000 }, () =>
       assert.match(lost.stderr, /not proof of failure/);
       assert.match(lost.stderr, /Nothing was resubmitted/);
       // The real child still owns the sandbox: let its 2 s stub call end before cleanup.
-      for (let i = 0; i < 100 && stubCount(sb, 'end') <= ends; i++) sleepSync(100);
+      for (let i = 0; i < 600 && stubCount(sb, 'end') <= ends; i++) sleepSync(100);
       assert.equal(stubCount(sb, 'start') - starts, 1, 'no second call was started');
     } finally {
       sb.cleanup();

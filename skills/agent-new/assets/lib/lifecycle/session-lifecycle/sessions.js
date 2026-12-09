@@ -2,7 +2,7 @@
 import { readFileSync, existsSync, appendFileSync } from 'node:fs';
 import {
   die, assertValidName, resolveSessionFlag, requireFlagValue, resolveBackendModule,
-  parseBackendOpts, validateBackendOpts, caseInsensitiveNameClash, backendTimeoutMs,
+  parseBackendOpts, validateBackendOpts, assertRestrictionsEnforced, caseInsensitiveNameClash, backendTimeoutMs,
   charterPath, dialogPath, args,
 } from '../../foundation/state.js';
 import {
@@ -66,6 +66,7 @@ export function sessionNew() {
   const backendOpts = parseBackendOpts(process.argv.slice(3));
   validateBackendOpts(backendName, backendOpts);
   const policy = admitCallPolicy(backendName, address, readConfig()); // before any lock or billed work
+  assertRestrictionsEnforced(backendName, policy, backendOpts);
 
   let from = null;
   let src = null;

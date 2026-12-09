@@ -10,8 +10,8 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import * as claude from '../../../../skills/agent-new/assets/backends/claude.js';
-import { quoteArg, assertSingleLineArgs, sameAbsPath, sleepSync } from '../../../../skills/agent-new/assets/backends/claude/argv.js';
+import * as claude from '../../../../../skills/agent-new/assets/backends/claude.js';
+import { quoteArg, assertSingleLineArgs, sameAbsPath, sleepSync } from '../../../../../skills/agent-new/assets/backends/shared/argv.js';
 
 const base = {
   cwd: 'cell', addDir: 'project', agentsRootAbs: 'project/.agents',

@@ -31,7 +31,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeSandbox, runEngine } from '../../helpers/backend-harness.js';
 import { trackPid, probePid, stopTrackedPid } from '../../helpers/process-cleanup.js';
-import { WORKER_SRC } from '../../../../skills/agent-new/assets/backends/claude/worker-src.js';
+import { WORKER_SRC } from '../../../../skills/agent-new/assets/backends/shared/worker-src.js';
 
 const claude = await import(new URL('../../../../skills/agent-new/assets/backends/claude.js', import.meta.url));
 
