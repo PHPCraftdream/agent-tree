@@ -116,10 +116,10 @@ export function stampFirstBirth(address) {
   }
 }
 
-// Commands that run a backend call for a node (birth, send, up, relay, compact,
+// Commands that run a backend call for a node (birth, send, up, relay, delegate, compact,
 // session new). Retire, close and the read commands only commit or read.
 export function wakesANode(commandName, subName) {
-  return ['new', 'send', 'up', 'relay', 'compact'].includes(commandName)
+  return ['new', 'send', 'up', 'relay', 'delegate', 'compact'].includes(commandName)
     || (commandName === 'session' && subName === 'new');
 }
 

@@ -5,9 +5,11 @@ import {
   COMMAND_FLAGS, GLOBAL_FLAGS, parseTaskVars,
   isSafeShortName, assertValidName, requireFlagValue, resolveSessionFlag,
   tasksDir, tasksDoneDir, resolveCaller, refuseAgentOwnerCommand,
+  reachOf, refuseOutOfReach, refuseOnOwnChain,
 } from '../lib/foundation/state.js';
 import { readMeta, appendDialog } from '../lib/coordination/meta.js';
 import { checkTreeFormat, refuseWakeOnOldTree } from '../lib/coordination/format.js';
+import { treePath } from '../lib/work/prompts/chain.js';
 import { cmdMigrate } from '../lib/views/migrate.js';
 import {
   TaskBriefCollision, TaskMutexBusy, withTaskMutex,
@@ -90,7 +92,9 @@ export function dispatchAskReplies(result, address, meta, deps = defaultDispatch
   }
 }
 
-function taskDispatch(address, parsedArgs, argv, deps, caller = null) {
+// `delegation` ({ by, chain }) is set by `delegate task`: the brief names the delegator and the
+// chain, and the prompt record says so. Without it the path is exactly `send --task`.
+function taskDispatch(address, parsedArgs, argv, deps, caller = null, delegation = null) {
   let message = deps.readStdin();
   const session = deps.resolveSessionFlag();
   deps.assertValidName(session);
@@ -140,7 +144,10 @@ function taskDispatch(address, parsedArgs, argv, deps, caller = null) {
   } else if (taskSlug) {
     deps.preflightSend(address, session);
     deps.assertNoOpenSlugClash(address, taskSlug);
-    const body = deps.composeBrief(address, message, deps.parseTaskVars(argv));
+    const briefMessage = delegation
+      ? `Delegated by ${delegation.by} (chain: ${delegation.chain.join(' -> ')}).\n\n${message}`
+      : message;
+    const body = deps.composeBrief(address, briefMessage, deps.parseTaskVars(argv));
     dispatch = () => {
       let rel;
       try { rel = deps.writeTaskBrief(address, taskSlug, body); }
@@ -175,7 +182,11 @@ function taskDispatch(address, parsedArgs, argv, deps, caller = null) {
       return dispatchedMessage;
     };
   }
-  const out = deps.cmdSend(address, dispatch, 'send', session, { kind: 'send', from: caller?.agent ?? null, caller, brief: () => briefName });
+  const prompt = {
+    kind: delegation ? 'delegate' : 'send', from: caller?.agent ?? null, caller, brief: () => briefName,
+    ...(delegation ? { delegatedBy: delegation.by } : {}),
+  };
+  const out = deps.cmdSend(address, dispatch, 'send', session, prompt);
   const meta = deps.readMeta(address);
   deps.appendDialog(address, 'router', address, dispatchedMessage !== null ? dispatchedMessage : dispatch, out.result);
   deps.printSendResult(out, address, meta, session);
@@ -183,10 +194,39 @@ function taskDispatch(address, parsedArgs, argv, deps, caller = null) {
   return { ...out, session };
 }
 
-// send / up / relay: with --json the command's result becomes one document (views/json.js).
-function sendLike(parsedArgs, run) {
+// send / up / relay / delegate: with --json the command's result becomes one document (views/json.js).
+// `address` is the node the document names (delegate's node is not the first operand); `extra` adds fields.
+function sendLike(parsedArgs, run, { address = parsedArgs._[0] ?? null, extra = null } = {}) {
   if (!jsonRequested(parsedArgs)) return run();
-  return runSendJson({ address: parsedArgs._[0] ?? null, flags: parsedArgs, run, setOutcomeSink });
+  return runSendJson({ address, flags: parsedArgs, run, setOutcomeSink, extra });
+}
+
+// Who delegates: the caller's node, or the owner ("user"). The chain is the tree path from the
+// delegator down to the addressee, both ends included: the nodes that carry the prompt copies.
+function delegationOf(caller, address) {
+  const by = caller?.agent ?? null;
+  return { by: by ?? 'user', chain: address ? treePath(by, address) : [] };
+}
+
+// `delegate task <address> --task <slug>`: send --task with provenance. The reach rule is applied
+// by dispatchCommand (refuseOutOfReach); the chain guard and the slug requirement are here.
+function delegateDispatch(parsedArgs, argv, deps, caller) {
+  const address = parsedArgs._[1];
+  if (!address) die('Usage: delegate task <address> --task <slug>   (brief body comes from stdin)', 1);
+  if (!deps.requireFlagValue('task', '--task requires a slug: delegate task <address> --task <slug>')) {
+    die('delegate task needs --task <slug>: the brief is written under that slug.', 1);
+  }
+  refuseOnOwnChain(caller, address);
+  return taskDispatch(address, parsedArgs, argv, deps, caller, delegationOf(caller, address));
+}
+
+// relay reaches a child (always below the asking node, so in reach) or a contact, which may sit
+// anywhere in the tree: an agent's contact outside its reach is refused here.
+function refuseRelayContact(caller, parsedArgs, deps) {
+  const address = parsedArgs._[0];
+  if (!caller?.agent || !address || typeof parsedArgs.to !== 'string') return;
+  const contact = ((deps.readMeta(address) || {}).contacts || []).find((c) => c.name === parsedArgs.to);
+  if (contact) refuseOutOfReach(caller, { verb: 'relay', address: contact.address, mode: 'strict' });
 }
 
 // `caller` is resolved once per invocation (state/caller.js): an invalid
@@ -197,28 +237,40 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
   const deps = { ...defaultDispatchDeps, ...overrides };
   validate(commandName, subName, parsedArgs, { readAgent: deps.readMeta });
   refuseAgentOwnerCommand(commandName, subName, parsedArgs, caller);
+  const reach = reachOf(commandName, subName, parsedArgs);
+  refuseOutOfReach(caller, reach);
+  if (commandName === 'relay') refuseRelayContact(caller, parsedArgs, deps);
+  // An agent's read without a node covers its own subtree: the command gets that scope.
+  // The owner's call stays argument-free, as before.
+  const scoped = caller?.agent && reach?.mode === 'read' && !reach.address ? [{ scope: caller.agent }] : [];
   switch (commandName) {
     case 'new': return deps.cmdNew();
     case 'send': return sendLike(parsedArgs, () => taskDispatch(parsedArgs._[0], parsedArgs, argv, deps, caller));
+    case 'delegate': {
+      const delegation = delegationOf(caller, parsedArgs._[1]);
+      return sendLike(parsedArgs, () => delegateDispatch(parsedArgs, argv, deps, caller),
+        { address: parsedArgs._[1] ?? null, extra: { delegated_by: delegation.by, chain: delegation.chain } });
+    }
     case 'up': return sendLike(parsedArgs, () => deps.cmdUp());
     case 'relay': return sendLike(parsedArgs, () => deps.cmdRelay());
-    case 'tree': return deps.cmdTree();
+    case 'tree': return deps.cmdTree(...scoped);
     case 'subtree': return deps.cmdSubtree({ caller });
     case 'status': return deps.cmdStatus();
     case 'log': return deps.cmdLog();
-    case 'cost': return subName === 'acknowledge' ? deps.cmdCostAcknowledge() : subName === 'unresolved' ? deps.cmdCostUnresolved() : deps.cmdCost();
+    case 'cost': return subName === 'acknowledge' ? deps.cmdCostAcknowledge()
+      : subName === 'unresolved' ? deps.cmdCostUnresolved(...scoped) : deps.cmdCost(...scoped);
     case 'config': return deps.cmdConfig();
-    case 'contacts': return deps.cmdContacts();
+    case 'contacts': return deps.cmdContacts(...scoped);
     case 'request-limit': return deps.cmdRequestLimit();
     case 'limits': return deps.cmdLimits();
-    case 'locks': return deps.cmdLocks();
+    case 'locks': return deps.cmdLocks(...scoped);
     case 'retire': return deps.cmdRetire();
     case 'compact': return deps.cmdCompact();
     case 'session': return deps.cmdSession();
     case 'task': return deps.cmdTask();
-    case 'runs': return deps.cmdRuns();
+    case 'runs': return deps.cmdRuns(...scoped);
     case 'migrate': return deps.cmdMigrate();
-    default: return die('Commands: new, send, up, relay, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, migrate', 1);
+    default: return die('Commands: new, send, up, relay, delegate, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, migrate', 1);
   }
 }
 

@@ -142,9 +142,9 @@ One entry of `dialog.md`:
 - The text form's "this total is a floor" warning is true when any of `unknown_cost_calls`, `orphan_unknown_cost_calls` or `root_unknown_orphans` is above 0.
 - `root_failed_births` is only filled by the unscoped form; a scoped `cost <address>` reports zeros.
 
-## send, up, relay
+## send, up, relay, delegate task
 
-`send <address>`, `up <address>` and `relay <address> --to <name>` with `--json` and stdin as usual:
+`send <address>`, `up <address>`, `relay <address> --to <name>` and `delegate task <address> --task <slug>` with `--json` and stdin as usual:
 
 ```json
 {
@@ -170,6 +170,7 @@ One entry of `dialog.md`:
 - `partial` is true when a consult answer was produced and billed but could not be fed back. `exit` is `0` in that case and `answer` is the consulted peer's reply.
 - `warnings` holds every stderr line the command wrote, in order, without leading or trailing newlines.
 - `error` is `null` on success and the failure message otherwise. The same message is on stderr.
+- `delegate task` adds two fields to the document, and no other command has them: `delegated_by` is the delegating node's address, or `"user"` for the owner; `chain` is the list of addresses from the delegator down to the addressee, both ends included (the nodes that carry the prompt copies). For `delegate task`, `address` is the addressee. Example: `"delegated_by": "root/child", "chain": ["root/child", "root/child/leaf"]`.
 
 A failure gets a document only when at least one backend call was made (the call "got far enough" to have a result). Then `exit` is nonzero, `answer` and `cost_usd` describe what the calls produced, and stderr still carries the human text. Refusals before the first call (budget, busy session, unknown agent) print no document.
 

@@ -13,6 +13,7 @@ import {
 import { withConfigMutex, tokenPid, withCellMutex } from '../../coordination/locks-core.js';
 import { lockEntries, rootLockGuardEntries, busyLabel, sessionBusyLabel } from '../locks-display.js';
 import { readMeta, updateMeta, readConfig, writeConfig, segCount, walkMeta, stamp, runsPath, readRuns, foldFailedBirthCost } from '../../coordination/meta.js';
+import { inSubtree } from '../../foundation/state.js';
 import {
   journalEntryTaints, withJournalMutex, journalEntries, warnJournalCorruption, journalCorruption,
   nodeOrphanUnknownCount, rootOrphanUnknownCount, failedBirthKnownCost, replayPendingSettlements,
@@ -39,8 +40,9 @@ export function setLocksDisplayDepsForTests({ unlinkSync: unlink = unlinkSync, c
   };
 }
 
-export function cmdLocks() {
-  if (sub === 'list') return locksList();
+// `scope` (an agent's own node): lists only that subtree when no address is given.
+export function cmdLocks({ scope = null } = {}) {
+  if (sub === 'list') return locksList(scope);
   if (sub === 'release') return locksRelease();
   if (sub === 'clear-git-orphan') return locksClearGitOrphan();
   die('Usage: locks list [address] [--json] | locks release <address> <session> --force | locks clear-git-orphan <address> --force   (a session name ending in .mutex clears that mutex\'s stranded reclaim guard; use address "(root)" for the root-level mutexes)', 1);
@@ -53,7 +55,7 @@ export function cmdLocks() {
 // (torn, or past ceiling with the owner provably gone), 'unknown'
 // (owner liveness undeterminable — the engine will NOT reclaim these on
 // its own).
-function locksList() {
+function locksList(scope = null) {
   const addressArg = args._[1];
   // Round 15: also walk addresses that have a locks/ dir but no
   // passport — a suspected-orphan BIRTH (Finding 2) leaves exactly that
@@ -64,7 +66,8 @@ function locksList() {
   // the _meta/locks root dir itself is never pushed since the root
   // carries no prefix.)
   const rootOnly = addressArg === '(root)';
-  const targets = addressArg && !rootOnly ? [addressArg] : [...new Set([...walkMeta(), ...walkMeta('', 'locks')])].sort();
+  const targets = (addressArg && !rootOnly ? [addressArg] : [...new Set([...walkMeta(), ...walkMeta('', 'locks')])].sort())
+    .filter((a) => !scope || inSubtree(scope, a));
   const rows = [];
   for (const addr of targets) {
     const entries = lockEntries(addr);

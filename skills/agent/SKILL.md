@@ -67,19 +67,20 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 
 | Command | Purpose / input |
 | --- | --- |
-| `tree [address] [--json]` | Show the whole tree or one subtree. |
+| `tree [address] [--json]` | Show the whole tree or one subtree. An agent gets its own subtree (no address) or any node inside it. |
 | `subtree [address] [--depth N] [--knowledge] [--lines N] [--json]` | Read-only: structure, state, busy, cost and open briefs of a node and its descendants; `--knowledge` adds each cell's charter head (default 40 lines), notes digest and open brief paths. An agent may ask only for itself and its descendants; the owner for any node. |
-| `status <address> [--json]` | Show passport, sessions and recent dialog. |
-| `log <address> [--n N] [--json]` | Read exchanges; `--n 0` means all. |
-| `runs [address] [--n N] [--json]` | Inspect recorded backend calls and their outcomes. |
-| `cost [address] [--json]` | Show recorded cost and unknown-cost warnings. |
-| `cost unresolved [address] [--json]` | Inspect unresolved cost records before reconciling them. |
+| `status <address> [--json]` | Show passport, sessions and recent dialog. An agent may name only itself or a node below it. |
+| `log <address> [--n N] [--json]` | Read exchanges; `--n 0` means all. Same agent rule as `status`. |
+| `runs [address] [--n N] [--json]` | Inspect recorded backend calls and their outcomes. An agent without an address gets its own subtree. |
+| `cost [address] [--json]` | Show recorded cost and unknown-cost warnings. An agent without an address gets its own subtree total. |
+| `cost unresolved [address] [--json]` | Inspect unresolved cost records before reconciling them. Same agent rule as `cost`. |
 | `send <address> [--session <name>] [--json]` | Send stdin to that node; session defaults to `main`. |
-| `up <address> [--session <name>] [--json]` | Forward stdin to its parent; a root forwards to the user without a backend call. |
+| `up <address> [--session <name>] [--json]` | Forward stdin to its parent; a root forwards to the user without a backend call. An agent may name only its own address (it forwards its own message to its parent). |
 | `relay <address> --to <child-or-contact> [--session <name>] [--json]` | Ask the peer using stdin, then feed its answer back through the caller. |
-| `contacts list [address] [--json]` | Inspect directional contact aliases. |
-| `contacts add <address> --name <alias> --peer <peer-address>` | Add an existing peer. |
-| `contacts remove <address> --name <alias>` | Remove an alias. |
+| `delegate task <address> --task <slug> [--task-var key=value ...] [--session <name>] [--json]` | Hand a brief to a node below the caller (brief body on stdin). Same as `send --task`, plus provenance: the brief and the prompt record name the delegator and the chain of nodes; `--json` adds `delegated_by` and `chain`. An agent may name only a strict descendant; the owner any node. |
+| `contacts list [address] [--json]` | Inspect directional contact aliases. An agent gets its own subtree (no address) or any node inside it. |
+| `contacts add <address> --name <alias> --peer <peer-address>` | Add an existing peer. Owner only. |
+| `contacts remove <address> --name <alias>` | Remove an alias. Owner only. |
 | `task list [address] [--json]` | Inspect open and closed briefs. |
 | `task resolve <address> <slug-or-name>` | Resolve one open brief unambiguously. |
 | `session list [address] [--json]` | Inspect session names, backend and state. |
@@ -87,17 +88,17 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 | `session close <address> <name>` | Close a session while preserving history. |
 | `compact <address> [--session <name>] [--backend-opt key=value]` | Condense the charter and create a fresh backend session; normally two calls. |
 | `retire <address>` | Make a node unwakeable; retain memory and history. |
-| `locks list [address] [--json]` | Inspect busy, stale and suspected-orphan state, including incomplete births. |
+| `locks list [address] [--json]` | Inspect busy, stale and suspected-orphan state, including incomplete births. An agent gets its own subtree (no address) or any node inside it. |
 | `config get` | Read tree-wide default limits and the tree policy. |
 | `config set [--depth-max N] [--fanout-max N] [--budget N\|off] [--hand-worker <alias>] [--policy key=value] [--prompt-journal on\|off]` | Change authorized defaults. `--prompt-journal` switches the prompt journal (see Prompt journal). `--policy` is repeatable: `agent_engine=deny\|allow` (may an agent run the engine), `agent_push=deny\|allow`, `initiative=reactive\|free`. Owner decision only. Refused on a tree below format 2 (run `migrate`). |
-| `request-limit <address> --field <field> --value <value> --reason "..."` | Record a request; it does not raise the limit. |
+| `request-limit <address> --field <field> --value <value> --reason "..."` | Record a request; it does not raise the limit. An agent may name only its own address. |
 | `limits approve <address> --field <field> --value <value>` | Apply an authorized limit change. Fields: `depth_max`, `fanout_max`, `budget_usd`. |
 | `migrate --check` | Read-only: print the tree format and the engine format. Exit 1 when a migration is needed or the tree is newer than the engine. |
 | `migrate` | Upgrade the tree to the engine's format. Refused with exit 7 while any node lock is live; a no-op when the tree is current. |
 
 Inspection commands make no backend calls, although some reconcile journals or
 lock bookkeeping. Answer from them when possible. `send`, `up`, `relay`,
-`session new` and `compact` can incur cost. Honor the user's selected node,
+`delegate task`, `session new` and `compact` can incur cost. Honor the user's selected node,
 session and spending authorization; do not create extra agents or raise limits
 to get around a refusal. New nodes use [agent-new](../agent-new/SKILL.md).
 
@@ -110,10 +111,27 @@ existing cell, else the owner (the user or the harness). Under tree policy
 from an agent will be done through delegation, not directly, so this covers the
 `--budget`, `--depth-max` and `--fanout-max` flags too), `config set`,
 `limits approve`, `migrate` (not `migrate --check`), `locks release`,
-`locks clear-git-orphan`, `cost acknowledge`, and any `--policy`. It may use
-`request-limit`, `session new`, `send`, `up`, `relay`, `compact`, `retire`,
-`contacts`, `task` and the read commands are open to an agent for now, except `subtree`, which an agent may use only for itself and its descendants. Confining the other commands to its own subtree is not built yet. This
-is a guard rail against accidents, not a security boundary: an agent with a
+`locks clear-git-orphan`, `cost acknowledge`, `contacts add`, `contacts remove`, and any `--policy`.
+
+Node reach: an agent is refused with exit 1, before the node is read, when it names a
+node outside its reach (the message names the rule). The owner is never restricted.
+- Strict descendants only, never its own node: `send`, `relay` (the asked node, and
+  the contact if `--to` names one), `delegate task`, `task open`, `task done`,
+  `task resolve`, `task list`, `retire`. `task done` on its own brief stays refused:
+  the delegator verifies the work and closes the brief.
+- Its own node or a descendant: `session new`, `session close`, `session list`, `compact`.
+- Its own node only: `up` and `request-limit`. An agent forwards its own message to its
+  parent and asks for its own limits.
+- Its own node or a descendant, refused with the `subtree` message ("is outside your
+  subtree"): `status`, `log`, `runs`, `cost`, `cost unresolved`, `tree`, `locks list`,
+  `contacts list`. Without an address, `tree`, `runs`, `cost`, `cost unresolved`,
+  `locks list` and `contacts list` cover the agent's own subtree.
+- `task list` and `session list` need an address for an agent.
+
+`subtree` has the same rule. Not confined: `config get` (tree-wide defaults, no node)
+and `migrate --check` (format only).
+
+This is a guard rail against accidents, not a security boundary: an agent with a
 shell can still edit files, and leaving its cell with `cd` makes the engine see
 the owner.
 
@@ -147,7 +165,12 @@ project repository, limited to the agent's own folder (`config set --cell-commit
 
 New briefs can render `{{variables}}` from `.agents/<address>/preamble.md`, falling
 back to `.agents/_meta/preamble.md`. Pass repeatable `--task-var key=value` only
-with `send --task` or `task open`. Missing and unused variables are refused.
+with `send --task`, `delegate task` or `task open`. Missing and unused variables are refused.
+
+`delegate task` is for handing work down the tree: the brief names the delegator
+(`user` for the owner, else the caller's node) and the chain of nodes it passes
+through, and the prompt journal copies it into each node of that chain. It waits for
+nothing and creates no node: a busy target answers with exit 7.
 `--task-file` and `--task-resume` use already-rendered rules and reject this flag.
 
 ## Prompt journal

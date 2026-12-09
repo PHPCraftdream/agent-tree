@@ -13,6 +13,7 @@ import {
 import { withConfigMutex, tokenPid, withCellMutex } from '../../coordination/locks-core.js';
 import { lockEntries, rootLockGuardEntries, busyLabel, sessionBusyLabel } from '../locks-display.js';
 import { readMeta, updateMeta, readConfig, writeConfig, segCount, walkMeta, stamp, runsPath, readRuns, foldFailedBirthCost } from '../../coordination/meta.js';
+import { inSubtree } from '../../foundation/state.js';
 import {
   journalEntryTaints, withJournalMutex, journalEntries, warnJournalCorruption, journalCorruption,
   nodeOrphanUnknownCount, rootOrphanUnknownCount, failedBirthKnownCost, replayPendingSettlements,
@@ -35,7 +36,8 @@ export function setReadDisplayDepsForTests({ journalEntries: readJournal = journ
   return () => { journalEntriesForDisplay = previous; };
 }
 
-export function cmdTree() {
+// `scope` (an agent's own node): lists that subtree when no address is given (dispatcher sets it).
+export function cmdTree({ scope = null } = {}) {
   const json = jsonRequested(args);
   const say = json ? () => {} : (line) => console.log(line);
   // Drain the settlement outbox before the journal read below (round 16):
@@ -45,7 +47,7 @@ export function cmdTree() {
   // sidecar for the next replay point and the read below still degrades
   // safely under a live mutex.
   replayPendingSettlements();
-  const root = args._[0] || null;
+  const root = scope || args._[0] || null;
   const all = walkMeta().filter((a) => !root || a === root || a.startsWith(root + '/'));
   let rootFb = { calls: 0, cost: 0 };
   let rootOrphans = 0;
@@ -231,14 +233,14 @@ export function cmdLog() {
   console.log(n === 0 ? entries.join('\n---\n') : entries.slice(-n).join('\n---\n'));
 }
 
-export function cmdRuns() {
+export function cmdRuns({ scope = null } = {}) {
   const addressArg = args._[0];
   // Keyed on runs.jsonl, NOT on the passport: a failed birth dies
   // before the passport is written, leaving a ledger for an address
   // that no longer appears in the tree. That's the one call class
   // where money was spent and no node exists — the most worth reading,
   // and previously unreachable by either form of this command.
-  const targets = addressArg ? [addressArg] : walkMeta('', 'runs.jsonl');
+  const targets = addressArg ? [addressArg] : walkMeta('', 'runs.jsonl').filter((a) => !scope || inSubtree(scope, a));
   const rows = [];
   for (const addr of targets) {
     const hasNode = !!readMeta(addr);

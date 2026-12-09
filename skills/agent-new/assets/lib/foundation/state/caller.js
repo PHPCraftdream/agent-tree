@@ -1,10 +1,10 @@
 // Who is calling the engine: the tree owner (user or harness), or one agent.
 // resolveCaller() is the only place that decides it; the dispatcher refuses owner-only
-// commands to an agent through refuseAgentOwnerCommand(). Both are a guard rail against
-// accidents, NOT a security boundary: an agent with Bash can still edit files, a
-// shell started outside its cell is the owner, and clearing the variable is enough.
-// Agents may run every other command for now; confining them to their own subtree is a
-// later task.
+// commands to an agent through refuseAgentOwnerCommand(), and node reach through
+// refuseOutOfReach(). Both are a guard rail against accidents, NOT a security boundary:
+// an agent with Bash can still edit files, a shell started outside its cell is the
+// owner, and clearing the variable is enough. Reach is the table in reachOf(); commands
+// outside it (config get, migrate --check, ...) are open to an agent.
 import { existsSync } from 'node:fs';
 import { join, relative, resolve, isAbsolute, sep } from 'node:path';
 import { die } from './errors.js';
@@ -60,8 +60,9 @@ export function resolveCaller({ env = process.env, cwd = process.cwd(), agentsRo
 
 // The owner-only command this invocation is, or null. Read from the dispatcher's own
 // parse: command, subcommand and parsed flags. `migrate --check` only reads; `request-limit`
-// stays open because it is how an agent asks for a change. `new` is owner-only as a whole
-// (any agent-created node bypasses the senior's approval), so its limit flags need no entry.
+// stays open (own node only, see reachOf) because it is how an agent asks for a change.
+// `new` is owner-only as a whole (any agent-created node bypasses the senior's approval),
+// so its limit flags need no entry.
 export function ownerOnlyName(commandName, subName, parsedArgs) {
   if (commandName === 'new') return 'new';
   if (commandName === 'config' && subName === 'set') return 'config set';
@@ -69,6 +70,7 @@ export function ownerOnlyName(commandName, subName, parsedArgs) {
   if (commandName === 'migrate' && parsedArgs.check === undefined) return 'migrate';
   if (commandName === 'locks' && (subName === 'release' || subName === 'clear-git-orphan')) return `locks ${subName}`;
   if (commandName === 'cost' && subName === 'acknowledge') return 'cost acknowledge';
+  if (commandName === 'contacts' && (subName === 'add' || subName === 'remove')) return `contacts ${subName}`;
   if (parsedArgs.policy !== undefined) return '--policy';
   return null;
 }
@@ -85,4 +87,92 @@ export function refuseAgentOwnerCommand(commandName, subName, parsedArgs, caller
   }
   die(`Refused: "${name}" is owner-only, and "${caller.agent}" is an agent (identified by ${how}). `
     + 'Ask the tree owner; to ask for a limit change, use request-limit.', 1);
+}
+
+// `scope` and every address below it: "x/y" covers "x/y" and "x/y/..." but never "x/yz".
+export function inSubtree(scope, address) {
+  return address === scope || address.startsWith(`${scope}/`);
+}
+
+// The refusal an agent gets for a node outside its subtree when it only reads (`subtree`
+// and the read commands). No-op for the owner and for a node inside the subtree.
+export function refuseOutsideSubtree(caller, address) {
+  if (!caller || !caller.agent || inSubtree(caller.agent, address)) return;
+  const how = caller.via === 'env' ? CALLER_ENV : 'its working directory';
+  die(`Refused: "${address}" is outside your subtree. "${caller.agent}" is an agent (identified by ${how}) and may read only `
+    + `itself and its descendants ("${caller.agent}" and "${caller.agent}/...").`, 1);
+}
+
+// The node a command acts on, read from the dispatcher's parse, or null when the command
+// names no node for reach. `mode`:
+//   'strict' — strict descendants only (never the agent's own node);
+//   'own'    — the agent's own node or a descendant;
+//   'self'   — the agent's own node only (up, request-limit);
+//   'read'   — own node or descendant, refused with the subtree message; with no address the
+//              dispatcher hands the command the agent's subtree as its scope.
+// `required`: an agent must name the node (a listing would show the whole tree).
+export function reachOf(commandName, subName, parsedArgs) {
+  const at = parsedArgs._;
+  const read = (verb, address) => ({ verb, address: address ?? null, mode: 'read' });
+  switch (commandName) {
+    case 'send': case 'relay': case 'retire':
+      return { verb: commandName, address: at[0] ?? null, mode: 'strict' };
+    case 'compact':
+      return { verb: commandName, address: at[0] ?? null, mode: 'own' };
+    case 'up': case 'request-limit':
+      return { verb: commandName, address: at[0] ?? null, mode: 'self' };
+    case 'delegate':
+      return subName === 'task' ? { verb: 'delegate task', address: at[1] ?? null, mode: 'strict' } : null;
+    case 'task':
+      return ['open', 'done', 'resolve', 'list'].includes(subName)
+        ? { verb: `task ${subName}`, address: at[1] ?? null, mode: 'strict', required: subName === 'list' } : null;
+    case 'session':
+      return ['new', 'close', 'list'].includes(subName)
+        ? { verb: `session ${subName}`, address: at[1] ?? null, mode: 'own', required: subName === 'list' } : null;
+    case 'tree': case 'status': case 'log': case 'runs':
+      return read(commandName, at[0]);
+    case 'cost':
+      if (subName === 'acknowledge') return null;
+      return subName === 'unresolved' ? read('cost unresolved', at[1]) : read('cost', at[0]);
+    case 'locks':
+      return subName === 'list' ? read('locks list', at[1]) : null;
+    case 'contacts':
+      return subName === 'list' ? read('contacts list', at[1]) : null;
+    default:
+      return null;
+  }
+}
+
+// Exit 1 when an agent names a node outside its reach. The owner is never restricted.
+// Runs before the node is read, so an out-of-reach address looks the same whether or not it exists.
+export function refuseOutOfReach(caller, reach) {
+  if (!caller || !caller.agent || !reach) return;
+  const { verb, address, mode = 'strict', required } = reach;
+  const agent = caller.agent;
+  if (!address) {
+    if (required) die(`Refused: "${verb}" for an agent needs a node it may reach: ${verb} <address>, where <address> is "${agent}" or a node below it.`, 1);
+    return;
+  }
+  if (mode === 'read') { refuseOutsideSubtree(caller, address); return; }
+  const how = caller.via === 'env' ? CALLER_ENV : 'its working directory';
+  if (mode === 'self') {
+    if (address === agent) return;
+    die(`Refused: "${address}" is outside your reach. "${agent}" is an agent (identified by ${how}) and "${verb}" may name only itself ("${agent}"). Ask the tree owner.`, 1);
+  }
+  const inReach = mode === 'own' ? inSubtree(agent, address) : address !== agent && inSubtree(agent, address);
+  if (inReach) return;
+  die(`Refused: "${address}" is outside your reach. "${agent}" is an agent (identified by ${how}) and "${verb}" may name only the nodes below it ("${agent}/...")`
+    + `${mode === 'own' ? ` and "${agent}" itself` : ''}. Ask the tree owner, or go through your parent with up.`, 1);
+}
+
+// A delegation goes down the tree only: refuse a target that is the caller or one of its
+// ancestors. Redundant with refuseOutOfReach's strict rule, kept as its own guard.
+export function refuseOnOwnChain(caller, address) {
+  if (!caller || !caller.agent || !address) return;
+  const segs = caller.agent.split('/');
+  for (let n = 1; n <= segs.length; n++) {
+    if (segs.slice(0, n).join('/') === address) {
+      die(`Refused: "${address}" is on your own chain upward ("${caller.agent}" and its parents). A delegation goes down the tree only.`, 1);
+    }
+  }
 }
