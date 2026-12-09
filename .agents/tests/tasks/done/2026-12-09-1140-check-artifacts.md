@@ -32,3 +32,9 @@ The one drift you found is now fixed by the parent, in the same worktree: `Comma
 Wanted: add the rule you proposed, "the unknown-command message in the dispatcher lists exactly the commands of the switch", to `dev/scripts/artifacts.js`, with a fixture test next to the other rule tests. Keep the file within the structure gate limit (it is already 287 lines, the limit is 500). Add one clause about the rule to the paragraph on `dev/docs/knowledge/tests.md` (298 lines now, limit 300; shorten something else if needed) and mention nothing new in CHANGELOG beyond the existing line.
 
 Report back on task #48: the diff in one paragraph and anything unverified.
+
+---
+
+## Report (2026-12-09 16:00)
+
+Verified by the parent: merged (706b263), planted defects found, serial suite green.
