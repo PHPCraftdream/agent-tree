@@ -71,7 +71,8 @@ export function nodeFacts(address, depth, figures, liveAddresses) {
     cost_usd: folded.cost,
     unknown_cost_calls: folded.unknown,
     open_briefs: openTaskFiles(address).length,
-    pending_limit_requests: (meta.pending_requests || []).length,
+    pending_limit_requests: (meta.pending_requests || []).filter((r) => r.kind !== 'area').length,
+    pending_area_requests: (meta.pending_requests || []).filter((r) => r.kind === 'area').length,
   };
 }
 

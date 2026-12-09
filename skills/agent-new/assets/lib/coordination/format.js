@@ -8,7 +8,7 @@ import { walkMeta, writeConfig } from './meta.js';
 import { withConfigMutex } from './locks-core.js';
 import { migrateNestedCellRepos } from '../foundation/git/legacy.js';
 
-export const ENGINE_FORMAT_VERSION = 3;
+export const ENGINE_FORMAT_VERSION = 4;
 
 // The raw file as stored. CONFIG_DEFAULTS is NOT merged here: a missing
 // format_version must stay missing, or every old tree would read as current.
@@ -64,6 +64,10 @@ export const MIGRATION_STEPS = [
   // Format 3: cells are plain folders of the project repository. Each cell's
   // own .git moves to _meta/<address>/legacy-cell.git (see foundation/git/legacy.js).
   { from: 2, to: 3, name: 'move each cell\'s nested .git aside to _meta/<address>/legacy-cell.git; stamp format_version 3', run: (addresses) => migrateNestedCellRepos(addresses) },
+  // Format 4: passports may hold pending area requests (`pending_requests` entries with kind "area",
+  // from `delegate area`). An older engine would count them as limit requests and show them as
+  // "undefined=undefined", so it must refuse the tree. Nothing on disk is rewritten.
+  { from: 3, to: 4, name: 'accept pending area requests in passports; no data rewritten; stamp format_version 4', run: () => {} },
 ];
 
 export function migrationPlan(from, to = ENGINE_FORMAT_VERSION) {
@@ -120,12 +124,14 @@ export function stampFirstBirth(address) {
 // session new). Retire, close and the read commands only commit or read.
 export function wakesANode(commandName, subName) {
   return ['new', 'send', 'up', 'relay', 'delegate', 'compact'].includes(commandName)
-    || (commandName === 'session' && subName === 'new');
+    || (commandName === 'session' && subName === 'new')
+    || (commandName === 'area' && subName === 'approve');
 }
 
 // Below format 3 a cell is still its own nested repository. Waking a node there
 // would let the shared git write into that nested .git, so the wake refuses until
-// `migrate` has moved it aside. A tree with no node has no nested cell to corrupt,
+// `migrate` has moved it aside. Format 4 (area requests) gates the same way: an
+// older-format tree is migrated before any wake, so its passports are not mixed. A tree with no node has no nested cell to corrupt,
 // so it is exempt, even when a config was written first (`config set --budget`
 // before the first birth): the first birth stamps a format 0 tree.
 export function refuseWakeOnOldTree(commandName, subName, {

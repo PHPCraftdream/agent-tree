@@ -18,6 +18,9 @@ import {
 import { setDispatchedBrief, cmdSend, preflightSend, printSendResult, cmdUp, cmdRelay, setOutcomeSink } from '../lib/lifecycle/wake.js';
 import { jsonRequested, runSendJson, parseAsks } from '../lib/views/json.js';
 import { cmdNew } from '../lib/lifecycle/birth.js';
+import { cmdDelegateArea } from '../lib/lifecycle/area/request.js';
+import { cmdArea } from '../lib/lifecycle/area/decide.js';
+import { cmdAreaList } from '../lib/lifecycle/area/list.js';
 import { cmdRetire, cmdCompact } from '../lib/lifecycle/session-lifecycle.js';
 import {
   cmdTree, cmdSubtree, cmdStatus, cmdLog, cmdCost, cmdCostAcknowledge, cmdCostUnresolved,
@@ -28,7 +31,7 @@ const readStdin = () => readFileSync(0, 'utf8').trim();
 
 export const defaultDispatchDeps = Object.freeze({
   readStdin, readMeta, appendDialog, setDispatchedBrief, cmdSend, preflightSend,
-  printSendResult, cmdNew, cmdUp, cmdRelay, cmdTree, cmdSubtree, cmdStatus, cmdLog, cmdCost,
+  printSendResult, cmdNew, cmdDelegateArea, cmdArea, cmdAreaList, cmdUp, cmdRelay, cmdTree, cmdSubtree, cmdStatus, cmdLog, cmdCost,
   cmdCostAcknowledge, cmdCostUnresolved, cmdConfig, cmdRequestLimit, cmdLimits,
   cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns, cmdRetire, cmdCompact, cmdMigrate,
   writeError: (...parts) => console.error(...parts),
@@ -247,6 +250,7 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     case 'new': return deps.cmdNew();
     case 'send': return sendLike(parsedArgs, () => taskDispatch(parsedArgs._[0], parsedArgs, argv, deps, caller));
     case 'delegate': {
+      if (subName === 'area') return deps.cmdDelegateArea({ caller });
       const delegation = delegationOf(caller, parsedArgs._[1]);
       return sendLike(parsedArgs, () => delegateDispatch(parsedArgs, argv, deps, caller),
         { address: parsedArgs._[1] ?? null, extra: { delegated_by: delegation.by, chain: delegation.chain } });
@@ -263,6 +267,7 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     case 'contacts': return deps.cmdContacts(...scoped);
     case 'request-limit': return deps.cmdRequestLimit();
     case 'limits': return deps.cmdLimits();
+    case 'area': return subName === 'list' ? deps.cmdAreaList({ caller }) : deps.cmdArea({ caller });
     case 'locks': return deps.cmdLocks(...scoped);
     case 'retire': return deps.cmdRetire();
     case 'compact': return deps.cmdCompact();
@@ -270,7 +275,7 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     case 'task': return deps.cmdTask();
     case 'runs': return deps.cmdRuns(...scoped);
     case 'migrate': return deps.cmdMigrate();
-    default: return die('Commands: new, send, up, relay, delegate, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, migrate', 1);
+    default: return die('Commands: new, send, up, relay, delegate, area, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, migrate', 1);
   }
 }
 

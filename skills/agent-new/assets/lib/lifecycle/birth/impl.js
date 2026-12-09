@@ -4,19 +4,20 @@
 // the full lower stack.
 
 import {
-  mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, unlinkSync,
+  mkdirSync, writeFileSync, readFileSync, existsSync, unlinkSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import {
   die, EngineDie, MODEL_DEFAULT, EFFORT_DEFAULT, requireFlagValue,
-  resolveBackendModule, parseBackendOpts, validateBackendOpts, backendTimeoutMs,
+  parseBackendOpts, backendTimeoutMs,
   parseLimitFieldValue, parseBudgetArg, cellDir, charterPath, notesDir, tasksDir,
   metaDir, sleepMs, shortName, args,
 } from '../../foundation/state.js';
 import {
-  readMeta, writeMeta, updateMeta, parentAddress, segCount, resolveLimit, readConfig, admitPolicyAtBirth,
+  readMeta, writeMeta, updateMeta, resolveLimit,
   recordFailedBirthOrphanCost, postCallCellRetry, appendDialog, runStart, runEnd,
 } from '../../coordination/meta.js';
+import { preflightBirth, countLiveOrReservedChildren, fanoutRefusal } from './preflight.js';
 import {
   acquireLock, releaseLock, releaseLockOrMarkSuspectedOrphan, releaseTokenChecked,
   withCellMutex, withRootMutex, MUTEX_TIMEOUT, newLockToken, acquireLifecycleMutex,
@@ -128,23 +129,6 @@ function createBirthInFlightMarker(parent, address, timeoutMsForBirth) {
     releaseTokenChecked(lifecycleMutexPath(parent), token);
   }
 }
-// Live children (have a passport) plus reserved-but-not-yet-born ones
-// (have a live `.reserving` marker and nothing else) — a fanout check
-// that only counted the former let every concurrent birth past the same
-// stale count (reproduced: fanout_max=1, six parallel `new` under one
-// parent all landed as children).
-function countLiveOrReservedChildren(parent) {
-  const dir = metaDir(parent);
-  if (!existsSync(dir)) return 0;
-  let n = 0;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    const childAddress = `${parent}/${entry.name}`;
-    if (existsSync(join(dir, entry.name, 'passport.json')) || reservationLooksLive(childAddress)) n++;
-  }
-  return n;
-}
-
 // Atomically decides AND records "this address may be born" before any
 // billed call — the fanout count and the address-dup check both race on
 // state shared with siblings, so both are settled under one short mutex
@@ -192,76 +176,43 @@ function reserveChildSlot(address, parent, config, timeoutMsForBirth) {
   return result === MUTEX_TIMEOUT ? { ok: false, reason: 'mutex-busy' } : result;
 }
 
+// `new`'s flags, read in one place. The birth takes this spec (birthNode), so `area approve`
+// births the same way without parsing flags. Backend and policy argv come from the command's argv.
+function newSpecFromFlags(address) {
+  return {
+    address,
+    role: args.role ? String(args.role) : '(role not specified)',
+    // An empty value is a usage error rather than a silent fallback to the
+    // default: `--model ""` reads as "I chose a model", and getting haiku
+    // instead is a surprise nobody is told about.
+    model: requireFlagValue('model', '--model requires a name: --model <model>') || MODEL_DEFAULT,
+    effort: requireFlagValue('effort', '--effort requires a level: --effort <level>') || EFFORT_DEFAULT,
+    forkFrom: requireFlagValue('from', '--from requires an address: --from <address>') || null,
+    backendName: requireFlagValue('backend', '--backend requires a name: --backend <name>') || 'claude',
+    backendOpts: parseBackendOpts(process.argv.slice(3)),
+    policyArgv: process.argv.slice(3),
+    limits: {
+      ...(args['depth-max'] !== undefined ? { depth_max: parseLimitFieldValue('depth_max', args['depth-max'], '--depth-max') } : {}),
+      ...(args['fanout-max'] !== undefined ? { fanout_max: parseLimitFieldValue('fanout_max', args['fanout-max'], '--fanout-max') } : {}),
+      ...(args.budget !== undefined ? { budget_usd: parseBudgetArg(args.budget) } : {}),
+    },
+  };
+}
+
 export function cmdNew() {
   const address = args._[0];
   if (!address) die('Usage: new <address> --role "..." [--model M] [--effort E] [--backend <name>] [--backend-opt key=value] [--policy key=value] [--from <address>] [--depth-max N] [--fanout-max N] [--budget N|off]  (budget is off by default)', 1);
-  if (readMeta(address)) die(`Agent "${address}" already exists.`, 1);
+  birthNode(newSpecFromFlags(address));
+}
+
+// The birth itself: preflight, budget admission, the billed call, the passport, the parent's children[].
+// `spec`: { address, role, model, effort, forkFrom, backendName, backendOpts, policyArgv, limits }.
+// Used by `new` and by `area approve` (the senior's approval, through this internal path, not the `new`
+// command guard). Returns { address, sessionId, costUsd }.
+export function birthNode(spec) {
+  const { address, role, model, effort, forkFrom, backendName, backendOpts, limits } = spec;
   const firstNodeOfTree = !treeHasNodes(); // decided before this birth writes anything
-
-  const parent = parentAddress(address);
-  const parentMeta = parent ? readMeta(parent) : null;
-  if (parent && !parentMeta) die(`Parent "${parent}" does not exist — create it first.`, 1);
-  // Mirror wake()'s retired refusal (exit 6 — permanent) BEFORE the
-  // billed birth call: a child under a retired parent could never be
-  // reached from above — every `up` from it is refused — and only the
-  // birth's price would have surfaced that.
-  // Fast-fail only: the authoritative re-check runs under the parent's
-  // lifecycle mutex right before the billed call
-  // (createBirthInFlightMarker), and that same marker is what makes a
-  // concurrent retire of the parent refuse for the whole birth.
-  if (parentMeta && parentMeta.state === 'retired') {
-    die(`Refused: parent "${parent}" is retired — cannot be woken, so a child born under it could never reach it ("up" from "${address}" would always be refused). Create "${address}" under a live parent.`, 6);
-  }
-
-  const config = readConfig();
-
-  // depth: relative to the nearest ancestor (or session root) that
-  // pinned depth_max.
-  const { value: depthMax, scopeAddress: depthScope } = resolveLimit(parent, 'depth_max', config);
-  const relDepth = segCount(address) - segCount(depthScope);
-  if (relDepth > depthMax) {
-    throw new EngineDie(`Refused: depth ${relDepth} exceeds depth_max=${depthMax} (bound at: ${depthScope || '(session)'}).\nTo ask for more: node agent-tree.js request-limit ${parent} --field depth_max --value <N> --reason "..."`, 2);
-  }
-
-  const role = args.role ? String(args.role) : '(role not specified)';
-  // An empty value is a usage error rather than a silent fallback to the
-  // default: `--model ""` reads as "I chose a model", and getting haiku
-  // instead is a surprise nobody is told about.
-  const model = requireFlagValue('model', '--model requires a name: --model <model>') || MODEL_DEFAULT;
-  const effort = requireFlagValue('effort', '--effort requires a level: --effort <level>') || EFFORT_DEFAULT;
-  const forkFrom = requireFlagValue('from', '--from requires an address: --from <address>') || null;
-
-  // Validated BEFORE the birth call: a typo must die here, not inside a
-  // billed call.
-  const backendName = requireFlagValue('backend', '--backend requires a name: --backend <name>') || 'claude';
-  resolveBackendModule(backendName);
-  const backendOpts = parseBackendOpts(process.argv.slice(3));
-  validateBackendOpts(backendName, backendOpts);
-  const { overrides: policyOverrides, policy: birthPolicy } = admitPolicyAtBirth(backendName, parent, config, process.argv.slice(3));
-
-  // Charter-injection fork, NOT a session resume. Claude Code keys a
-  // session to the cwd it was created under, and this address gets its
-  // OWN cell — resuming the source's id from here is structurally
-  // impossible, not a wording problem. Injecting curated memory
-  // (charter.md) rather than a raw transcript is also the right
-  // semantics for a NEW identity: a new address is a new agent, so it
-  // inherits distilled decisions, not a conversation. Live continuity
-  // under the SAME identity is the other, already-working path: `session
-  // new <address> <name> --from <existing-session>` (same cell, real
-  // --resume).
-  let forkCharter = '';
-  if (forkFrom) {
-    if (!readMeta(forkFrom)) die(`Cannot fork — "${forkFrom}" does not exist.`, 1);
-    // The SOURCE's charter — the new address's own starter one doesn't
-    // exist yet. An empty or still-template charter needs no special
-    // case: a fork of a blank agent simply inherits little.
-    forkCharter = existsSync(charterPath(forkFrom)) ? readFileSync(charterPath(forkFrom), 'utf8') : '';
-  }
-
-  const limits = {};
-  if (args['depth-max'] !== undefined) limits.depth_max = parseLimitFieldValue('depth_max', args['depth-max'], '--depth-max');
-  if (args['fanout-max'] !== undefined) limits.fanout_max = parseLimitFieldValue('fanout_max', args['fanout-max'], '--fanout-max');
-  if (args.budget !== undefined) limits.budget_usd = parseBudgetArg(args.budget);
+  const { parent, config, policyOverrides, birthPolicy, forkCharter } = preflightBirth(spec);
 
   const draftMeta = { address, role, parent, model, effort, children: [], contacts: [] };
   const birthMessage = forkFrom
@@ -292,7 +243,7 @@ export function cmdNew() {
     if (birthMarkerToken != null) releaseTokenChecked(birthInFlightPath(parent, address), birthMarkerToken);
     if (reservation.reason === 'dup') die(`Agent "${address}" already exists, or is being created by another process right now.`, 1);
     if (reservation.reason === 'mutex-busy') die(`"${parent || '(root)'}" is busy handling another birth reservation right now — retry shortly.`, 7);
-    throw new EngineDie(`Refused: "${parent}" already has ${reservation.count} children (live or in flight), fanout_max=${reservation.fanoutMax}.\nTo ask for more: node agent-tree.js request-limit ${parent} --field fanout_max --value <N> --reason "..."`, 2);
+    throw fanoutRefusal(parent, reservation.count, reservation.fanoutMax);
   }
   const reservationToken = reservation.token;
 
@@ -497,4 +448,5 @@ export function cmdNew() {
   // One more line, same voice — a moved .agents/ once left a
   // permanently unwakeable address.
   console.error(`[cell fixed: ${cellDir(address)} — Claude Code keys sessions to this cwd; moving .agents/ from here on orphans every session in this tree]`);
+  return { address, sessionId: out.sessionId, costUsd: out.costUsd || 0 };
 }

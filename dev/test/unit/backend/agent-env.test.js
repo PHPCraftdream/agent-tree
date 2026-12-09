@@ -89,7 +89,7 @@ test('the system prompt gains the engine paragraph only under agent_engine=allow
   const allowPrompt = systemPrompt(meta, ALLOW);
   assert.doesNotMatch(defaultPrompt, /AGENT_TREE_/);
   assert.match(allowPrompt, /node "\$AGENT_TREE_ENGINE" <command> --cwd "\$AGENT_TREE_PROJECT"/);
-  assert.match(allowPrompt, /The engine refuses these to an agent: new \(creating a node will be done through delegation, not directly\), config set, limits approve/);
+  assert.match(allowPrompt, /The engine refuses these to an agent: new \(ask with delegate area instead\), config set, limits approve/);
   assert.equal(allowPrompt.replace(/You may run this engine yourself.*?use request-limit\. /, ''), defaultPrompt);
   assert.equal(systemPrompt(meta), defaultPrompt, 'an omitted policy is the default prompt');
 });

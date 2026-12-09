@@ -6,7 +6,8 @@ export function statusLine(node) {
   const busy = node.busy_label ? ` ${node.busy_label}` : '';
   return `${INDENT.repeat(node.depth)}${node.address} (${node.role ?? 'no role'})  `
     + `[${node.state}, ${cost}, ${node.calls} calls, ${node.sessions} sessions, ${node.open_briefs} open briefs, `
-    + `${node.pending_limit_requests} pending limit requests, last used ${node.last_used ?? 'never'}]${busy}`;
+    + `${node.pending_limit_requests} pending limit requests${node.pending_area_requests ? `, ${node.pending_area_requests} pending area requests` : ''}, `
+    + `last used ${node.last_used ?? 'never'}]${busy}`;
 }
 
 // Charter head, note digests and open briefs under one node (knowledge mode only).

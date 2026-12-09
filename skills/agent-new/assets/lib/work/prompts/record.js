@@ -68,11 +68,12 @@ function placeCopy(address, folder, base, makeContent) {
 
 // Records one prompt. `from` null is the owner; `origin` (default `from`) is where the chain starts,
 // which differs only for an ASK_SIBLING consultation (origin = the child that sent `up`).
+// `chainOverride`: the explicit chain, for a message whose recipient is not a node (a root request sent to the user).
 // Returns { chain, placed, failures }, or null when recording is off or failed as a whole.
-export function recordPrompt({ kind, from = null, origin, to, session = 'main', text, slugText, brief = null, caller, delegatedBy = null, enabled = true, now = new Date() }) {
+export function recordPrompt({ kind, from = null, origin, to, session = 'main', text, slugText, brief = null, caller, delegatedBy = null, enabled = true, now = new Date(), chainOverride = null }) {
   if (!enabled) return null;
   try {
-    const chain = treePath(origin === undefined ? from : origin, to);
+    const chain = chainOverride ?? treePath(origin === undefined ? from : origin, to);
     const local = localStamp(now);
     const slug = brief ? slugOfBrief(brief) : promptSlug(slugText ?? text);
     const base = promptFileName({ time: local.time, from, to, slug });

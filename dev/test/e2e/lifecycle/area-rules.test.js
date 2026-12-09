@@ -1,0 +1,283 @@
+// Area request rules, in process (no spawned engine): decider rules, refusals that record nothing,
+// recording, list visibility, approval (owner and senior), limit re-checks, failed births, refusal.
+// Lives under e2e/lifecycle because unit/lifecycle is at its entry limit (7 entries); the spawned
+// end-to-end cases are in area-cli.test.js, same folder. Births use an injected backend
+// (birth.setBirthDeps), so nothing runs a paid call.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { sandbox, useAgentsRoot } from '../../helpers/lifecycle/fixture.js';
+
+const agentsRoot = sandbox('agent-tree-area-rules-');
+useAgentsRoot(agentsRoot);
+process.argv.push('--cwd', agentsRoot);
+const SRC = '../../../../skills/agent-new/assets/lib';
+const state = await import(`${SRC}/foundation/state.js`);
+const meta = await import(`${SRC}/coordination/meta.js`);
+const birth = await import(`${SRC}/lifecycle/birth.js`);
+const format = await import(`${SRC}/coordination/format.js`);
+const request = await import(`${SRC}/lifecycle/area/request.js`);
+const decide = await import(`${SRC}/lifecycle/area/decide.js`);
+const list = await import(`${SRC}/lifecycle/area/list.js`);
+const store = await import(`${SRC}/lifecycle/area/store.js`);
+const args = state.args;
+
+after(() => birth.setBirthDeps());
+
+const AGENT = (name) => ({ agent: name, via: 'env' });
+
+// Sets the parsed argv the commands read: positional operands and flags, keeping the tree location.
+function setArgs(positional, flags = {}) {
+  for (const key of Object.keys(args)) {
+    if (!['_', 'agents-root', 'cwd'].includes(key)) delete args[key];
+  }
+  args._ = positional;
+  Object.assign(args, flags);
+}
+
+// The exit code a call dies with (null when it returned normally).
+function exitOf(fn) {
+  try { fn(); } catch (error) { return { code: error.code, message: error.message }; }
+  return null;
+}
+
+function capture(fn) {
+  const lines = [];
+  const log = console.log;
+  console.log = (...parts) => lines.push(parts.join(' '));
+  try { fn(); } finally { console.log = log; }
+  return lines.join('\n');
+}
+
+function node(address, extra = {}) {
+  const i = address.lastIndexOf('/');
+  const parent = i === -1 ? null : address.slice(0, i);
+  meta.writeMeta(address, {
+    address, role: `role of ${address}`, parent, children: [], contacts: [], limits: {}, pending_requests: [],
+    state: 'live',
+    ledger: { calls: 1, cost_usd: 0, unknown_cost_calls: 0, last_cache_read_tokens: 0, failed_calls: 0 },
+    sessions: {
+      main: {
+        id: `${address}-session`, title: 'main', backend: 'claude', created: '2026-12-09T00:00:00.000Z',
+        last_used: '2026-12-09T00:00:00.000Z', calls: 1, cost_usd: 0, unknown_cost_calls: 0,
+        last_cache_read_tokens: 0, failed_calls: 0, history: [], state: 'open',
+      },
+    },
+    ...extra,
+  });
+}
+
+function config(extra) {
+  meta.writeConfig({ depth_max: 4, fanout_max: 6, budget_usd: null, ...extra });
+}
+
+// Every prompt copy in a node's cell, as text.
+function promptCopies(address) {
+  const found = [];
+  const walk = (dir) => {
+    if (!existsSync(dir)) return;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (entry.name.endsWith('.md')) found.push(readFileSync(path, 'utf8'));
+    }
+  };
+  walk(join(agentsRoot, ...address.split('/'), 'prompts'));
+  return found;
+}
+
+function pendingOf(address) {
+  return meta.readMeta(address).pending_requests;
+}
+
+// A backend double that answers a birth without any call.
+function bornBy(result) {
+  birth.setBirthDeps({ backendCall: () => result });
+}
+const BORN = { isError: false, result: 'born', sessionId: 'born-session', costUsd: 0.5, costAvailable: true };
+
+test('the area commands are wired: flags, reach and the wake gate', () => {
+  assert.deepEqual(state.COMMAND_FLAGS.delegate.area, ['role', 'model', 'effort', 'from', 'reason', 'json']);
+  assert.deepEqual(Object.keys(state.COMMAND_FLAGS.area).sort(), ['approve', 'list', 'refuse']);
+  assert.deepEqual(state.reachOf('delegate', 'area', { _: ['area', 'x/y'] }), { verb: 'delegate area', address: 'x/y', mode: 'strict' });
+  assert.equal(state.reachOf('area', 'approve', { _: ['approve', 'x/y'] }).mode, 'strict');
+  assert.equal(state.reachOf('area', 'list', { _: ['list'] }).mode, 'self');
+  assert.equal(format.wakesANode('area', 'approve'), true);
+  assert.equal(format.wakesANode('area', 'list'), false);
+  assert.equal(format.ENGINE_FORMAT_VERSION, 4);
+  assert.equal(format.MIGRATION_STEPS.at(-1).to, 4);
+  assert.equal(format.refuseWakeOnOldTree('area', 'list', { readFormat: () => 3, hasNodes: () => true }), undefined);
+  assert.equal(exitOf(() => format.refuseWakeOnOldTree('area', 'approve', { readFormat: () => 3, hasNodes: () => true })).code, 1);
+});
+
+test('decider rules: the owner always; an agent only as the direct senior, never its own request', () => {
+  node('dr'); node('dr/c'); node('dr/c/leaf'); node('dr/d');
+  assert.equal(store.assertMayDecide(null, 'dr/c/leaf', 'approve'), 'dr/c');
+  assert.equal(store.assertMayDecide(AGENT('dr'), 'dr/c/leaf', 'approve'), 'dr/c');
+  assert.equal(exitOf(() => store.assertMayDecide(AGENT('dr/c'), 'dr/c/leaf', 'approve'))?.code, 1);
+  assert.equal(exitOf(() => store.assertMayDecide(AGENT('dr/d'), 'dr/c/leaf', 'approve'))?.code, 1);
+  assert.equal(exitOf(() => store.assertMayDecide(AGENT('dr'), 'dr', 'refuse'))?.code, 1);
+});
+
+test('delegate area refuses what new would refuse, and records nothing', () => {
+  config({ depth_max: 4, fanout_max: 6 });
+  node('rf'); node('rf/c');
+  setArgs(['area', 'rf/z'], { role: 'r' });
+  assert.equal(exitOf(() => request.cmdDelegateArea({ caller: null }))?.code, 1, 'owner');
+  setArgs(['area', 'rf/c/x'], { role: 'r' });
+  assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('rf') }))?.code, 1, 'not a direct child');
+  setArgs(['area', 'rf/z']);
+  assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('rf') }))?.code, 1, 'no role');
+  setArgs(['area', 'rf/c'], { role: 'r' });
+  assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('rf') }))?.code, 1, 'exists');
+  setArgs(['area', 'rf/z'], { role: 'r', from: 'rf/c' });
+  config({ depth_max: 1 });
+  assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('rf') }))?.code, 2, 'depth_max');
+  config({ depth_max: 4, fanout_max: 1 });
+  assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('rf') }))?.code, 2, 'fanout_max (rf/c counts)');
+  config({ depth_max: 4, fanout_max: 6 });
+  node('rf/r', { state: 'retired' });
+  setArgs(['area', 'rf/r/x'], { role: 'r' });
+  assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('rf/r') }))?.code, 6, 'retired parent');
+  node('other');
+  setArgs(['area', 'rf/z'], { role: 'r', from: 'other' });
+  assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('rf') }))?.code, 1, 'charter source outside the subtree');
+  assert.deepEqual(pendingOf('rf'), []);
+  assert.deepEqual(pendingOf('rf/r'), []);
+});
+
+test('a valid request is recorded in the requester passport, journaled, and exits 5', () => {
+  config({ depth_max: 4, fanout_max: 6 });
+  node('rq');
+  setArgs(['area', 'rq/n'], { role: 'parser', model: 'sonnet', effort: 'medium', reason: 'load' });
+  assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('rq') }))?.code, 5);
+  const [entry] = pendingOf('rq');
+  assert.equal(entry.kind, 'area');
+  assert.equal(entry.address, 'rq/n');
+  assert.equal(entry.role, 'parser');
+  assert.equal(entry.model, 'sonnet');
+  assert.equal(entry.effort, 'medium');
+  assert.equal(entry.source, null);
+  assert.equal(entry.reason, 'load');
+  assert.equal(entry.requester, 'rq');
+  assert.equal(typeof entry.time, 'string');
+  const copies = promptCopies('rq').join('\n');
+  assert.match(copies, /^- kind: area_request$/m);
+  assert.match(copies, /^- to: user$/m, 'a top-level requester is answered by the user');
+  assert.match(copies, /^- chain: rq$/m);
+  assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('rq') }))?.code, 1, 'a second request for the same address');
+});
+
+test('area list: an agent sees its own and its direct children\'s requests; the owner sees all', () => {
+  config({ depth_max: 4, fanout_max: 6 });
+  node('ls'); node('ls/c'); node('ls/c/leaf'); node('ls/d');
+  setArgs(['area', 'ls/e'], { role: 'e' });
+  assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('ls') }))?.code, 5);
+  setArgs(['area', 'ls/c/n1'], { role: 'n1' });
+  assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('ls/c') }))?.code, 5);
+  setArgs(['area', 'ls/c/leaf/n2'], { role: 'n2' });
+  assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('ls/c/leaf') }))?.code, 5);
+
+  setArgs(['list'], { json: true });
+  const own = JSON.parse(capture(() => list.cmdAreaList({ caller: AGENT('ls') })));
+  assert.equal(own.schema, 1);
+  assert.deepEqual(own.requests.map((r) => r.address).sort(), ['ls/c/n1', 'ls/e']);
+  assert.equal(own.requests.find((r) => r.address === 'ls/c/n1').may_decide, true);
+  assert.equal(own.requests.find((r) => r.address === 'ls/e').may_decide, false);
+
+  const leafView = JSON.parse(capture(() => list.cmdAreaList({ caller: AGENT('ls/d') })));
+  assert.deepEqual(leafView.requests, []);
+
+  const all = JSON.parse(capture(() => list.cmdAreaList({ caller: null })));
+  assert.deepEqual(all.requests.map((r) => r.address).sort(), ['ls/c/leaf/n2', 'ls/c/n1', 'ls/e']);
+  assert.ok(all.requests.every((r) => r.may_decide === true));
+});
+
+test('approval by the owner births the node under the requester and removes the request', () => {
+  config({ depth_max: 4, fanout_max: 6 });
+  bornBy(BORN);
+  node('ap');
+  setArgs(['area', 'ap/n'], { role: 'helper' });
+  assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('ap') }))?.code, 5);
+  setArgs(['approve', 'ap/n']);
+  decide.cmdArea({ caller: null });
+  const born = meta.readMeta('ap/n');
+  assert.equal(born.parent, 'ap');
+  assert.equal(born.role, 'helper');
+  assert.equal(born.born_from, 'new');
+  assert.deepEqual(pendingOf('ap'), []);
+  const copies = promptCopies('ap').join('\n');
+  assert.match(copies, /^- kind: area_decision$/m);
+  assert.match(copies, /Outcome: approved/);
+  birth.setBirthDeps();
+});
+
+test('approval by the senior agent uses the internal birth path; the requester cannot approve its own request', () => {
+  config({ depth_max: 4, fanout_max: 6 });
+  bornBy(BORN);
+  node('sn'); node('sn/m');
+  setArgs(['area', 'sn/m/n'], { role: 'x' });
+  assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('sn/m') }))?.code, 5);
+  setArgs(['approve', 'sn/m/n']);
+  assert.equal(exitOf(() => decide.cmdArea({ caller: AGENT('sn/m') }))?.code, 1, 'own request');
+  decide.cmdArea({ caller: AGENT('sn') });
+  assert.equal(meta.readMeta('sn/m/n').parent, 'sn/m');
+  assert.deepEqual(pendingOf('sn/m'), []);
+  birth.setBirthDeps();
+});
+
+test('approval re-checks the limits: a lowered depth_max refuses it and keeps the request', () => {
+  config({ depth_max: 4, fanout_max: 6 });
+  birth.setBirthDeps({ backendCall: () => { throw new Error('backend must not run'); } });
+  node('lm');
+  setArgs(['area', 'lm/n'], { role: 'n' });
+  assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('lm') }))?.code, 5);
+  config({ depth_max: 1 });
+  setArgs(['approve', 'lm/n']);
+  assert.equal(exitOf(() => decide.cmdArea({ caller: null }))?.code, 2);
+  assert.equal(pendingOf('lm').length, 1);
+  assert.equal(meta.readMeta('lm/n'), null);
+  config({ depth_max: 4 });
+  birth.setBirthDeps();
+});
+
+test('a failed birth leaves the request pending and creates no node', () => {
+  config({ depth_max: 4, fanout_max: 6 });
+  bornBy({ ...BORN, isError: true, result: 'stub failed' });
+  node('fb');
+  setArgs(['area', 'fb/n'], { role: 'n' });
+  assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('fb') }))?.code, 5);
+  setArgs(['approve', 'fb/n']);
+  assert.equal(exitOf(() => decide.cmdArea({ caller: null }))?.code, 4);
+  assert.equal(pendingOf('fb').length, 1);
+  assert.equal(meta.readMeta('fb/n'), null);
+  birth.setBirthDeps();
+});
+
+test('refusal removes the request, journals the decision, and creates no node', () => {
+  config({ depth_max: 4, fanout_max: 6 });
+  node('rj');
+  setArgs(['area', 'rj/n'], { role: 'n' });
+  assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('rj') }))?.code, 5);
+  setArgs(['refuse', 'rj/n'], { reason: 'not needed' });
+  decide.cmdArea({ caller: null });
+  assert.deepEqual(pendingOf('rj'), []);
+  assert.equal(meta.readMeta('rj/n'), null);
+  const copies = promptCopies('rj').join('\n');
+  assert.match(copies, /^- kind: area_decision$/m);
+  assert.match(copies, /Reason: not needed. Outcome: refused/);
+  setArgs(['approve', 'rj/zz']);
+  assert.equal(exitOf(() => decide.cmdArea({ caller: null }))?.code, 3, 'no pending request');
+});
+
+test('depth_max boundary: a node at exactly depth_max is allowed, one deeper is refused', () => {
+  config({ depth_max: 2, fanout_max: 6 });
+  node('db');
+  setArgs(['area', 'db/x'], { role: 'x' });
+  assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('db') }))?.code, 5, 'depth 2 of 2');
+  node('db/x');
+  setArgs(['area', 'db/x/y'], { role: 'y' });
+  assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('db/x') }))?.code, 2, 'depth 3 of 2');
+  config({ depth_max: 4 });
+});

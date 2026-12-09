@@ -82,8 +82,8 @@ export function refuseAgentOwnerCommand(commandName, subName, parsedArgs, caller
   if (!name) return;
   const how = caller.via === 'env' ? `${CALLER_ENV}` : 'its working directory';
   if (name === 'new') {
-    die(`Refused: an agent cannot create a node. "${caller.agent}" is an agent (identified by ${how}); creating a node from an agent will be done through delegation, not directly. `
-      + 'Ask the tree owner, or use request-limit for a limit change.', 1);
+    die(`Refused: an agent cannot create a node. "${caller.agent}" is an agent (identified by ${how}); ask for a node directly below it with `
+      + '"delegate area <address> --role ...", and its senior decides. Use request-limit for a limit change.', 1);
   }
   die(`Refused: "${name}" is owner-only, and "${caller.agent}" is an agent (identified by ${how}). `
     + 'Ask the tree owner; to ask for a limit change, use request-limit.', 1);
@@ -122,7 +122,13 @@ export function reachOf(commandName, subName, parsedArgs) {
     case 'up': case 'request-limit':
       return { verb: commandName, address: at[0] ?? null, mode: 'self' };
     case 'delegate':
+      if (subName === 'area') return { verb: 'delegate area', address: at[1] ?? null, mode: 'strict' };
       return subName === 'task' ? { verb: 'delegate task', address: at[1] ?? null, mode: 'strict' } : null;
+    // `area list` names the caller itself (its own view); approve and refuse name a node the caller must senior.
+    case 'area':
+      if (subName === 'list') return { verb: 'area list', address: at[1] ?? null, mode: 'self' };
+      return ['approve', 'refuse'].includes(subName)
+        ? { verb: `area ${subName}`, address: at[1] ?? null, mode: 'strict', required: true } : null;
     case 'task':
       return ['open', 'done', 'resolve', 'list'].includes(subName)
         ? { verb: `task ${subName}`, address: at[1] ?? null, mode: 'strict', required: subName === 'list' } : null;

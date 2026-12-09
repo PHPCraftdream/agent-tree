@@ -111,7 +111,12 @@ test('reachOf names the node each command acts on, its mode, and null for the co
   assert.deepEqual(reachOf('locks', 'list', { _: ['list'] }), { verb: 'locks list', address: null, mode: 'read' });
   assert.equal(reachOf('cost', 'acknowledge', { _: ['acknowledge'] }), null);
   assert.equal(reachOf('contacts', 'add', { _: ['add', 'a/b'] }), null, 'owner-only, refused before reach');
-  assert.equal(reachOf('delegate', 'area', { _: ['area', 'a/b'] }), null);
+  assert.deepEqual(reachOf('delegate', 'area', { _: ['area', 'a/b'] }), { verb: 'delegate area', address: 'a/b', mode: 'strict' });
+  assert.deepEqual(reachOf('area', 'list', { _: ['list', 'a/b'] }), { verb: 'area list', address: 'a/b', mode: 'self' });
+  assert.deepEqual(reachOf('area', 'list', { _: ['list'] }), { verb: 'area list', address: null, mode: 'self' });
+  assert.deepEqual(reachOf('area', 'approve', { _: ['approve', 'a/b/x'] }), { verb: 'area approve', address: 'a/b/x', mode: 'strict', required: true });
+  assert.deepEqual(reachOf('area', 'refuse', { _: ['refuse', 'a/b/x'] }), { verb: 'area refuse', address: 'a/b/x', mode: 'strict', required: true });
+  assert.equal(reachOf('area', 'bogus', { _: ['bogus', 'a/b'] }), null);
 });
 
 for (const [command, sub, positional, flags] of STRICT) {
@@ -283,7 +288,10 @@ test('delegate flags: task, task-var, session and json only; unknown subcommands
   assert.deepEqual(COMMAND_FLAGS.delegate.task, ['task', 'task-var', 'session', 'json']);
   assert.doesNotThrow(() => validateCommandFlags('delegate', 'task', parseArgs(['task', 'a', '--task', 's', '--json'])));
   assert.throws(() => validateCommandFlags('delegate', 'task', parseArgs(['task', 'a', '--reason', 'x'])), /Unknown flag --reason/);
-  assert.throws(() => validateCommandFlags('delegate', 'area', parseArgs(['area', 'a'])), /Unknown subcommand "area" for "delegate"/);
+  assert.throws(() => validateCommandFlags('delegate', 'bogus', parseArgs(['bogus', 'a'])), /Unknown subcommand "bogus" for "delegate"/);
+  assert.doesNotThrow(() => validateCommandFlags('delegate', 'area', parseArgs(['area', 'a', '--role', 'r', '--reason', 'x'])));
+  assert.doesNotThrow(() => validateCommandFlags('delegate', 'area', parseArgs(['area', 'a', '--json'])));
+  assert.throws(() => validateCommandFlags('delegate', 'area', parseArgs(['area', 'a', '--task', 's'])), /Unknown flag --task/);
 });
 
 test('promptHeader names the delegator only when there is one', () => {

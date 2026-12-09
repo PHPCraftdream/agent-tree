@@ -110,14 +110,15 @@ test('a nested repo that cannot be moved is refused with the cause, and the cell
   assert.equal(existsSync(gitDirOf('r2')), false);
 });
 
-test('the format 2 -> 3 step is registered from 2 to 3 and stamps ENGINE_FORMAT_VERSION', () => {
-  assert.equal(ENGINE_FORMAT_VERSION, 3);
+test('the format 2 -> 3 and 3 -> 4 steps are registered; ENGINE_FORMAT_VERSION is 4', () => {
+  assert.equal(ENGINE_FORMAT_VERSION, 4);
   assert.ok(MIGRATION_STEPS.some((step) => step.from === 2 && step.to === 3));
+  assert.ok(MIGRATION_STEPS.some((step) => step.from === 3 && step.to === 4));
 });
 
-test('a tree below format 3 refuses every command that wakes a node, and only those', () => {
+test('a tree below the engine format refuses every command that wakes a node, and only those', () => {
   const old2 = { readFormat: () => 2, hasNodes: () => true };
-  for (const [command, sub] of [['send', undefined], ['up', undefined], ['relay', undefined], ['new', undefined], ['compact', undefined], ['session', 'new']]) {
+  for (const [command, sub] of [['send', undefined], ['up', undefined], ['relay', undefined], ['new', undefined], ['compact', undefined], ['session', 'new'], ['area', 'approve']]) {
     assert.throws(() => refuseWakeOnOldTree(command, sub, old2),
       (error) => error.code === 1 && /"migrate --check", then "migrate"/.test(error.message), `${command} ${sub ?? ''}`);
   }
