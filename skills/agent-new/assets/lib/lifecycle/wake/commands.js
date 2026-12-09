@@ -116,7 +116,7 @@ export function consultPeer(askerAddress, targetAddress, label, question, callKi
 
   preflightSend(askerAddress, session);
 
-  const sOut = cmdSend(targetAddress, sQuestion, callKind, 'main', record);
+  const sOut = cmdSend(targetAddress, sQuestion, callKind, 'main', record ? { ...record, slugText: question } : null);
   appendDialog(targetAddress, askerAddress, targetAddress, sQuestion, sOut.result);
 
   const followup = `Answer from ${label}: ${sOut.result}`;
@@ -151,7 +151,8 @@ export function cmdUp(messageOverride) {
   const parent = meta.parent;
   const senderShort = shortName(address);
   const envelope = `[from: ${address} -> to: ${parent}]\n${message}`;
-  let out = cmdSend(parent, envelope, 'up', session, { kind: 'up', from: address });
+  // slugText: the file name describes the message, not the routing envelope in front of it.
+  let out = cmdSend(parent, envelope, 'up', session, { kind: 'up', from: address, slugText: message });
   appendDialog(parent, address, parent, envelope, out.result);
 
   const m = out.result.match(/^ASK_SIBLING\(([^)]+)\):\s*(.+)/m);

@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { localStamp, endpointName, promptSlug, slugOfBrief, promptFileName } from '../../../../skills/agent-new/assets/lib/work/prompts/layout.js';
+import {
+  localStamp, endpointName, promptSlug, slugOfBrief, promptFileName, collectPromptFiles,
+} from '../../../../skills/agent-new/assets/lib/work/prompts/layout.js';
 import { treePath } from '../../../../skills/agent-new/assets/lib/work/prompts/chain.js';
 import { freeName, promptHeader, recordPrompt } from '../../../../skills/agent-new/assets/lib/work/prompts/record.js';
 
@@ -85,3 +87,37 @@ test('promptHeader lists the fields, and the copies-not-written line only when s
 test('recordPrompt with the journal off writes nothing and returns null', () => {
   assert.equal(recordPrompt({ kind: 'send', to: 'root', text: 'hi', enabled: false }), null);
 });
+
+// The reader behind `subtree --knowledge`: a damaged prompts/ never makes it throw.
+function withTempCell(fn) {
+  const cell = mkdtempSync(join(tmpdir(), 'prompt-journal-reader-'));
+  try { return fn(join(cell, 'prompts')); } finally { rmSync(cell, { recursive: true, force: true }); }
+}
+
+test('reader: a prompts entry that is a file, not a folder, lists no prompts', () => withTempCell((prompts) => {
+  writeFileSync(prompts, 'a file where the folder should be');
+  assert.deepEqual(collectPromptFiles(prompts), []);
+}));
+
+test('reader: a missing prompts folder lists no prompts', () => withTempCell((prompts) => {
+  assert.deepEqual(collectPromptFiles(prompts), []);
+}));
+
+test('reader: an unreadable subfolder is skipped; the readable prompts are still listed, oldest first', () => withTempCell((prompts) => {
+  mkdirSync(join(prompts, '2026-11', '30'), { recursive: true });
+  writeFileSync(join(prompts, '2026-11', '30', '09-00-00-user-to-root-a.md'), 'x');
+  mkdirSync(join(prompts, '2026-12', '09'), { recursive: true });
+  writeFileSync(join(prompts, '2026-12', '09', '16-59-35-user-to-root-b.md'), 'y');
+  const denied = (dir, opts) => {
+    if (dir.endsWith(join('2026-11', '30'))) {
+      const error = new Error('EACCES: permission denied');
+      error.code = 'EACCES';
+      throw error;
+    }
+    return readdirSync(dir, opts);
+  };
+  const files = collectPromptFiles(prompts, denied);
+  assert.deepEqual(files.map((f) => f.slice(prompts.length + 1).split(/[\\/]/).join('/')), ['2026-12/09/16-59-35-user-to-root-b.md']);
+  // Without the injected failure the same tree lists both, oldest first.
+  assert.equal(collectPromptFiles(prompts).length, 2);
+}));

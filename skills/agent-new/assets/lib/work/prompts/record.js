@@ -68,12 +68,12 @@ function placeCopy(address, folder, base, makeContent) {
 // Records one prompt. `from` null is the owner; `origin` (default `from`) is where the chain starts,
 // which differs only for an ASK_SIBLING consultation (origin = the child that sent `up`).
 // Returns { chain, placed, failures }, or null when recording is off or failed as a whole.
-export function recordPrompt({ kind, from = null, origin, to, session = 'main', text, brief = null, caller, enabled = true, now = new Date() }) {
+export function recordPrompt({ kind, from = null, origin, to, session = 'main', text, slugText, brief = null, caller, enabled = true, now = new Date() }) {
   if (!enabled) return null;
   try {
     const chain = treePath(origin === undefined ? from : origin, to);
     const local = localStamp(now);
-    const slug = brief ? slugOfBrief(brief) : promptSlug(text);
+    const slug = brief ? slugOfBrief(brief) : promptSlug(slugText ?? text);
     const base = promptFileName({ time: local.time, from, to, slug });
     let who = caller;
     if (who === undefined) {

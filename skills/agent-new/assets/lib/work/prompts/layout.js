@@ -1,6 +1,6 @@
 // Prompt journal names: prompts/YYYY-MM/DD/HH-MM-SS-<from>-to-<to>-<slug>.md inside a cell.
 // Dates and times are local; the header carries the ISO time with its UTC offset.
-import { existsSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { cellDir } from '../../foundation/state.js';
 
@@ -53,13 +53,22 @@ export function promptDir(address, folder) {
   return join(cellDir(address), 'prompts', ...folder.split('/'));
 }
 
-// Every prompt file of a cell, oldest first (folder names sort by date, times within a day by name).
-export function listPromptFiles(address) {
-  const root = join(cellDir(address), 'prompts');
-  if (!existsSync(root)) return [];
+// One folder listing. A missing, non-directory or unreadable folder counts as empty: a damaged
+// cell must not make a read-only command fail.
+export function readFolder(dir, readDir = readdirSync) {
+  try {
+    return readDir(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+}
+
+// Every prompt file under `root`, oldest first (folder names sort by date, times within a day by name).
+// Entries that cannot be read are skipped, not reported as errors.
+export function collectPromptFiles(root, readDir = readdirSync) {
   const rel = [];
   const walk = (dir, prefix) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    for (const entry of readFolder(dir, readDir)) {
       const name = prefix ? `${prefix}/${entry.name}` : entry.name;
       if (entry.isDirectory()) walk(join(dir, entry.name), name);
       else if (entry.isFile() && entry.name.endsWith('.md') && !entry.name.startsWith('.')) rel.push(name);
@@ -67,4 +76,8 @@ export function listPromptFiles(address) {
   };
   walk(root, '');
   return rel.sort().map((name) => join(root, ...name.split('/')));
+}
+
+export function listPromptFiles(address) {
+  return collectPromptFiles(join(cellDir(address), 'prompts'));
 }
