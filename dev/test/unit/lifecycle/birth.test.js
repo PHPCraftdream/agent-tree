@@ -55,6 +55,40 @@ test('birth admission validates usage, parents, limits, and backend names before
   }
 });
 
+test('birth with --policy: the override is stored, handed to the birth call, and a bad key dies before billing', async () => {
+  const address = 'birth-policy';
+  const format = await import('../../../../skills/agent-new/assets/lib/coordination/format.js?birth-format-unit');
+  const oldArgv = process.argv;
+  const oldArgs = { _: state.args._, role: state.args.role, backend: state.args.backend };
+  const seen = [];
+  try {
+    meta.writeConfig({ ...meta.readConfig(), format_version: format.ENGINE_FORMAT_VERSION }); // a policy needs the engine's format
+    birth.setBirthDeps({ backendCall: (_meta, _message, opts) => {
+      seen.push(opts.policy);
+      return { isError: false, result: 'born', sessionId: 'policy-session', costUsd: 0, costAvailable: true };
+    } });
+    state.args._ = [address];
+    state.args.role = 'policy';
+    state.args.backend = 'claude';
+    process.argv = [...oldArgv, '--policy', 'agent_engine=allow', '--policy', 'initiative=free'];
+    birth.cmdNew();
+    assert.deepEqual(seen[0], { agent_engine: 'allow', agent_push: 'deny', initiative: 'free' });
+    assert.deepEqual(meta.readMeta(address).policy, { agent_engine: 'allow', initiative: 'free' });
+    process.argv = [...oldArgv, '--policy', 'bogus=allow'];
+    state.args._ = [address + '/bad'];
+    assert.throws(() => birth.cmdNew(), (e) => e instanceof state.EngineDie && e.code === 1 && /Unknown policy key "bogus"/.test(e.message));
+    assert.equal(seen.length, 1, 'the refused birth never reached the backend');
+    assert.equal(meta.readMeta(address + '/bad'), null);
+  } finally {
+    birth.setBirthDeps();
+    process.argv = oldArgv;
+    state.args._ = oldArgs._;
+    state.args.role = oldArgs.role;
+    if (oldArgs.backend === undefined) delete state.args.backend;
+    else state.args.backend = oldArgs.backend;
+  }
+});
+
 test('birth executes a complete root birth with an injected backend', () => {
   const address = 'birth-direct';
   const oldArgs = state.args._;
@@ -287,11 +321,11 @@ function capturedErrors(fn) {
   return lines;
 }
 
-test('the first birth into an empty tree stamps format 1', () => {
+test('the first birth into an empty tree stamps the engine format', () => {
   emptyTree();
   rootBirth('stamp-first', 'stamp-session-1');
-  assert.equal(storedFormat(), 1);
-  assert.equal(format.readTreeFormat(), 1);
+  assert.equal(storedFormat(), format.ENGINE_FORMAT_VERSION);
+  assert.equal(format.readTreeFormat(), format.ENGINE_FORMAT_VERSION);
 });
 
 test('a birth into a tree that already has nodes does not stamp it', () => {
@@ -305,11 +339,11 @@ test('a birth into a tree that already has nodes does not stamp it', () => {
   assert.equal(format.readTreeFormat(), 0);
 });
 
-test('later births keep an already stamped tree at format 1', () => {
+test('later births keep an already stamped tree at the engine format', () => {
   emptyTree();
   rootBirth('stamp-again-a', 'stamp-session-3');
   rootBirth('stamp-again-b', 'stamp-session-4');
-  assert.equal(storedFormat(), 1);
+  assert.equal(storedFormat(), format.ENGINE_FORMAT_VERSION);
 });
 
 test('a failed stamp is reported on stderr and never thrown', () => {

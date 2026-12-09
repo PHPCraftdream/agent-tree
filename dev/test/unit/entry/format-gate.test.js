@@ -1,15 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EngineDie } from '../../../../skills/agent-new/assets/lib/foundation/state.js';
-import { checkTreeFormat } from '../../../../skills/agent-new/assets/lib/coordination/format.js';
+import { checkTreeFormat, ENGINE_FORMAT_VERSION } from '../../../../skills/agent-new/assets/lib/coordination/format.js';
 import { dispatch } from '../../../../skills/agent-new/assets/commands/dispatch.js';
+
+// Every tree-format value here is derived from the engine constant, so a format bump cannot flip a case.
+const NEWER = ENGINE_FORMAT_VERSION + 1;
 
 test('a tree newer than the engine refuses every command with exit 1, except migrate', () => {
   for (const command of ['tree', 'send', 'config', 'locks']) {
-    assert.throws(() => checkTreeFormat(command, { readFormat: () => 2, writeError: () => assert.fail('no stderr') }),
+    assert.throws(() => checkTreeFormat(command, { readFormat: () => NEWER, writeError: () => assert.fail('no stderr') }),
       (error) => error instanceof EngineDie && error.code === 1 && /newer than this engine/.test(error.message));
   }
-  assert.doesNotThrow(() => checkTreeFormat('migrate', { readFormat: () => 2 }));
+  assert.doesNotThrow(() => checkTreeFormat('migrate', { readFormat: () => NEWER }));
 });
 
 test('a tree older than the engine runs with one stderr line pointing to migrate', () => {
@@ -30,7 +33,7 @@ test('an empty project with format 0 prints nothing from the gate', () => {
 
 test('a current tree and the migrate command stay silent', () => {
   const lines = [];
-  checkTreeFormat('tree', { readFormat: () => 1, writeError: (line) => lines.push(line) });
+  checkTreeFormat('tree', { readFormat: () => ENGINE_FORMAT_VERSION, isEmpty: () => false, writeError: (line) => lines.push(line) });
   checkTreeFormat('migrate', { readFormat: () => 0, writeError: (line) => lines.push(line) });
   assert.deepEqual(lines, []);
 });

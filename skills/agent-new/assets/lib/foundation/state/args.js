@@ -2,6 +2,7 @@ import { writeFileSync, renameSync } from 'node:fs';
 import { join, resolve as pathResolve } from 'node:path';
 import { discoverBackends } from './registry.js';
 import { EngineDie, die } from './errors.js';
+import { POLICY_DEFAULTS } from './policy.js';
 export { EngineDie, die } from './errors.js';
 
 // command/sub read here, ahead of their COMMAND_FLAGS-adjacent home below,
@@ -46,7 +47,8 @@ export const CELL_MUTEX_STALE_MS = 2 * 60 * 1000;
 // the spend cap is opt-in (`config set --budget N`, or `--budget N` on `new`).
 // null means "no cap" everywhere it's read — never treat as 0 (refuses every
 // call).
-export const CONFIG_DEFAULTS = { depth_max: 4, fanout_max: 6, budget_usd: null, hand_worker: 'hl' };
+// policy: tree-wide agent permissions (state/policy.js). Nodes may override per key at birth.
+export const CONFIG_DEFAULTS = { depth_max: 4, fanout_max: 6, budget_usd: null, hand_worker: 'hl', policy: { ...POLICY_DEFAULTS } };
 export const LIMIT_FIELDS = ['depth_max', 'fanout_max', 'budget_usd'];
 
 // withMutexAt fail-closed timeout, TYPED: same message/exit code 7 as before
@@ -177,7 +179,7 @@ export const args = parseArgs(process.argv.slice(3));
 // the command is also valid with no subcommand (cost's bare summary form). A
 // new subcommand = one more key; a new plain command = one more flat list.
 export const COMMAND_FLAGS = {
-  new: ['role', 'model', 'effort', 'backend', 'backend-opt', 'from', 'depth-max', 'fanout-max', 'budget'],
+  new: ['role', 'model', 'effort', 'backend', 'backend-opt', 'policy', 'from', 'depth-max', 'fanout-max', 'budget'],
   send: ['task', 'task-resume', 'task-file', 'task-var', 'reason', 'session'],
   up: ['session'],
   relay: ['to', 'session'],
@@ -187,7 +189,7 @@ export const COMMAND_FLAGS = {
   cost: { '': [], unresolved: ['json'], acknowledge: ['cost', 'unknown-accepted'] },
   config: {
     get: [],
-    set: ['depth-max', 'fanout-max', 'budget', 'hand-worker'],
+    set: ['depth-max', 'fanout-max', 'budget', 'hand-worker', 'policy'],
   },
   contacts: {
     add: ['name', 'peer'],

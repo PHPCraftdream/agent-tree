@@ -21,7 +21,9 @@ function orphanPossibleTurn(res) {
 // `inject` (round 18): test-only seam, forwarded verbatim to runViaWorker (see
 // runViaWorkerForTests). Production callers always invoke call() with a single
 // argument, so every default below is the real implementation.
-export function call({ cwd, addDir, agentsRootAbs, model, effort, systemPrompt, resumeSessionId, fork, message, backendOpts = {} }, inject = {}) {
+// policy (the resolved tree policy, see lib/foundation/state/policy.js) decides only
+// which accident guard rails below are dropped; a missing key keeps the default.
+export function call({ cwd, addDir, agentsRootAbs, model, effort, systemPrompt, resumeSessionId, fork, message, backendOpts = {}, policy = {} }, inject = {}) {
   const {
     runViaWorker: runWorker = runViaWorker,
     sleep = sleepSync,
@@ -50,6 +52,12 @@ export function call({ cwd, addDir, agentsRootAbs, model, effort, systemPrompt, 
     };
   }
   const metaGlob = `${agentsRootAbs}/_meta/**`;
+  // Engine invocation and `git push` are denied by default: an agent never wakes
+  // another agent, and may commit in its own cell but never publish. Textual
+  // matching of a free-form command line is best-effort, so these are accident
+  // guard rails, not a boundary; the authoritative rules are system-prompt policy.
+  const engineDenies = policy.agent_engine === 'allow' ? [] : ['Bash(node agent-tree.js:*)', 'Bash(*agent-tree.js*)'];
+  const pushDenies = policy.agent_push === 'allow' ? [] : ['Bash(git push)', 'Bash(git push:*)'];
   const claudeArgs = [
     '-p', '--output-format', 'json',
     '--model', model, '--effort', effort,
@@ -62,13 +70,7 @@ export function call({ cwd, addDir, agentsRootAbs, model, effort, systemPrompt, 
     'Write(charter.md)', 'Edit(charter.md)',
     'Write(notes/**)', 'Edit(notes/**)',
     '--disallowedTools', `Read(${metaGlob})`, `Glob(${metaGlob})`, `Grep(${metaGlob})`,
-    // Engine invocation and `git push` stay the router's: an agent never wakes
-    // another agent, spends on its own initiative, or grants itself reach — and
-    // may commit in its own cell but never publish. Textual matching of a
-    // free-form command line is best-effort, so these are accident guard rails,
-    // not a boundary; the authoritative rules are system-prompt policy.
-    'Bash(node agent-tree.js:*)', 'Bash(*agent-tree.js*)',
-    'Bash(git push)', 'Bash(git push:*)',
+    ...engineDenies, ...pushDenies,
   ];
   if (resumeSessionId) {
     claudeArgs.push('--resume', resumeSessionId);

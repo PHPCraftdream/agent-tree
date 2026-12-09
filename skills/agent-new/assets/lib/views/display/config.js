@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import {
   LIMIT_FIELDS,
   EngineDie, die, MutexTimeoutError,
-  parseNumberArg, parseBudgetArg, parseLimitFieldValue, parseTaskVars,
+  parseNumberArg, parseBudgetArg, parseLimitFieldValue, parseTaskVars, parsePolicyArgv,
   args, sub,
   META_ROOT,
   isSafeShortName, assertValidAddress, assertValidName, caseInsensitiveNameClash, requireFlagValue,
@@ -12,7 +12,7 @@ import {
 } from '../../foundation/state.js';
 import { withConfigMutex, tokenPid, withCellMutex } from '../../coordination/locks-core.js';
 import { lockEntries, rootLockGuardEntries, busyLabel, sessionBusyLabel } from '../locks-display.js';
-import { readMeta, updateMeta, readConfig, writeConfig, segCount, walkMeta, stamp, runsPath, readRuns, foldFailedBirthCost } from '../../coordination/meta.js';
+import { readMeta, updateMeta, readConfig, writeConfig, segCount, walkMeta, stamp, runsPath, readRuns, foldFailedBirthCost, assertPolicyFormat } from '../../coordination/meta.js';
 import {
   journalEntryTaints, withJournalMutex, journalEntries, warnJournalCorruption, journalCorruption,
   nodeOrphanUnknownCount, rootOrphanUnknownCount, failedBirthKnownCost, replayPendingSettlements,
@@ -46,9 +46,12 @@ export function cmdConfig() {
     // scope) truthy assignment guard below — switching only this one to
     // !== undefined without also fixing that assignment would let
     // `--hand-worker ""` alone pass this guard and then silently no-op.
-    if (args['depth-max'] === undefined && args['fanout-max'] === undefined && args.budget === undefined && !args['hand-worker']) {
-      die('config set requires at least one of: --depth-max N, --fanout-max N, --budget N|off, --hand-worker <alias>', 1);
+    if (args['depth-max'] === undefined && args['fanout-max'] === undefined && args.budget === undefined && !args['hand-worker'] && args.policy === undefined) {
+      die('config set requires at least one of: --depth-max N, --fanout-max N, --budget N|off, --hand-worker <alias>, --policy key=value', 1);
     }
+    // Validated before the mutex: a bad key/value dies with nothing written.
+    const policyChanges = parsePolicyArgv(process.argv.slice(3));
+    if (args.policy !== undefined) assertPolicyFormat(readConfig());
     // Read-modify-write under one mutex: two concurrent `config set`
     // calls both reading the same starting state used to let the
     // second writeConfig clobber the first's change (a lost update).
@@ -60,13 +63,14 @@ export function cmdConfig() {
       if (args['fanout-max'] !== undefined) c.fanout_max = parseLimitFieldValue('fanout_max', args['fanout-max'], '--fanout-max');
       if (args.budget !== undefined) c.budget_usd = parseBudgetArg(args.budget);
       if (args['hand-worker']) c.hand_worker = String(args['hand-worker']);
+      if (args.policy !== undefined) c.policy = { ...c.policy, ...policyChanges };
       writeConfig(c);
       return c;
     });
     console.log(JSON.stringify(cfg, null, 2));
     return;
   }
-  die('Usage: config get | config set [--depth-max N] [--fanout-max N] [--budget N|off] [--hand-worker <alias>]  (budget is off by default)', 1);
+  die('Usage: config get | config set [--depth-max N] [--fanout-max N] [--budget N|off] [--hand-worker <alias>] [--policy key=value]  (budget is off by default)', 1);
 }
 
 // Does NOT change any limit. Only records the ask — a human (via the

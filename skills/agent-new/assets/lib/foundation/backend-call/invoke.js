@@ -1,11 +1,11 @@
 import { mkdirSync } from 'node:fs';
-import { resolveBackendModule, cellDir, projectDir, AGENTS_ROOT_GLOB, die, setBackendMalformed, clearBackendMalformed } from '../state.js';
+import { resolveBackendModule, cellDir, projectDir, AGENTS_ROOT_GLOB, die, setBackendMalformed, clearBackendMalformed, POLICY_DEFAULTS } from '../state.js';
 import { runEnd } from '../../coordination/meta.js';
 import { systemPrompt } from './prompt.js';
 
 export const callBackendDeps = { resolveBackendModule, mkdirSync, runEnd };
 
-export function callBackend(meta, message, { resumeSessionId, fork = false, backendName = 'claude', backendOpts = {}, runId = null } = {}) {
+export function callBackend(meta, message, { resumeSessionId, fork = false, backendName = 'claude', backendOpts = {}, runId = null, policy = POLICY_DEFAULTS } = {}) {
   const backend = callBackendDeps.resolveBackendModule(backendName);
   clearBackendMalformed(); // the flags name THIS call's outcome only
   callBackendDeps.mkdirSync(cellDir(meta.address), { recursive: true });
@@ -25,11 +25,12 @@ export function callBackend(meta, message, { resumeSessionId, fork = false, back
       agentsRootAbs: AGENTS_ROOT_GLOB,
       model: meta.model,
       effort: meta.effort,
-      systemPrompt: systemPrompt(meta),
+      systemPrompt: systemPrompt(meta, policy),
       resumeSessionId,
       fork,
       message,
       backendOpts,
+      policy,
     });
   } catch (e) {
     // Book the run TERMINAL before dying, or runs.jsonl keeps a start with no

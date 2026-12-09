@@ -6,6 +6,8 @@ import {
 } from '../../../scripts/promote.js';
 
 const ROOT = '/repo';
+// The stable engine these fixtures pretend to be. A "newer" tree is MOCK_ENGINE_FORMAT + 1.
+const MOCK_ENGINE_FORMAT = 1;
 const STABLE = '/repo/worktrees/engine-stable';
 const CONFIG = join(ROOT, '.agents', '_meta', 'config.json');
 const MAIN_SHA = 'a'.repeat(40);
@@ -44,7 +46,7 @@ const DEFAULTS = [
   [`refs/tags/${TAG}`, { status: 1 }],
   ['locks list --json', { stdout: '[]' }],
   ['[repo] git cat-file -e', {}],
-  ['[repo] git show', { stdout: 'export const ENGINE_FORMAT_VERSION = 1;\n' }],
+  ['[repo] git show', { stdout: `export const ENGINE_FORMAT_VERSION = ${MOCK_ENGINE_FORMAT};\n` }],
   ['[engine-stable] git merge --ff-only', {}],
   ['[engine-stable] git reset --keep', {}],
   ['migrate --check', { stdout: 'up to date: no migration needed\n' }],
@@ -63,7 +65,7 @@ function run(argv, answers = happy(), extra = {}) {
     here: ROOT,
     run: fake.run,
     exists: () => true,
-    readFile: (path) => (path === CONFIG ? '{"format_version":1}' : null),
+    readFile: (path) => (path === CONFIG ? `{"format_version":${MOCK_ENGINE_FORMAT}}` : null),
     now: () => NOW,
     log: (line) => logs.push(line),
     error: (line) => errors.push(line),
@@ -162,7 +164,7 @@ test('--migrate runs migrate when the new engine reports migration needed', () =
     ['migrate --check', () => (checks++ === 0
       ? { status: 1, stderr: 'migration needed: run "migrate" (remove legacy cell lock.json files)' }
       : { stdout: 'up to date: no migration needed\n' })],
-    ['migrate --cwd', { stdout: 'migrated tree format 0 -> 1: remove legacy cell lock.json files' }],
+    ['migrate --cwd', { stdout: `migrated tree format 0 -> ${MOCK_ENGINE_FORMAT}: remove legacy cell lock.json files` }],
   ]);
   const r = run(['--apply', '--migrate'], answers, { readFile: () => null });
   assert.equal(r.code, 0, r.errors.join('\n'));
@@ -210,7 +212,7 @@ const REFUSALS = [
   ['locks list prints a non-array', ['--apply'], happy([
     ['locks list --json', { stdout: '{}' }],
   ]), {}, /did not print an array/],
-  ['tree newer than the target engine', ['--apply'], happy(), { readFile: () => '{"format_version":2}' }, /is newer than format 1/],
+  ['tree newer than the target engine', ['--apply'], happy(), { readFile: () => `{"format_version":${MOCK_ENGINE_FORMAT + 1}}` }, /is newer than format 1/],
   ['migration needed without --migrate', ['--apply'], happy(), { readFile: () => null }, /migration needed: tree format 0/],
   ['corrupt config', ['--apply'], happy(), { readFile: () => '{bad' }, /not valid JSON/],
   ['target engine without the format constant', ['--apply'], happy([
@@ -247,7 +249,7 @@ test('a reclaimable lock does not block the promotion', () => {
 
 test('a newer-engine verdict after the fast-forward refuses and makes no tag', () => {
   const answers = happy([
-    ['migrate --check', { status: 1, stderr: 'Refused: the agent tree is format 2, newer than this engine (format 1).' }],
+    ['migrate --check', { status: 1, stderr: `Refused: the agent tree is format ${MOCK_ENGINE_FORMAT + 1}, newer than this engine (format ${MOCK_ENGINE_FORMAT}).` }],
   ]);
   const r = run(['--apply'], answers);
   assert.equal(r.code, 1);
@@ -319,7 +321,7 @@ test('rollback refuses when no stable tag lies behind the head', () => {
 });
 
 test('rollback refuses a tree newer than the rollback target engine', () => {
-  const r = run(['--rollback', '--apply'], happy(ROLLBACK_TAGS), { readFile: () => '{"format_version":2}' });
+  const r = run(['--rollback', '--apply'], happy(ROLLBACK_TAGS), { readFile: () => `{"format_version":${MOCK_ENGINE_FORMAT + 1}}` });
   assert.equal(r.code, 1);
   assert.match(r.errors.join('\n'), /is newer than format 1 of stable\/2026-12-08/);
   assert.ok(!called(r.calls, 'reset --keep'));

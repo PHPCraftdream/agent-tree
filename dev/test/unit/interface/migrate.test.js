@@ -10,6 +10,10 @@ const state = await import('../../../../skills/agent-new/assets/lib/foundation/s
 const format = await import('../../../../skills/agent-new/assets/lib/coordination/format.js?migrate-unit');
 const migrate = await import('../../../../skills/agent-new/assets/lib/views/migrate.js?migrate-unit');
 
+// Every format number below is derived from the engine constant: a bump moves them together.
+const TOP = format.ENGINE_FORMAT_VERSION;
+const STEPS = (from) => Array.from({ length: TOP - from }, (_, v) => [from + v, from + v + 1]);
+
 const metaRoot = join(root, '_meta');
 const configPath = join(metaRoot, 'config.json');
 const now = new Date().toISOString();
@@ -43,21 +47,22 @@ test('readTreeFormat: missing file and missing field are format 0; stamped value
   assert.throws(() => format.readTreeFormat(), codeOf(1));
 });
 
-test('migrationPlan: one ordered step from format 0, nothing when current, refusal when newer', () => {
-  assert.deepEqual(format.migrationPlan(0).map((step) => [step.from, step.to]), [[0, 1]]);
-  assert.deepEqual(format.migrationPlan(1), []);
-  assert.throws(() => format.migrationPlan(2), codeOf(1));
+test('migrationPlan: ordered steps from format 0, nothing when current, refusal when newer', () => {
+  assert.deepEqual(format.migrationPlan(0).map((step) => [step.from, step.to]), STEPS(0));
+  assert.deepEqual(format.migrationPlan(1).map((step) => [step.from, step.to]), STEPS(1));
+  assert.deepEqual(format.migrationPlan(TOP), []);
+  assert.throws(() => format.migrationPlan(TOP + 1), codeOf(1));
 });
 
-test('applyMigration stamps format 1, removes legacy cell lock.json, keeps other config keys', () => {
+test('applyMigration stamps the engine format, removes legacy cell lock.json, keeps other config keys', () => {
   reset();
   node('alpha');
   writeFile(join(metaRoot, 'alpha', 'lock.json'), '{}\n');
   writeConfig({ depth_max: 3 });
   const result = migrate.applyMigration();
-  assert.deepEqual([result.from, result.to, result.steps.length], [0, 1, 1]);
+  assert.deepEqual([result.from, result.to, result.steps.length], [0, TOP, TOP]);
   const config = JSON.parse(readFileSync(configPath, 'utf8'));
-  assert.equal(config.format_version, 1);
+  assert.equal(config.format_version, TOP);
   assert.equal(config.depth_max, 3);
   assert.equal(existsSync(join(metaRoot, 'alpha', 'lock.json')), false);
   assert.equal(existsSync(join(metaRoot, 'alpha', 'passport.json')), true);
@@ -91,7 +96,7 @@ test('a stale lock whose owner is gone does not block migration', () => {
   node('delta');
   lockFile('delta', 'main', { started_at: long, call: 'send', session: 'main', token: '2147483000-1' });
   writeConfig({});
-  assert.equal(migrate.applyMigration().steps.length, 1);
+  assert.equal(migrate.applyMigration().steps.length, TOP);
   assert.equal(existsSync(join(metaRoot, 'delta', 'locks', 'main.json')), true);
 });
 
@@ -107,7 +112,7 @@ test('a session named "lock" is never taken for the legacy cell lock.json', () =
 test('a tree newer than the engine is refused by migrate and left untouched', () => {
   reset();
   node('eta');
-  writeConfig({ format_version: 2 });
+  writeConfig({ format_version: TOP + 1 });
   const before = readFileSync(configPath, 'utf8');
   assert.throws(() => migrate.applyMigration(), (error) => codeOf(1)(error) && /newer than this engine/.test(error.message));
   assert.equal(readFileSync(configPath, 'utf8'), before);

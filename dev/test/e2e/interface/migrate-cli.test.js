@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeAgent, runCli, withTempProject, writeJson, writeLock } from '../../helpers/interface/cli.js';
+import { ENGINE_FORMAT_VERSION } from '../../../../skills/agent-new/assets/lib/coordination/format.js';
+
+// Format numbers come from the engine constant, so a bump changes no expectation here.
+const NEWER = ENGINE_FORMAT_VERSION + 1;
 
 const now = new Date().toISOString();
 const configOf = (project) => join(project, '.agents', '_meta', 'config.json');
@@ -20,13 +24,13 @@ test('an older tree: commands warn once, migrate --check reports, migrate stamps
   const check = runCli(project, 'migrate --check');
   assert.equal(check.status, 1);
   assert.match(check.stdout, /tree format: 0/);
-  assert.match(check.stdout, /engine format: 1/);
+  assert.ok(check.stdout.includes(`engine format: ${ENGINE_FORMAT_VERSION}`), check.stdout);
   assert.match(check.stderr, /migration needed/);
 
   const migrated = runCli(project, 'migrate');
   assert.equal(migrated.status, 0);
-  assert.match(migrated.stdout, /migrated tree format 0 -> 1/);
-  assert.deepEqual(readConfig(project), { depth_max: 3, format_version: 1 });
+  assert.ok(migrated.stdout.includes(`migrated tree format 0 -> ${ENGINE_FORMAT_VERSION}`), migrated.stdout);
+  assert.deepEqual(readConfig(project), { depth_max: 3, format_version: ENGINE_FORMAT_VERSION });
 
   assert.equal(runCli(project, 'migrate --check').status, 0);
   const again = runCli(project, 'migrate');
@@ -37,7 +41,7 @@ test('an older tree: commands warn once, migrate --check reports, migrate stamps
 
 test('a newer tree: every command refuses with exit 1 and migrate changes nothing', () => withTempProject((project) => {
   makeAgent(project, 'root');
-  writeJson(configOf(project), { format_version: 2 });
+  writeJson(configOf(project), { format_version: NEWER });
   const before = readFileSync(configOf(project), 'utf8');
   for (const command of ['tree', 'migrate --check', 'migrate']) {
     const result = runCli(project, command);
