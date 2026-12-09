@@ -74,10 +74,12 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 | `runs [address] [--n N] [--json]` | Inspect recorded backend calls and their outcomes. An agent without an address gets its own subtree. |
 | `cost [address] [--json]` | Show recorded cost and unknown-cost warnings. An agent without an address gets its own subtree total. |
 | `cost unresolved [address] [--json]` | Inspect unresolved cost records before reconciling them. Same agent rule as `cost`. |
-| `send <address> [--session <name>] [--json]` | Send stdin to that node; session defaults to `main`. |
+| `send <address> [--session <name>] [--json] [--detach]` | Send stdin to that node; session defaults to `main`. `--detach` starts the call in the background and returns at once with `run <id>` (see Detached calls). |
+| `runs wait <run-id> [--timeout <seconds>] [--json]` | Wait for a detached call to end (default 90 s, at most 600). Prints what the foreground call would have printed and exits with its code; exit 10 = still running, wait again; nothing is stopped. An agent may wait for runs it started and for runs on its strict descendants. |
+| `runs result <run-id> [--json]` | Read a detached call that has ended, without waiting: its result and exit code; exit 10 = not finished yet. Same reach as `runs wait`. |
 | `up <address> [--session <name>] [--json]` | Forward stdin to its parent; a root forwards to the user without a backend call. An agent may name only its own address (it forwards its own message to its parent). |
 | `relay <address> --to <child-or-contact> [--session <name>] [--json]` | Ask the peer using stdin, then feed its answer back through the caller. |
-| `delegate task <address> --task <slug> [--task-var key=value ...] [--session <name>] [--json]` | Hand a brief to a node below the caller (brief body on stdin). Same as `send --task`, plus provenance: the brief and the prompt record name the delegator and the chain of nodes; `--json` adds `delegated_by` and `chain`. An agent may name only a strict descendant; the owner any node. |
+| `delegate task <address> --task <slug> [--task-var key=value ...] [--session <name>] [--json] [--detach]` | Hand a brief to a node below the caller (brief body on stdin). Same as `send --task`, plus provenance: the brief and the prompt record name the delegator and the chain of nodes; `--json` adds `delegated_by` and `chain`. An agent may name only a strict descendant; the owner any node. |
 | `delegate area <address> --role "..." [--model <name>] [--effort <level>] [--from <address>] [--reason "..."] [--json]` | An agent asks for a NEW node directly below itself. Nothing is created: the request is recorded in the caller's passport and journaled, and the exit code is 5 (pending); `--json` prints the pending request as one document. The same refusals as `new` are checked now. `--from` must lie in the requester's own subtree (the requester and the nodes below it), so a charter is never taken from outside it. The owner creates nodes with `new`. |
 | `area list [address] [--json]` | Pending area requests. An agent sees its own and its direct children's (no address = its own view); the owner sees all, or the requests of `<address>` and its direct children. `--json`: schema 1. |
 | `area approve <address> [--model <name>] [--effort <level>]` | The senior creates the requested node (same checks as `new`, all re-checked now) and removes the request. The owner may always decide; an agent only as the requester's direct parent, never its own request. A failed birth keeps the request pending. |
@@ -128,6 +130,8 @@ node outside its reach (the message names the rule). The owner is never restrict
 - Its own node only: `up`, `request-limit`, and `area list` (no address: its own requests
   and its direct children's). An agent forwards its own message to its parent and asks
   for its own limits.
+- A detached run (`runs wait`, `runs result`): the run's starter may read it, and so may
+  an agent above a strict descendant the run ran on; the owner any run. The refusal is the usual reach message.
 - Its own node or a descendant, refused with the `subtree` message ("is outside your
   subtree"): `status`, `log`, `runs`, `cost`, `cost unresolved`, `tree`, `locks list`,
   `contacts list`. Without an address, `tree`, `runs`, `cost`, `cost unresolved`,
@@ -216,6 +220,13 @@ Prompts are tracked by the project repository and are public if that repository 
   `--session` selects the caller/parent session.
 - If a consultation is partial, keep the already-paid answer. Repeating the
   same `up`/`relay` calls the peer again; it does not deliver the saved answer. See [partial-results.md](references/partial-results.md).
+- Detached calls (`send --detach`, `delegate task --detach`) keep running after the
+  command returns, so a long call does not die with the shell tool's timeout. The
+  command prints `run <id> started on <address>` (with `--json`: `run_id`, `status`
+  `"started"`). Collect it with `runs wait <id>` (repeat while it exits 10) or
+  `runs result <id>`. The run is one `runs <address>` line like any other call. Refusals
+  (unknown or busy target, budget, policy) come back at once, before anything is written.
+  The engine has no cancel command: a detached call is stopped only by the owner, by hand.
 - After uncertain completion, inspect `runs`, `log`, `status` and `locks list`
   before resubmitting. `UNKNOWN` means no terminal record, not proof of failure.
   A failed birth may have runs and cost records without a visible node in `tree`.
@@ -227,12 +238,13 @@ Prompts are tracked by the project repository and are public if that repository 
 | `1` | Usage, conflict or other error: read stderr and correct the stated cause. A tree newer than the engine also exits `1` on every command: upgrade the engine, do not work around it. |
 | `2` | Limit/budget refusal or task conflict: resolve it without speculative retries. |
 | `3` | Requested agent not found: check the project and address. |
-| `4` | Backend failure: files may have changed; inspect the recorded outcome. |
+| `4` | Backend failure: files may have changed; inspect the recorded outcome. For `runs wait` / `runs result`: the run is `lost` (its process is gone with no end record). Absence of a terminal record is not proof of failure: inspect `runs`, `log` and `locks list` before resubmitting; nothing is resubmitted automatically. |
 | `5` | Limit or area request recorded and pending; relay it for a decision. The decision comes later, through a later command; nothing waits. |
 | `6` | Retired node or closed session; do not silently recreate it. |
 | `7` | Busy mutex/session or suspected orphan; inspect locks and wait for the known owner. |
 | `8` | Session not found: inspect `session list`; create one only if requested. |
 | `9` | Paid work completed with degraded bookkeeping: keep its answer and reconcile state. |
+| `10` | Only from `runs wait` and `runs result`: the detached run is still running. Nothing was stopped; wait again later. |
 
 Do not equate a timeout with proof that all descendants stopped. The current
 Claude adapter can leave process termination uncertain. Do not blindly repeat

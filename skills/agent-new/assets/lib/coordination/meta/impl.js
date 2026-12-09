@@ -383,10 +383,11 @@ export function runsAppend(address, entry) {
   try { appendFileSync(runsPath(address), JSON.stringify(entry) + '\n'); } catch { /* unwritable meta dir */ }
 }
 
-export function runStart(address, { call, session, brief }) {
+// `id`: a detached call's run id, allocated by the process that started it (see wake/detach.js).
+export function runStart(address, { call, session, brief, id: presetId = null }) {
   // pid + start instant: unique, since the engine is one call per process,
   // and readable by a human matching a line against a shell job.
-  const id = `${process.pid}-${Date.now()}`;
+  const id = presetId || `${process.pid}-${Date.now()}`;
   runsAppend(address, { run: id, ev: 'start', t: new Date().toISOString(), call, session, brief: brief || null, pid: process.pid });
   return id;
 }

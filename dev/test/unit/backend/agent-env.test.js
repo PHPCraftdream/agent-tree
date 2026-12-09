@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs';
 import * as claude from '../../../../skills/agent-new/assets/backends/claude.js';
 import { callBackend, callBackendDeps } from '../../../../skills/agent-new/assets/lib/foundation/backend-call/invoke.js';
 import { agentEnv } from '../../../../skills/agent-new/assets/lib/foundation/backend-call/agent-env.js';
-import { systemPrompt } from '../../../../skills/agent-new/assets/lib/foundation/backend-call/prompt.js';
+import { systemPrompt, ENGINE_CALL_PARAGRAPH } from '../../../../skills/agent-new/assets/lib/foundation/backend-call/prompt.js';
 import {
   AGENT_ENV_KEYS, backendRegistry, assertPolicyHonored, projectDir, EngineDie,
 } from '../../../../skills/agent-new/assets/lib/foundation/state.js';
@@ -90,6 +90,9 @@ test('the system prompt gains the engine paragraph only under agent_engine=allow
   assert.doesNotMatch(defaultPrompt, /AGENT_TREE_/);
   assert.match(allowPrompt, /node "\$AGENT_TREE_ENGINE" <command> --cwd "\$AGENT_TREE_PROJECT"/);
   assert.match(allowPrompt, /The engine refuses these to an agent: new \(ask with delegate area instead\), config set, limits approve/);
-  assert.equal(allowPrompt.replace(/You may run this engine yourself.*?use request-limit\. /, ''), defaultPrompt);
+  // The paragraph comes from the prompt module itself, normalized the way systemPrompt normalizes.
+  const paragraph = ENGINE_CALL_PARAGRAPH.replace(/\s+/g, ' ').trim();
+  assert.ok(allowPrompt.includes(paragraph), 'the allow prompt carries the engine paragraph verbatim');
+  assert.equal(allowPrompt.replace(`${paragraph} `, ''), defaultPrompt);
   assert.equal(systemPrompt(meta), defaultPrompt, 'an omitted policy is the default prompt');
 });

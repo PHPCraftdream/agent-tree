@@ -23,7 +23,8 @@ import { cellGitOrphanSuspected, commitCell, refuseIfCellGitOrphanSuspected } fr
 import { callBackend } from '../../foundation/backend-call.js';
 
 // `prompt` (optional): what the prompt journal records for this message; see work/prompts/record.js.
-export function cmdSend(addressOverride, messageOverride, callKind = 'send', session = 'main', prompt = null) {
+// `options.runId`: the run id a detached child was given (wake/detach.js), so runStart books it.
+export function cmdSend(addressOverride, messageOverride, callKind = 'send', session = 'main', prompt = null, options = {}) {
   const address = addressOverride || args._[0];
   if (!address) die('Usage: send <address>   (message comes from stdin)', 1);
   const meta = readMeta(address);
@@ -36,7 +37,10 @@ export function cmdSend(addressOverride, messageOverride, callKind = 'send', ses
   const message = messageOverride !== undefined ? messageOverride : readFileSync(0, 'utf8').trim();
   if (!message) die('No message (stdin was empty).', 1);
 
-  return commandWake(address, meta, message, { callKind, session, prompt, ...(outcomeSink ? { onBackendOutcome: outcomeSink } : {}) });
+  return commandWake(address, meta, message, {
+    callKind, session, prompt, presetRunId: options.runId ?? null,
+    ...(outcomeSink ? { onBackendOutcome: outcomeSink } : {}),
+  });
 }
 
 export function preflightSend(address, session) {
