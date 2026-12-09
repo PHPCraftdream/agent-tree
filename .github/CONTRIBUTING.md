@@ -104,6 +104,9 @@ has been empirically verified.
   change, and find the mechanism rather than raising a timeout blindly.
 - Run `npm test` and `npm run check:structure`; run `npm run test:coverage` on
   Node 22 or later. Process tests that kill process trees are Windows-specific.
+- On a CPU-capped machine, parallel test files can make deadline-based process tests
+  miss their deadlines (confirmed for two files; see `dev/docs/knowledge/tests.md`).
+  Run the suite one file at a time with `capc 10 npm run test:serial` (Node 20.10 or later).
 - Update the matching page in `dev/docs/knowledge/` when you change an invariant,
   a platform behavior, a timing, or a gate.
 - Do not add dependencies, lockfiles, machine-specific paths, or secrets.

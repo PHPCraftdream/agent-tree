@@ -7,9 +7,9 @@ Source baseline: `main` at `c882d71`; this worktree was at `07085fc`, so some li
 
 ## Entry points and discovery
 
-Package scripts map `test`, `test:unit`, `test:e2e`, `test:coverage`, and `check:tests` to
-`dev/scripts/tests.js`; the other checks invoke `check-embedded-src.js` and `structure.js`
-([package.json](../../../package.json#L24-L32)). CI runs full coverage, the test inventory, embedded
+Package scripts map `test`, `test:unit`, `test:e2e`, `test:coverage`, `test:serial`, and `check:tests`
+to `dev/scripts/tests.js`; the other checks invoke `check-embedded-src.js` and `structure.js`
+([package.json](../../../package.json#L24-L33)). CI runs full coverage, the test inventory, embedded
 source, and structure checks on pushes to `main`, pull requests, and manual dispatch. Its matrix is
 Ubuntu/Windows × Node 18.17.0/20/22/24, with a 30-minute job timeout
 ([CI](../../../.github/workflows/ci.yml#L3-L30)). Configuration is not evidence that a job passed.
@@ -18,11 +18,13 @@ There is no registration list: discovery recursively sorts files, rejects symlin
 paths ending exactly in `.test.js` ([files.js](../../scripts/files.js#L4-L14)). The default runner
 selects all of `dev/test/`; `--unit` and `--e2e` select only their respective subtrees. Thus the
 process tree and top-level `smoke.test.js` are omitted from either scoped run
-([tests.js](../../scripts/tests.js#L6-L18), [smoke](../../test/smoke.test.js#L20-L56)).
+([tests.js](../../scripts/tests.js#L6-L39), [smoke](../../test/smoke.test.js#L20-L56)).
 `--list` prints the inventory without launching the runner. Unknown options, empty scope, and
-combined `--unit` + `--e2e` are errors. The runner launches the current Node executable with
-`--test`, discovered files, inherited stdio/environment, and returns the child's exit code (or 1
-for a null code) ([tests.js](../../scripts/tests.js#L8-L18), [launch](../../scripts/tests.js#L29-L47)).
+combined `--unit` + `--e2e` are errors; so is `--serial` on Node older than 20.10 unless `--list` is
+also given. `--serial` adds `--test-concurrency=1` (one file at a time) and combines with the scope
+and coverage options. The runner launches the current Node executable with `--test`, discovered
+files, inherited stdio/environment, and returns the child's exit code (or 1 for a null code)
+([tests.js](../../scripts/tests.js#L22-L30), [launch](../../scripts/tests.js#L41-L49)).
 
 Unit tests are under `dev/test/unit/`, CLI workflow tests under `dev/test/e2e/`, and real-engine
 child-process scenarios under `dev/test/process/`. E2E and process fixtures use local stub
@@ -35,7 +37,7 @@ or invoking a paid backend ([Contributing](../../../.github/CONTRIBUTING.md#L24-
 The declared minimum is Node >=18.17.0. Coverage always requests Node's experimental coverage;
 only Node 22+ receives include patterns for `skills/**/*.js`, `dev/scripts/*.js`, and
 `installer/lib/**/*.js`. Only an unscoped full run also applies 100% line and function thresholds
-([package.json](../../../package.json#L43-L45), [tests.js](../../scripts/tests.js#L19-L25)). CI runs
+([package.json](../../../package.json#L44-L46), [tests.js](../../scripts/tests.js#L31-L37)). CI runs
 coverage on each configured Node version, but Node 18/20 do not receive those include patterns or
 thresholds. Branch coverage is reported separately; `installer/bin/` and embedded worker strings
 are outside the documented coverage set ([CI](../../../.github/workflows/ci.yml#L20-L29),
@@ -244,12 +246,14 @@ A stale comment remains: the post-call file says “300000ms leaves real headroo
 timeout is 900,000ms ([comment and value](../../test/process/postcall/postcall-birth-session-compact.test.js#L94-L102)).
 Trust the executable timeout until the comment is corrected.
 
-The process README recommends that separate process files never run in parallel, and documents
-`node --test <file>` plus the sequential Windows `capc 10` wrapper
-([README](../../test/process/README.md#L18-L23)). Treat this as a diagnostic/run recommendation,
-not a statement that the default full-suite runner serializes files: `tests.js` invokes Node with
-`--test` and discovered file arguments, with no explicit `--test-concurrency=1`
-([runner](../../scripts/tests.js#L18-L35)).
+The process README recommends that process files never run in parallel and documents the
+sequential `capc 10` wrapper ([README](../../test/process/README.md#L18-L23)). The default `npm test`
+does not serialize files ([runner](../../scripts/tests.js#L6-L39)); `npm run test:serial` adds
+`--test-concurrency=1` ([serial](../../scripts/tests.js#L22-L30)). Recorded `capc 10` runs (not
+repeated here) confirm the parallel-files mechanism for exactly two files: `accounting/process-cleanup`
+passes alone in 1.9 s but takes 22 s and fails in-suite; `kill-tree/runtime.p3-polish` passes alone in
+80 s but takes 628 s and fails in-suite. Every other deadline-based failure is unknown until a serial
+run says otherwise.
 
 ## Historical limits and documented commands
 
@@ -276,8 +280,9 @@ npm run test:coverage
 node --test dev/test/process/postcall/postcall-birth-session-compact.test.js
 node --test dev/test/process/kill-tree/lib-git.kill-confirmation.test.js
 node --test dev/test/process/kill-tree/runtime.p3-polish.test.js
-# Windows CPU-capped alternative, one file at a time:
+# Windows CPU-capped alternatives, one file at a time:
 capc 10 node --test dev/test/process/postcall/postcall-birth-session-compact.test.js
+capc 10 npm run test:serial
 ```
 
 This page's research did not execute tests, builds, linters, or CI. Configuration and commit

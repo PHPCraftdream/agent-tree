@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Restored the subagent-tree installer and its unit/process tests, the agent reference files, and historical design notes.
 - Added entry-dispatch parity comparison against a transcription of the original.
 - Added per-area knowledge pages under `dev/docs/knowledge/`.
+- Added `npm run test:serial` and `--serial` for `dev/scripts/tests.js`: runs test files one at a time (`--test-concurrency=1`) for CPU-capped local runs.
 - Added community files under `.github/`: code of conduct, issue and pull request templates, and Dependabot for GitHub Actions. `CONTRIBUTING.md` and `SECURITY.md` moved there from `dev/docs/`; CI now cancels superseded runs.
 
 ### Changed
