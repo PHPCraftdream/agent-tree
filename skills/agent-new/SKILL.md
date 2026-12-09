@@ -94,6 +94,8 @@ skill.
 | `--budget N` / `--budget off` | Set this node's budget or explicitly disable its inherited cap when authorized. |
 | `--cwd "<PROJECT>"` | Select the project and its persistent `.agents/` tree. |
 
+For backend choice and its policy limits, the cost model and the tree's layout, see the [integration guide](../agent/references/integration.md).
+
 Omitted limits inherit from the nearest ancestor override, then tree-wide
 defaults. Default budget is off; inspect `config get` for the selected project.
 The Claude, rush and codex adapters accept `timeout` (for example `--backend-opt timeout=90m`);

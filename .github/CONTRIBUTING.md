@@ -145,3 +145,11 @@ refusal, and the same format check against the earlier engine. The tree's data s
 
 Branch prefixes: `feature/` for new behavior, `bugfix/` for fixes, `dev/` for a layer's maintenance
 branch (for example `dev/engine-stable`, the stable engine copy).
+
+## Developing with the agent tree
+
+Maintainers who develop this project with its own agent tree follow the working
+rules in section 8 of the [integration guide](../skills/agent/references/integration.md):
+one worktree and branch per task, a written brief per task, nodes that write only
+in their worktree, a serial suite run under a CPU cap, and a status note after each
+merge.

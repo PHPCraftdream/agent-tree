@@ -31,6 +31,8 @@ run it through the host's terminal tool, and interpret its result.
    the skills are installed. Do not use the skill directory as the project.
    `--agents-root` is a testing override, not the normal project-selection flag.
 
+For the full model (cells, `_meta`, exit codes, reach rules, backends, budgets, migrations) read the [integration guide](references/integration.md).
+
 Node.js must be available. The selected backend CLI is needed only for commands
 that invoke an agent. For example, the default backend runs `claude` from PATH; a node
 created with `--backend rush` runs `rush` from PATH; one created with `--backend codex` runs `codex` from PATH.
@@ -75,7 +77,7 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 | `runs [address] [--n N] [--json]` | Inspect recorded backend calls and their outcomes. An agent without an address gets its own subtree. |
 | `cost [address] [--json]` | Show recorded cost and unknown-cost warnings. An agent without an address gets its own subtree total. |
 | `cost unresolved [address] [--json]` | Inspect unresolved cost records before reconciling them. Same agent rule as `cost`. |
-| `send <address> [--session <name>] [--json] [--detach]` | Send stdin to that node; session defaults to `main`. `--detach` starts the call in the background and returns at once with `run <id>` (see Detached calls). |
+| `send <address> [--session <name>] [--json] [--detach]` | Send stdin to that node; session defaults to `main`. `--detach` starts the call in the background and returns at once with `run <id>` (see "Waiting, routing and accepting results"). |
 | `runs wait <run-id> [--timeout <seconds>] [--json]` | Wait for a detached call to end (default 90 s, at most 600). Prints what the foreground call would have printed and exits with its code; exit 10 = still running, wait again; nothing is stopped. An agent may wait for runs it started and for runs on its strict descendants. |
 | `runs result <run-id> [--json]` | Read a detached call that has ended, without waiting: its result and exit code; exit 10 = not finished yet. Same reach as `runs wait`. |
 | `up <address> [--session <name>] [--json]` | Forward stdin to its parent; a root forwards to the user without a backend call. An agent may name only its own address (it forwards its own message to its parent). |
@@ -97,7 +99,7 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 | `retire <address>` | Make a node unwakeable; retain memory and history. |
 | `locks list [address] [--json]` | Inspect busy, stale and suspected-orphan state, including incomplete births. An agent gets its own subtree (no address) or any node inside it. |
 | `config get` | Read tree-wide default limits and the tree policy. |
-| `config set [--depth-max N] [--fanout-max N] [--budget N\|off] [--hand-worker <alias>] [--policy key=value] [--prompt-journal on\|off]` | Change authorized defaults. `--prompt-journal` switches the prompt journal (see Prompt journal). `--policy` is repeatable: `agent_engine=deny\|allow` (may an agent run the engine), `agent_push=deny\|allow`, `initiative=reactive\|free`. Owner decision only. Refused on a tree below format 2 (run `migrate`). |
+| `config set [--depth-max N] [--fanout-max N] [--budget N\|off] [--hand-worker <alias>] [--policy key=value] [--prompt-journal on\|off] [--cell-commits current\|off]` | Change authorized defaults. `--prompt-journal` switches the prompt journal (see Prompt journal); `--cell-commits off` stops the engine's git commits of cells. `--policy` is repeatable: `agent_engine=deny\|allow` (may an agent run the engine), `agent_push=deny\|allow`, `initiative=reactive\|free`. Owner decision only. Refused on a tree below format 2 (run `migrate`). |
 | `request-limit <address> --field <field> --value <value> --reason "..."` | Record a request; it does not raise the limit. An agent may name only its own address. |
 | `limits approve <address> --field <field> --value <value>` | Apply an authorized limit change. Fields: `depth_max`, `fanout_max`, `budget_usd`. |
 | `migrate --check` | Read-only: print the tree format and the engine format. Exit 1 when a migration is needed or the tree is newer than the engine. |
