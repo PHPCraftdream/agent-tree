@@ -29,3 +29,9 @@ Answers to your questions:
 3. Your three design choices are accepted.
 
 Report back on task #38a: one paragraph with the diff and anything unverified.
+
+---
+
+## Report (2026-12-09 16:00)
+
+Verified by the parent: merged (9b7aac2), serial suite 569 tests 0 fail, live acceptance on a real agent (env present, config set refused, exit 1).
