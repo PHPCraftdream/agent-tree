@@ -13,7 +13,7 @@ import {
 import { withConfigMutex, tokenPid, withCellMutex } from '../../coordination/locks-core.js';
 import { lockEntries, rootLockGuardEntries, busyLabel, sessionBusyLabel } from '../locks-display.js';
 import { readMeta, updateMeta, readConfig, writeConfig, segCount, walkMeta, stamp, runsPath, readRuns, foldFailedBirthCost } from '../../coordination/meta.js';
-import { inSubtree } from '../../foundation/state.js';
+import { inSubtree, engineHint } from '../../foundation/state.js';
 import {
   journalEntryTaints, withJournalMutex, journalEntries, warnJournalCorruption, journalCorruption,
   nodeOrphanUnknownCount, rootOrphanUnknownCount, failedBirthKnownCost, replayPendingSettlements,
@@ -99,7 +99,7 @@ function contactsRemove() {
   // Preflight on the snapshot; the die stays outside the cell mutex on
   // purpose (see updateMeta). The delta itself lands on a fresh passport.
   if (!(meta.contacts || []).some((c) => c.name === name)) {
-    die(`Agent "${address}" has no contact "${name}" — see: node agent-tree.js contacts list ${address}`, 3);
+    die(`Agent "${address}" has no contact "${name}" — see: ${engineHint(`contacts list ${address}`)}`, 3);
   }
   updateMetaImpl(address, (m) => {
     m.contacts = (m.contacts || []).filter((c) => c.name !== name);

@@ -22,7 +22,7 @@ export function runBaseline(b) {
     cmdNew, cmdRetire, cmdCompact,
     cmdTree, cmdStatus, cmdLog, cmdCost, cmdCostAcknowledge, cmdCostUnresolved,
     cmdConfig, cmdRequestLimit, cmdLimits, cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns,
-    readFileSync, existsSync, join, console, process,
+    readFileSync, existsSync, join, console, process, engineHint,
   } = b;
   try {
     const flagSpec = COMMAND_FLAGS[command];
@@ -156,13 +156,13 @@ export function runBaseline(b) {
           const name = m[1].trim();
           const question = m[2].trim();
           if (name === 'parent') {
-            console.error(`[${address} wants to ask its parent: "${question}" — run: node agent-tree.js up ${address}]`);
+            console.error(`[${address} wants to ask its parent: "${question}" — run: ${engineHint(`up ${address}`)}]`);
           } else if (!isSafeShortName(name)) {
             console.error(`[${address} addressed "${name}" via ASK, which isn't a valid child/contact name — nothing to run]`);
           } else if (meta.children.includes(name) || readMeta(`${address}/${name}`)) {
-            console.error(`[${address} wants to ask its child "${name}": "${question}" — run: node agent-tree.js relay ${address} --to ${name}]`);
+            console.error(`[${address} wants to ask its child "${name}": "${question}" — run: ${engineHint(`relay ${address} --to ${name}`)}]`);
           } else if ((meta.contacts || []).some((c) => c.name === name)) {
-            console.error(`[${address} wants to ask its contact "${name}": "${question}" — run: node agent-tree.js relay ${address} --to ${name}]`);
+            console.error(`[${address} wants to ask its contact "${name}": "${question}" — run: ${engineHint(`relay ${address} --to ${name}`)}]`);
           } else {
             console.error(`[${address} addressed "${name}" via ASK, but "${name}" is neither its child, its contact, nor "parent" — nothing to run]`);
           }

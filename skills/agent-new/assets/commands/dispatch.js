@@ -5,7 +5,7 @@ import {
   COMMAND_FLAGS, GLOBAL_FLAGS, parseTaskVars,
   isSafeShortName, assertValidName, requireFlagValue, resolveSessionFlag,
   tasksDir, tasksDoneDir, resolveCaller, refuseAgentOwnerCommand,
-  reachOf, refuseOutOfReach, refuseOnOwnChain,
+  reachOf, refuseOutOfReach, refuseOnOwnChain, engineHint,
 } from '../lib/foundation/state.js';
 import { readMeta, appendDialog } from '../lib/coordination/meta.js';
 import { checkTreeFormat, refuseWakeOnOldTree } from '../lib/coordination/format.js';
@@ -84,13 +84,13 @@ export function validateCommandFlags(commandName, subName, parsedArgs, {
 export function dispatchAskReplies(result, address, meta, deps = defaultDispatchDeps) {
   for (const { name, question } of parseAsks(result)) {
     if (name === 'parent') {
-      deps.writeError(`[${address} wants to ask its parent: "${question}" — run: node agent-tree.js up ${address}]`);
+      deps.writeError(`[${address} wants to ask its parent: "${question}" — run: ${engineHint(`up ${address}`)}]`);
     } else if (!deps.isSafeShortName(name)) {
       deps.writeError(`[${address} addressed "${name}" via ASK, which isn't a valid child/contact name — nothing to run]`);
     } else if (meta.children.includes(name) || deps.readMeta(`${address}/${name}`)) {
-      deps.writeError(`[${address} wants to ask its child "${name}": "${question}" — run: node agent-tree.js relay ${address} --to ${name}]`);
+      deps.writeError(`[${address} wants to ask its child "${name}": "${question}" — run: ${engineHint(`relay ${address} --to ${name}`)}]`);
     } else if ((meta.contacts || []).some((contact) => contact.name === name)) {
-      deps.writeError(`[${address} wants to ask its contact "${name}": "${question}" — run: node agent-tree.js relay ${address} --to ${name}]`);
+      deps.writeError(`[${address} wants to ask its contact "${name}": "${question}" — run: ${engineHint(`relay ${address} --to ${name}`)}]`);
     } else {
       deps.writeError(`[${address} addressed "${name}" via ASK, but "${name}" is neither its child, its contact, nor "parent" — nothing to run]`);
     }

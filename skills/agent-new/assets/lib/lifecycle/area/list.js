@@ -1,10 +1,11 @@
 // `area list [address] [--json]`: pending area requests. An agent sees its own requests and those of
 // its direct children (it is their senior); the owner sees all of them, or, with an address, those of
 // that node and its direct children.
-import { args, die } from '../../foundation/state.js';
+import { args, die, engineHint } from '../../foundation/state.js';
 import { readMeta, parentAddress } from '../../coordination/meta.js';
 import { jsonRequested, emitJson } from '../../views/json.js';
 import { areaRequestsOf, allAreaRequests, directChildrenOf, seniorOf } from './store.js';
+import { DEFAULT_BACKEND } from './backend.js';
 
 export function cmdAreaList({ caller } = {}) {
   const agent = caller?.agent ?? null;
@@ -25,6 +26,8 @@ export function cmdAreaList({ caller } = {}) {
       model: r.model,
       effort: r.effort,
       source: r.source ?? null,
+      backend: r.backend ?? DEFAULT_BACKEND,
+      backend_opts: r.backend_opts ?? {},
       reason: r.reason,
       time: r.time,
       may_decide: agent ? seniorOf(requester) === agent : true,
@@ -39,8 +42,10 @@ export function cmdAreaList({ caller } = {}) {
     return;
   }
   for (const r of rows) {
-    const decide = r.may_decide ? ` — decide: node "$AGENT_TREE_ENGINE" area approve ${r.address} --cwd "$AGENT_TREE_PROJECT" | node "$AGENT_TREE_ENGINE" area refuse ${r.address} --reason "..." --cwd "$AGENT_TREE_PROJECT"` : '';
-    console.log(`${r.address}: requested by ${r.requester} (senior: ${r.senior}), role "${r.role}", model ${r.model}, effort ${r.effort}`
+    const decide = r.may_decide
+      ? ` — decide: ${engineHint(`area approve ${r.address}`, caller)} | ${engineHint(`area refuse ${r.address} --reason "..."`, caller)}`
+      : '';
+    console.log(`${r.address}: requested by ${r.requester} (senior: ${r.senior}), role "${r.role}", backend ${r.backend}, model ${r.model}, effort ${r.effort}`
       + `${r.source ? `, charter from ${r.source}` : ''}, reason "${r.reason}", ${r.time}${decide}`);
   }
 }

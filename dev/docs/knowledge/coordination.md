@@ -157,7 +157,7 @@ Sessions use a null-prototype map. `postCallCellRetry` retries one mutex timeout
 what the wrapper observed, so a missing end record does not prove the backend did not finish
 ([metadata implementation][meta-impl], [runs ledger][meta-runs]). Machine-readable output: `tree`, `subtree`, `status`, `log`, `cost`, `send`, `up` and `relay` take `--json` (one schema-1 document; [shapes](../../../skills/agent/references/json-output.md), [code](../../../skills/agent-new/assets/lib/views/json.js)). It reports the same journal-derived figures and unknown-cost counts as the text and adds no writes of its own. The send-like documents carry the cost line as `cost_footer`, not in `warnings` (`printCostFooter`, `collectSendRun` in `json.js`).
 
-Tree format: `format_version` in `_meta/config.json` (engine 4; a missing field is format 0). Format 2 is the tree policy; format 3 is the shared project repository (cells have no `.git`, moved aside by `migrate` for 2→3, `lib/foundation/git/legacy.js`); format 4 accepts pending area requests in passports, which an older engine would misread, so it refuses the tree (stamp-only step). `migrate` runs under the config mutex, refuses (exit 7) while a node lock is live or a git-suspected-orphan marker exists, and each step stamps last (`lib/coordination/format.js`, `lib/views/migrate.js`). On a tree below the engine format with a node, the wake commands (`new`, `send`, `up`, `relay`, `delegate`, `compact`, `session new`, `area approve`) refuse with exit 1. A first birth into an empty tree stamps the engine format; a birth into a tree with nodes never stamps.
+Tree format: `format_version` in `_meta/config.json` (engine 5; a missing field is format 0). Format 2 is the tree policy; format 3 is the shared project repository (cells have no `.git`, moved aside by `migrate` for 2→3, `lib/foundation/git/legacy.js`); format 4 accepts pending area requests; format 5 adds their `backend` and `backend_opts`, which a format 4 engine would approve as claude, so it refuses the tree. Both are stamp-only steps. `migrate` runs under the config mutex, refuses (exit 7) while a node lock is live or a git-suspected-orphan marker exists, and each step stamps last (`lib/coordination/format.js`, `lib/views/migrate.js`). On a tree below the engine format with a node, the wake commands (`new`, `send`, `up`, `relay`, `delegate`, `compact`, `session new`, `area approve`) refuse with exit 1. A first birth into an empty tree stamps the engine format; a birth into a tree with nodes never stamps.
 
 ## Prompt journal
 
@@ -165,26 +165,21 @@ Tree format: `format_version` in `_meta/config.json` (engine 4; a missing field 
 request and decision (kinds `area_request`, `area_decision`), and each ASK_SIBLING routed by `up`, into
 `prompts/YYYY-MM/DD/` of every node on the tree path, before the backend call ([writer][prompt-record],
 [chain rule][prompt-chain]). Copies are atomic, under each cell mutex, never overwritten; a failed copy
-is a warning. `prompt_journal=off` writes nothing. Prompts are tracked by the project repository and
-are public if it is ([user guide][skill-journal]).
+is a warning; `prompt_journal=off` writes nothing. Public if the project repository is ([user guide][skill-journal]).
 
 ## Node reach and delegation
 
 Reach is checked before a node is read: `reachOf` and `refuseOutOfReach` in [caller.js][reach-code]
 (strict descendants; own node or below; own node only for `up`, `request-limit`, `area list`).
-`delegate task` ([dispatch][delegate-code]) is `send --task` with the delegator (`user` for the owner)
-recorded. A nested delegation can be refused by budget because the outer call's pending reserve counts
-in the shared scope (untested).
+`delegate task` ([dispatch][delegate-code]) is `send --task` with the delegator (`user` for the owner) recorded.
+A nested delegation can be refused by budget: the outer call's reserve counts in the shared scope (untested).
 
 ## Area requests (`delegate area`, `area list|approve|refuse`)
 
-Code: `lib/lifecycle/area/` (`request.js`, `decide.js`, `list.js`, `store.js`). A request is recorded
-in the requester's passport (`pending_requests`, kind `area`) and exits 5. It runs the same preflight as
-`new` ([preflight][birth-preflight]) and records nothing when refused. Approval calls `birthNode`
-([birth][birth], the internal path `new` also uses; `new` stays owner-only for agents). A failed birth
-keeps the request. The owner decides always; an agent only as the requester's direct parent, never its
-own request; `--from` stays inside the requester's subtree. The requester learns the outcome from its `area_decision` copy and from `subtree`; nothing wakes it.
-`delegate area --json` prints the request; `area approve|refuse` have no JSON form.
+Code: `lib/lifecycle/area/` (`request.js`, `decide.js`, `backend.js`, `list.js`, `store.js`). A request is recorded
+in the requester's passport (`pending_requests`, kind `area`, with `backend` and `backend_opts`) and exits 5. Backend: the requester's `main` session unless `--backend`/`--backend-opt` name one; explicit options replace the inherited ones, and inherited options apply only to the same backend. The owner's `policy-unenforced=ack` is never inherited or accepted in a request; only the owner passes it at approval (an agent decider is refused, naming the keys). A Claude id is the default model; another backend needs `--model`, unless the requester runs it. A request runs `preflightBirth` (the function `new` uses, [preflight][birth-preflight]) with the ack check deferred, and records nothing when refused. Approval calls `birthNode` ([birth][birth]) with every check re-run; a failed birth keeps the request. The owner decides always; an agent only as the requester's direct parent, never its own request; `--from` stays inside the requester's subtree. The requester learns the outcome from its `area_decision` copy and from `subtree`; nothing wakes it. `delegate area --json` prints the request; `area approve|refuse` have no JSON form.
+
+Hints: every hint that names the engine is built by `engineHint` ([hint.js][hint-code]), decided by the caller: an agent gets `node "$AGENT_TREE_ENGINE" … --cwd "$AGENT_TREE_PROJECT"`, the owner `node "<ENGINE>" … --cwd "<PROJECT>"`. Journal copies use the senior's form.
 
 ## Subtree view (read-only)
 
@@ -212,7 +207,8 @@ tests use temporary sandboxes and a local stub backend, never a user's agent tre
 - **Subtree:** unit tests in [subtree.test.js][subtree-unit] (scope rule, digest and render rules, CLI shape, depth, refusals, read-only snapshot); end-to-end through the real entry in [subtree-cli.test.js][subtree-e2e].
 - **Prompt journal:** [prompt-journal.test.js][prompt-unit] (layout, slugs, chain, header, suffixes) and [prompt-journal-cli.test.js][prompt-e2e] (copies per chain shape, failed call, failed copy, off switch, knowledge).
 - **Delegation and reach:** [delegate.test.js][delegate-unit] (reach table, provenance, busy and unknown targets) and [delegate-cli.test.js][delegate-e2e] (owner call, agent call to a child, refusal outside the subtree).
-- **Area requests:** [area-rules.test.js][area-unit] (in process: decider rules, refusals, records, list visibility, approval and limit re-checks, failed birth, refusal) and [area-cli.test.js][area-e2e] (through the real entry with a stub backend, including the format gate).
+- **Area requests:** [area-rules.test.js][area-unit] (in process: decider rules, refusals, records, list visibility, approval and limit re-checks, failed birth, refusal), [area-cli.test.js][area-e2e] (real entry, stub backend, format gate) and [area-backend.test.js][area-backend-e2e] (backend default and override, ack rule, request-time refusal, old requests).
+- **Hints:** [caller-identity.test.js][caller-unit] (`engineHint` both forms; run and birth hints) and the parity baseline ([dispatch ASK][parity]).
 
 The process README lists unrecovered real-process gaps, including outbox drain/bounded replay,
 uncapped-intent refusal, and mutex guard visibility ([process-test gaps][process-readme]).
@@ -282,6 +278,10 @@ When admission, migration, or outbox behavior changes, update the money invarian
 [birth-preflight]: ../../../skills/agent-new/assets/lib/lifecycle/birth/preflight.js
 [area-unit]: ../../test/e2e/lifecycle/area-rules.test.js
 [area-e2e]: ../../test/e2e/lifecycle/area-cli.test.js
+[area-backend-e2e]: ../../test/e2e/lifecycle/area-backend.test.js
+[hint-code]: ../../../skills/agent-new/assets/lib/foundation/hint.js
+[caller-unit]: ../../test/unit/entry/caller-identity.test.js
+[parity]: ../../test/unit/entry/parity.test.js
 [contributing]: ../../../.github/CONTRIBUTING.md#L29-L36
 [subtree-command]: ../../../skills/agent-new/assets/lib/views/subtree/command.js
 [subtree-scope]: ../../../skills/agent-new/assets/lib/views/subtree/scope.js

@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
-  EngineDie, die, COMMAND_FLAGS, GLOBAL_FLAGS, parseArgs, parseTaskVars, isSafeShortName, assertValidName,
+  EngineDie, die, COMMAND_FLAGS, GLOBAL_FLAGS, parseArgs, parseTaskVars, isSafeShortName, assertValidName, engineHint,
 } from '../../../../skills/agent-new/assets/lib/foundation/state.js';
 import { TaskBriefCollision, TaskMutexBusy } from '../../../../skills/agent-new/assets/lib/work/tasks.js';
 import { dispatchCommand } from '../../../../skills/agent-new/assets/commands/dispatch.js';
@@ -115,7 +115,7 @@ function makeWorld(scenario) {
     stdout.push(out.result);
   };
   const bindings = {
-    EngineDie, die, command: argv[2], sub: argv[3], args: parsed,
+    EngineDie, die, engineHint, command: argv[2], sub: argv[3], args: parsed,
     COMMAND_FLAGS, GLOBAL_FLAGS, parseTaskVars, isSafeShortName,
     assertValidName: assertValidSessionName, requireFlagValue, resolveSessionFlag,
     tasksDir, tasksDoneDir, readMeta, appendDialog, TaskBriefCollision, TaskMutexBusy,

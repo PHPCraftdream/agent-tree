@@ -96,8 +96,10 @@ test('the decide hints name the engine as the agent environment does, not a bare
   assert.match(asked.stdout, /node "\$AGENT_TREE_ENGINE" area approve root\/lead2 --cwd "\$AGENT_TREE_PROJECT"/);
   assert.match(asked.stdout, /node "\$AGENT_TREE_ENGINE" area refuse root\/lead2 --reason "\.\.\." --cwd "\$AGENT_TREE_PROJECT"/);
   assert.doesNotMatch(asked.stdout, /agent-tree\.js/);
+  // The owner has no AGENT_TREE_* variables: its hints carry placeholders (one rule, see hint.js).
   const listed = must(run(['area', 'list'])).stdout;
-  assert.match(listed, /decide: node "\$AGENT_TREE_ENGINE" area approve root\/lead2 --cwd "\$AGENT_TREE_PROJECT"/);
+  assert.match(listed, /decide: node "<ENGINE>" area approve root\/lead2 --cwd "<PROJECT>"/);
+  assert.doesNotMatch(listed, /AGENT_TREE_ENGINE/);
 });
 
 test('a child asks, its parent approves; the child may not approve its own request', () => {

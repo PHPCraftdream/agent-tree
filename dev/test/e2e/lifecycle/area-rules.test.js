@@ -98,15 +98,16 @@ function bornBy(result) {
 const BORN = { isError: false, result: 'born', sessionId: 'born-session', costUsd: 0.5, costAvailable: true };
 
 test('the area commands are wired: flags, reach and the wake gate', () => {
-  assert.deepEqual(state.COMMAND_FLAGS.delegate.area, ['role', 'model', 'effort', 'from', 'reason', 'json']);
+  assert.deepEqual(state.COMMAND_FLAGS.delegate.area, ['role', 'model', 'effort', 'from', 'reason', 'backend', 'backend-opt', 'json']);
+  assert.deepEqual(state.COMMAND_FLAGS.area.approve, ['model', 'effort', 'backend', 'backend-opt']);
   assert.deepEqual(Object.keys(state.COMMAND_FLAGS.area).sort(), ['approve', 'list', 'refuse']);
   assert.deepEqual(state.reachOf('delegate', 'area', { _: ['area', 'x/y'] }), { verb: 'delegate area', address: 'x/y', mode: 'strict' });
   assert.equal(state.reachOf('area', 'approve', { _: ['approve', 'x/y'] }).mode, 'strict');
   assert.equal(state.reachOf('area', 'list', { _: ['list'] }).mode, 'self');
   assert.equal(format.wakesANode('area', 'approve'), true);
   assert.equal(format.wakesANode('area', 'list'), false);
-  assert.equal(format.ENGINE_FORMAT_VERSION, 4);
-  assert.equal(format.MIGRATION_STEPS.at(-1).to, 4);
+  assert.equal(format.ENGINE_FORMAT_VERSION, 5);
+  assert.equal(format.MIGRATION_STEPS.at(-1).to, 5);
   assert.equal(format.refuseWakeOnOldTree('area', 'list', { readFormat: () => 3, hasNodes: () => true }), undefined);
   assert.equal(exitOf(() => format.refuseWakeOnOldTree('area', 'approve', { readFormat: () => 3, hasNodes: () => true })).code, 1);
 });

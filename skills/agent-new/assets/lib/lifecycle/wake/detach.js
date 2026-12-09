@@ -9,7 +9,7 @@
 // A refusal therefore reaches the caller before any brief or prompt record is written.
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { die, EngineDie, sleepMs } from '../../foundation/state.js';
+import { die, EngineDie, sleepMs, engineHint } from '../../foundation/state.js';
 import {
   newRunId, readRunDescriptor, writeRunDescriptor, updateRunDescriptor, removeRunDescriptor, validRunId,
 } from '../../foundation/state/runs.js';
@@ -89,7 +89,7 @@ export function startDetachedRun({
   const admission = waitForDescriptor(runId, (d) => d.state !== 'starting', waitBudget(30 * 1000));
   if (!admission) {
     die(`Not confirmed: the detached child for "${address}" did not report back, so nothing was sent. `
-      + `It may still start on its own: inspect with node agent-tree.js runs ${address}`, 4);
+      + `It may still start on its own: inspect with ${engineHint(`runs ${address}`)}`, 4);
   }
   if (admission.state === 'refused') {
     removeRunDescriptor(runId);

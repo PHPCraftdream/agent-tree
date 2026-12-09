@@ -13,7 +13,7 @@ import {
 import { withConfigMutex, tokenPid, withCellMutex } from '../../coordination/locks-core.js';
 import { lockEntries, rootLockGuardEntries, busyLabel, sessionBusyLabel } from '../locks-display.js';
 import { readMeta, updateMeta, readConfig, writeConfig, segCount, walkMeta, stamp, runsPath, readRuns, foldFailedBirthCost } from '../../coordination/meta.js';
-import { inSubtree } from '../../foundation/state.js';
+import { inSubtree, engineHint } from '../../foundation/state.js';
 import {
   journalEntryTaints, withJournalMutex, journalEntries, warnJournalCorruption, journalCorruption,
   nodeOrphanUnknownCount, rootOrphanUnknownCount, failedBirthKnownCost, replayPendingSettlements,
@@ -198,7 +198,7 @@ export function cmdCostAcknowledge() {
     ensureJournalMigratedLocked();
     const entries = journalEntriesLocked();
     const entry = entries.find((e) => e.id === id);
-    if (!entry) die(`No journal entry "${id}" — list unresolved ids with: node agent-tree.js cost unresolved [address] [--json]`, 1);
+    if (!entry) die(`No journal entry "${id}" — list unresolved ids with: ${engineHint('cost unresolved [address] [--json]')}`, 1);
     if (entry.pending) die(`Refused: journal entry "${id}" is still in flight (its call has not settled yet) — acknowledge it once it lands as unknown-cost.`, 1);
     if (!entry.unknown) die(`Refused: journal entry "${id}" is not an unknown-cost entry (cost is known: $${entry.cost}) — nothing to acknowledge.`, 1);
     // Fail LOUDLY on a failed append (the same bug class the boolean
@@ -289,5 +289,5 @@ export function cmdCostUnresolved({ scope = null } = {}) {
   const w = head.map((h, i) => Math.max(h.length, ...cells.map((c) => c[i].length)));
   console.log(head.map((h, i) => h.padEnd(w[i])).join('  '));
   cells.forEach((c) => console.log(c.map((v, j) => v.padEnd(w[j])).join('  ')));
-  console.error('\nResolve each with: node agent-tree.js cost acknowledge <id> (--cost N | --unknown-accepted)');
+  console.error(`\nResolve each with: ${engineHint('cost acknowledge <id> (--cost N | --unknown-accepted)')}`);
 }

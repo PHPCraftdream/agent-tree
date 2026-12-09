@@ -4,7 +4,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  EngineDie, die, resolveBackendModule, validateBackendOpts, assertRestrictionsEnforced, charterPath, metaDir,
+  EngineDie, die, resolveBackendModule, validateBackendOpts, assertRestrictionsEnforced, charterPath, metaDir, engineHint,
 } from '../../foundation/state.js';
 import {
   readMeta, parentAddress, segCount, resolveLimit, readConfig, admitPolicyAtBirth,
@@ -26,12 +26,14 @@ export function countLiveOrReservedChildren(parent) {
 }
 
 export function fanoutRefusal(parent, count, fanoutMax) {
-  return new EngineDie(`Refused: "${parent}" already has ${count} children (live or in flight), fanout_max=${fanoutMax}.\nTo ask for more: node agent-tree.js request-limit ${parent} --field fanout_max --value <N> --reason "..."`, 2);
+  return new EngineDie(`Refused: "${parent}" already has ${count} children (live or in flight), fanout_max=${fanoutMax}.\nTo ask for more: ${engineHint(`request-limit ${parent} --field fanout_max --value <N> --reason "..."`)}`, 2);
 }
 
 // The checks `new` makes before the billed call, in its order. Returns what the birth needs.
 // `policyArgv` is the argv the --policy flags are read from (none for a request or approval).
-export function preflightBirth({ address, backendName, backendOpts, forkFrom = null, policyArgv = [] }) {
+// `deferEnforcement`: an area request skips only the owner-decided acknowledgement (the restrictive
+// keys the backend cannot enforce); the approval runs every check, with the owner's ack if given.
+export function preflightBirth({ address, backendName, backendOpts, forkFrom = null, policyArgv = [], deferEnforcement = false }) {
   if (readMeta(address)) die(`Agent "${address}" already exists.`, 1);
   const parent = parentAddress(address);
   const parentMeta = parent ? readMeta(parent) : null;
@@ -46,13 +48,13 @@ export function preflightBirth({ address, backendName, backendOpts, forkFrom = n
   const { value: depthMax, scopeAddress: depthScope } = resolveLimit(parent, 'depth_max', config);
   const relDepth = segCount(address) - segCount(depthScope);
   if (relDepth > depthMax) {
-    throw new EngineDie(`Refused: depth ${relDepth} exceeds depth_max=${depthMax} (bound at: ${depthScope || '(session)'}).\nTo ask for more: node agent-tree.js request-limit ${parent} --field depth_max --value <N> --reason "..."`, 2);
+    throw new EngineDie(`Refused: depth ${relDepth} exceeds depth_max=${depthMax} (bound at: ${depthScope || '(session)'}).\nTo ask for more: ${engineHint(`request-limit ${parent} --field depth_max --value <N> --reason "..."`)}`, 2);
   }
   // Validated before the billed call: a typo must die here, not inside it.
   resolveBackendModule(backendName);
   validateBackendOpts(backendName, backendOpts);
   const { overrides: policyOverrides, policy: birthPolicy } = admitPolicyAtBirth(backendName, parent, config, policyArgv);
-  assertRestrictionsEnforced(backendName, birthPolicy, backendOpts);
+  if (!deferEnforcement) assertRestrictionsEnforced(backendName, birthPolicy, backendOpts);
   // Charter-injection fork, NOT a session resume: the new address is a new agent with its own cell, so it
   // inherits the SOURCE's curated charter, not its transcript. Live continuity under one identity is `session new --from`.
   let forkCharter = '';
