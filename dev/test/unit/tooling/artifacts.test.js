@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import {
   checkCommandTable, checkDeadLinks, checkDispatcherDocumented, checkNpmScripts, checkPrivatePaths,
-  checkSkillRegistry, checkTreeFormat, checkUsageMessage, directoriesOf, formatFinding, reportArtifacts, runArtifactChecks,
+  checkProse, checkSkillRegistry, checkTreeFormat, checkUsageMessage, directoriesOf, formatFinding, isBrief,
+  reportArtifacts, runArtifactChecks,
 } from '../../../scripts/artifacts.js';
 
 const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
@@ -129,6 +130,38 @@ test('every dispatcher command must be documented in a SKILL.md', () => {
   const dispatcher = "switch (c) {\n  case 'tree': return 1;\n  case 'new': return 2;\n}";
   const findings = checkDispatcherDocumented(['tree', 'new'], skills, 'dispatch.js', dispatcher);
   assert.deepEqual(findings.map((item) => [item.file, item.line]), [['dispatch.js', 3]]);
+});
+
+test('agent memory: a brief skips prose rules, a note or charter keeps them, private paths apply to all', () => {
+  const brief = '.agents/a/tasks/2026-01-01-0000-x.md';
+  const note = '.agents/a/notes/n.md';
+  const charter = '.agents/a/charter.md';
+  const prose = 'Run `npm run nope` then see [gone](missing.md)';
+  const texts = {
+    [brief]: `${prose}\nsee ${drivePath}`,
+    [note]: prose,
+    [charter]: '[gone](missing.md)',
+  };
+  const found = runArtifactChecks('/unused', { files: Object.keys(texts), read: (file) => texts[file] })
+    .filter((item) => item.file.startsWith('.agents/'))
+    .map((item) => `${item.file}:${item.line}`);
+  assert.deepEqual(found, [`${charter}:1`, `${note}:1`, `${note}:1`, `${brief}:2`]);
+});
+
+test('agent memory: task briefs are the tasks/ files under .agents, a charter never is', () => {
+  assert.equal(isBrief('.agents/tests/tasks/2026-12-09-1140-check-artifacts.md'), true);
+  assert.equal(isBrief('.agents/backend/tasks/2026-12-09-1224-tree-policy.md'), true);
+  assert.equal(isBrief('.agents/tests/charter.md'), false);
+  assert.equal(isBrief('.agents/tests/notes/promote.md'), false);
+  assert.equal(isBrief('.agents/tasks/charter.md'), false);
+  assert.equal(isBrief('skills/x/tasks/README.md'), false);
+});
+
+test('prose rules: a brief is exempt, the same text in a note is a finding', () => {
+  const ctx = { tracked: new Set(), dirs: new Set(), lineCount: () => 0, scripts: ['test'], npmAllowed: [] };
+  const text = 'npm run nope, [x](missing.md)';
+  assert.deepEqual(checkProse('.agents/a/tasks/b.md', text, ctx), []);
+  assert.deepEqual(checkProse('.agents/a/notes/b.md', text, ctx).map((item) => item.line), [1, 1]);
 });
 
 test('installer skill list matches the skill folders and their ownership marker', () => {
