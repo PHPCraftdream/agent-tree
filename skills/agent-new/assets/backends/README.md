@@ -25,7 +25,7 @@ Three required exports, plus optional ones:
 - `permissionModel: string` — a declarative label for the write containment
   the backend's own implementation claims: `path-scoped` (file patterns inside
   the working directory — can allow charter.md while denying dialog.md beside
-  it), `sandbox` (whole-directory at best), `tool-scoped` (gates tool
+  it), `sandbox` (whole-directory at best: codex's workspace-write, task #44), `tool-scoped` (gates tool
   NAMES, not where they reach), or `none`. `none` means plainly that the
   adapter can enforce NO restriction at all: no write containment, no tool
   gating, no path rule (rush, task #43). Pick `none` rather than a label that
@@ -245,6 +245,22 @@ as being exempt.
   probe showed the variables reach the agent's shell. A restrictive value the
   backend cannot enforce is not silent: it lands in `policyEnforced`'s
   complement and needs the operator's ack at birth.
+
+### Lessons from the codex adapter (task #44)
+
+- A CLI that parses `-c key=value` values as TOML treats a raw prompt as a
+  literal only when it does not parse. Through `cmd.exe` on Windows, an odd
+  count of double quotes or a `%` breaks the argument. Refuse such a prompt
+  before the spawn; do not try to repair it.
+- Help text is not a live check. A flag can say "workspace-write" and still
+  not hold in practice; until a boundary is observed live, leave
+  `policyEnforced` empty and say so in `permissionModel`'s knowledge notes.
+- A CLI that reports tokens and no price makes `costAvailable: false` on every
+  completed turn. Under a budget cap the engine then permits one such call,
+  not an unlimited run. State that to the operator.
+- Declare `envKeys` only after a live probe shows the variables reach the
+  agent's shell tool. A CLI may filter the shell environment by default; a
+  per-run override that re-enables it must not weaken the sandbox.
 
 ## Registering a new backend
 

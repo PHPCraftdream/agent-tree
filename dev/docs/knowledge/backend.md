@@ -1,4 +1,4 @@
-# Backend internals: Claude CLI, rush, and Git supervision
+# Backend internals: Claude CLI, rush, codex, and Git supervision
 
 Practical map of the shipped backend, its process boundary, and the separate Git bookkeeping supervisor. Current code and the backend contract are authoritative; the recovered design notes preserve reasoning, not current behavior. Evidence citations below use the aliases in the legend; line ranges refer to the checked-in files, not to this page. This page incorporates upstream fixes fc9e2a7 and b209379 read via `git show`, although this checkout may predate them; UWatch and KD citations refer to the b209379 snapshot, UVerdict citations to fc9e2a7, and other citations to checked-in files.
 
@@ -33,18 +33,6 @@ Call path:
 The split matters at failure boundaries: `callBackend()` classifies throws as pre-call rejection, while a returned malformed object means a call may have run and its cost is unknown. A caller that catches worker loss and throws would incorrectly free the session lock and report a zero-cost rejection. [I:13-48,81-96] [R:53-66,97-116]
 
 This knowledge page describes backend implementation and interactions only. It is not a threat-model certification, backend replacement recipe, or guarantee that every CLI release preserves resume, permissions, cost reporting, or kill behavior. The README contract explicitly requires empirical re-checks after CLI updates. [R:177-181,218-219] [SECURITY:6-19,27-34]
-
-### Claude module responsibilities
-
-| Module | Responsibility | Evidence |
-|---|---|---|
-| `backends/claude.js` | Registry entry; exports contract identity, call, and helpers. | [E:33-50] |
-| `claude/opts.js` | `timeout` parsing/validation, default and 24-hour ceiling. | [O:1-24] |
-| `shared/argv.js` | Platform quoting, newline guard, sync sleep, resolved-path comparison. | [A:1-68] |
-| `claude/resolve-exe.js` (wrapper; body in `shared/resolve-exe.js`) | Resolve `claude` from PATH/PATHEXT without cwd hijack. | [X:5-36] |
-| `claude/call.js` | CLI argument construction, spawn classification/retry, JSON and contract mapping. | [C:28-180] |
-| `shared/worker-src.js` | Embedded child-process supervisor, kill logic, taskkill resolver. | [W:1-18,20-242] |
-| `shared/run-via-worker.js` | Worker launch, watchdog, report read/cleanup, test seam. | [H:35-115] |
 
 ## Contract invariants to preserve
 
@@ -157,6 +145,39 @@ Permissions: `permissionModel: 'none'` means the adapter enforces no restriction
 
 Process and tests: the shared worker (`backends/shared/`) gives the same timeout, tree kill and confirmation rules as Claude. Tests: `dev/test/unit/backend/rush-units.test.js` (pure, via inject), `dev/test/process/misc/rush-backend.test.js` (fake rush, tree kill), `dev/test/process/misc/rush-policy-birth.test.js` (birth and session new through the engine).
 
+## codex adapter (`backends/codex.js`, task #44, not released)
+
+Labels: **live** = observed in an earlier round on codex-cli 0.163.0 (ChatGPT login, model gpt-6-luna); that round's raw log was deleted in the follow-up cleanup, so only its outcomes remain here; **help** = `codex exec --help`, `resume --help`, `fork --help` read this round; **fake** = the test fixture; **unknown** = not established.
+
+| Engine input | codex mapping | Evidence |
+|---|---|---|
+| `systemPrompt` | `-c developer_instructions=<prompt, raw>` (argv; quoting rules below) | help: an unparsable `-c` value is a literal; fake: argv test; live effect on the model: unknown |
+| `model` | `-m <model>` on exec, resume and fork | help; live: unknown model refused (exit 1); model used: unknown (no event names it) |
+| `effort` | `-c model_reasoning_effort="<level>"` | live: `low` ran; applied level unknown |
+| `cwd` (cell) | `-C <cell>` on exec; resume and fork have no `-C` (help), so the spawn cwd is the cell for all three | help; live: resume from another cwd recalled the fact |
+| `addDir` | not passed; `--add-dir` exists (help) but widens writable roots | decision |
+| resume / fork | `exec resume <id> ... -` / `exec fork <id> ... -` | live: resume recalled the fact; fork returned a new thread id; unknown id: exit 1, stderr only, no turn |
+| session id, answer | `thread.started.thread_id`; last `item.completed` with `item.type` `agent_message`, its `text` | live: event shape; fake: last-wins, malformed |
+| cost | `turn.completed.usage` has tokens, no price: `costAvailable: false`. Exit before `turn.started`: `costUsd 0`, `costAvailable true` | live: usage fields; fake: cost tests |
+| cache read | `usage.cached_input_tokens` | live: field present; fake: 7 |
+| timeout | shared worker and tree kill; confirmed kill → `orphanPossible:false` | fake: tree kill; live: not run |
+| binary missing | `launchFailed`, nothing spawned | fake |
+| `env` (`agent_engine=allow`) | merged over `process.env`; `envKeys` not declared | fake: env reaches the process; live: agent shell not verified (see sandbox) |
+
+Flags the adapter does not use (help): `-o`/`--output-last-message` (last text only, no thread id or turn failure); `--ephemeral` ("without persisting session files", resume needs them); `--ignore-user-config` (live: with it the Windows sandbox read as disabled and every shell call was rejected); `--ignore-rules` (skips execpolicy `.rules`; effect unknown); `-s`/`--sandbox` (absent on resume, so `-c sandbox_mode` is used for all three); `--dangerously-bypass-*` and `danger-full-access` (never). Used: `--skip-git-repo-check` (help: runs outside a git repo; the engine decides git work).
+
+Quoting: help says an unparsable `-c` value is taken literally, so the prompt goes raw. The adapter refuses a prompt that could parse as TOML (it must start with a bare word and a space), a newline, a `%`, and on Windows an odd count of `"` (cmd.exe). The real engine prompt passes under all four policy combinations (checked: starts `You are`, even quote count, no `%`, no newline).
+
+Permission model: `sandbox`.
+- Adapter enforces: `sandbox_mode=workspace-write` on every run; `network_access` true only under `agent_push=allow`; no bypass flag. `policyEnforced` is empty.
+- Codex should enforce (workspace-write, help names the mode): writes limited to the workspace (the cell). `_meta` and other cells lie outside it. Not observed: live, every shell and file-change call in workspace-write did not complete (5 attempts on Windows), and read-only refuses every tool call. Containment, `git push` blocking and env pass-through are unverified.
+- `agent_engine=allow` would need `--add-dir <agents root>`: the engine writes `_meta` and other cells, so that root would open every cell and `_meta` to writes. Not in `policyKeys`; refused at admission.
+- `agent_push`: network-off is the workspace-write default (not stated in help; unverified). `initiative`: prompt text only.
+
+Session store: codex keeps threads in `$CODEX_HOME` (default `~/.codex`, the user's home), keyed by thread id, not cwd (live). A tree moved to another user or machine loses its threads (inference). The adapter never writes there.
+
+Tests: `dev/test/unit/backend/codex-units.test.js` (22; pure via inject, plus registry checks); `dev/test/process/codex/codex-backend.test.js` (16; fake codex, real worker, tree kill, real engine birth).
+
 ## Git runner is related, not the same backend
 
 Git supervision protects the engine's own add/diff/commit work on the project repository (see "Shared project repository" below). It is adjacent under `lib/foundation/git/runner.js`, not part of `claude.call()`. Each Git invocation runs under a synchronous `spawnSync(node, ['-e', supervisor])`; supervisor owns direct `git` spawn, writes a temp report, and caller maps it back to spawnSync-like shape. [G:1-8,295-353]
@@ -171,11 +192,8 @@ Git supervision protects the engine's own add/diff/commit work on the project re
 | Main-thread/watchdog | Worker heartbeat every 250ms; 10-second startup/stall budgets and quiet-iteration clock. | No worker heartbeat. SpawnSync watchdog is `timeout + 25s`; if report missing, return `killConfirmed:false`. [H:8-17,61-91] [G:63-71,326-353] |
 | Root-PID confirmation poll | Windows poll is 100 iterations plus a final probe; sleeps 5×20 ms + 95×200 ms (~19.1s worst case); Claude refreshes heartbeat each sleep iteration. | Same 100 iterations plus final probe and sleep schedule; Git has no worker heartbeat to refresh. [W:60-76] [G:174-202] |
 | Result / engine action | `killConfirmed` maps to contract `orphanPossible:false` when confirmed; unconfirmed backend results retain session locks as suspected-orphan. [C:135-142] [R:97-116] | Result keeps `killConfirmed`; unconfirmed kill halts Git pipeline, writes cell git-orphan marker/fallback, and refuses later Git work. [G:326-353] [Q:110-131,194-220] |
-| Test seam | Explicit injected worker source/path for backend unit tests. | Process tests patch only their temporary sandbox copy of runner source; production environment does not get an override seam. [H:35-44,110-115] [KG:55-65,140-173] |
 
 The timeout kill guard, taskkill resolver, PID poll, output diagnostics, and `0/null` normal-close race handling are near-duplicated in the two embedded supervisors, with separate implementations. Both have per-stream ENOBUFS thresholds. Git also pins its automatic commits (`-c commit.gpgsign=false -c core.hooksPath=` and the node's author identity, `gitCell`); the Claude backend has no equivalent commit step. [W:55-76,77-118,149-172] [G:169-254,268-283,295-312]
-
-**Stale comment to avoid copying:** `G:49-51` says taskkill exit status is the only confirmation. Actual code at `G:233-241` requires no spawn error and independent root-PID confirmation; `G:209-232` says status decides nothing. Changelog also records this correction. [CHANGELOG:64-79]
 
 Why status is not a verdict: a no-op executable can return 0 without killing anything. Conversely, `taskkill /T` walks leaf-first, so Git or a filter shell can exit on its own after a child dies but before taskkill reaches it. The recorded `ACCESS_DENIED` / status 255 therefore coexisted with a dead tree. Requiring status 0 short-circuited independent death confirmation and falsely wedged cells. Keep status/output for diagnosis; use `!tk.error && confirmTreeGone(pid)`. [W:83-105] [G:209-241] [CHANGELOG:64-79] [a2c6666]
 
@@ -184,8 +202,6 @@ When Git kill cannot be confirmed, primary marker is under `_meta/<address>`; fa
 The Git repository orchestrator calls the runner through `gitCellChecked()`, `initCellGit()`, and `commitCell()` in `repository.js`; those are the pipeline entry points that consume kill verdicts and stop before the next Git step. On later admission, `refuseIfCellGitOrphanSuspected()` blocks the cell until an operator confirms death and clears the marker. [repository.js:296-330](../../../skills/agent-new/assets/lib/foundation/git/repository.js#L296) [Q:185-220]
 
 Git orphan markers are deliberately separate from backend session-lock orphan flags. Similar operational meaning (uncertain writer may still mutate state), but different protected resource, marker path, caller, and recovery command. Do not clear one kind of marker as though it reconciles the other. [R:97-116] [Q:9-33,185-220] [G:326-353]
-
-The process tests use a sandbox copy when patching Git taskkill resolution. The patch seam is file rewriting in test setup; it is not a runtime environment override a deployed caller can set. Claude tests instead inject a fixed worker source through an explicit test-only call seam. [KG:55-65,140-173] [W:231-242] [H:35-44,110-115]
 
 ### Shared project repository
 
@@ -234,8 +250,6 @@ The engine-level test checks the real lock location, `.agents/_meta/a/locks/main
 
 **Known weak oracle (inference from fixture):** `call timeout kills the whole process tree` has no readiness handshake proving the grandchild spawned before its parent’s 1-second timeout; it waits for a marker that the grandchild would write 2.5 seconds after its own start. If it never launched, missing marker alone would pass. This is not an observed test failure or runtime assertion. [UKill:32-66]
 
-Load matters to timing assertions: history says process tests ran slowly under CPU caps; `675f9db` raised process-test/cleanup deadlines, and `3fbdbea` widened slow-filter startup windows from 3s to 20s and p3-polish from 1.2s to 8s (with a matching upper bound) after timeout preceded PID-file readiness. These are test-fixture timing fixes, not proof of a product regression. [675f9db,3fbdbea] The Git runtime tests explicitly capture PID and verify death before cleanup, and caution never to signal a confirmed-dead PID again. [KG:202-225] [KS:136-150]
-
 ## Real CLI due diligence: report only what is known
 
 The checklist has five empirical items, and applies to Claude too. `a2c6666` reports six real CLI calls by its implementing agent (about $0.02): session continuity after changing cwd, refusal of writes outside the cell and reads in `_meta`, a reported cost, `launchFailed`, and `orphanPossible:false` after forced kill. These are historical agent-reported checks, not independently rerun here; `CONTRIBUTING` and `SECURITY` explicitly limit the claim. [R:177-219] [CONTRIBUTING:85-95] [SECURITY:27-34] [a2c6666]
@@ -250,19 +264,10 @@ The checklist has five empirical items, and applies to Claude too. `a2c6666` rep
 
 Retain the five checklist items as separate rows: a resume test is not a fork test, a numeric cost is not a structural-zero test, and the `a2c6666` record is not "all five checks passed" (CONTRIBUTING:85-95).
 
-Continuity history is mixed-era evidence: current `a2c6666` reports a successful cross-cwd check, while historical plan §23.2 describes a failed move because native Claude session files were cwd-keyed and manually copied. The plan itself says it predates current code; versions and exact setups are not documented enough to reconcile them. Do not treat either as universal: backend does not implement migration or probe continuity. [plan:1314-1343] [design README:3-10] [a2c6666] The current CLI receives `--resume <id>` and optional `--fork-session`; that shows requested behavior, not proof of migration or continuity in every environment. [C:77-80]
-
 ## History: fixes and source discrepancies
 
-- `bd7721f3abc073551d8e91059d386b323e0f7018` is the recovered engine baseline; its Git runner already contains `!tk.error && confirmTreeGone(pid)`. There are no separate Git Round 17–19 commits in the runner’s `--follow` history. Do not invent per-round hashes. [bd7721f] [G:233-241]
-- `a2c6666a27314056f5c45ae33058875d1337c9a7` restores the protected Claude backend from transcripts and splits modules; its commit says the recovered version had regressed to `taskkill status === 0 && confirmTreeGone`, and fixes this to independent PID confirmation. This was a replayed-source fix, not a separate Git implementation commit. [a2c6666] [E:33-50] [W:83-105]
-- `15166bddbad69d754308ac6a382e0e76c8e30a75` centralizes owned-process cleanup and documents why confirmed-dead Windows PIDs must never be signaled again. [15166bd] [dev/test/helpers/process-cleanup.js:51-73,86-133]
-- `fc9e2a71c1f601f014064706a18b493c848fe6ed` fixes the orphan-verdict test’s lock path after page review found its release assertions checked the wrong location. [fc9e2a7]
-- `b209379b8dd607410a05b1c0d076b791c6a86c98` sets `pids.claude = 0` after confirmed ESRCH, so `finally` skips signaling a potentially reused PID. [b209379]
-- `675f9db18624f6e044577a0b608a9dffe34eba7d` increases time budgets under machine contention; `3fbdbeaea469910a1e09fbb2805123f8f631fd0e` gives Git filter fixtures time to report readiness: 3s to 20s, and p3-polish 1.2s to 8s with a matching upper bound. [675f9db] [3fbdbea]
-- `d053662aa0e45ed2e937f4c7aac203c90bc60b63` raises CI job timeout to 30 minutes after a historically recorded 583s (9.7m) full suite on hosted Linux Node 24; Windows was slower. This is recorded duration, not a measurement for this page. [d053662]
-- Git resolver history is documented in current source and `CHANGELOG`; current taskkill path comes from loader records, not `SystemRoot`, PATH, cwd or a runtime env override. [G:102-168] [W:182-227] [CHANGELOG:64-79]
-- `shared/duration.js:18-23` says a very large literal overflows to Infinity; its test explicitly notes `999999999999h` is finite and instead exceeds the 24-hour cap. Actual overflow case is generated from 309 digits. Follow behavior/test, not the inaccurate example comment. [O:19-35] [UUnits:56-64]
+- `bd7721f` is the recovered engine baseline. `a2c6666` restored the Claude backend and fixed a regressed `taskkill status === 0` check to independent PID confirmation; `15166bd` centralized owned-process cleanup; `fc9e2a7`, `b209379` fixed test lock paths and the reused-PID signal. `675f9db`, `3fbdbea`, `d053662` raised test and CI time budgets. Do not invent per-round hashes. [bd7721f] [a2c6666] [15166bd] [fc9e2a7] [b209379] [675f9db] [3fbdbea] [d053662]
+- `shared/duration.js:18-23` says a huge literal overflows to Infinity; its test shows `999999999999h` is finite and exceeds the 24-hour cap. Follow the test, not the example comment. [O:19-35] [UUnits:56-64]
 - Historical design notes are reasoning only; their preamble calls paths and implementation details outdated. [design README:3-10] [plan:1-36]
 
 ## Focused verification commands (not run for this page)
@@ -287,12 +292,6 @@ node --test dev/test/process/accounting/process-cleanup.test.js
 ```
 
 These are suggested future commands, not results. A real-Claude checklist run is separately billed, environment-specific empirical work; record CLI version, OS, exact checklist legs, outcomes, and whether independently rerun. Do not infer certification from stub tests, unit coverage, or CI configuration. [CONTRIBUTING:33-39,85-95] [SECURITY:27-34]
-
-Before a backend/supervisor change, map which owner holds the invariant: backend contract/worker for CLI calls, Git runner/orphan module for bookkeeping Git, lifecycle/locks for admission and recovery. Keep their duplicated tree-kill logic and output contracts synchronized only when the change truly applies to both; do not mechanically copy one implementation’s test seam or watchdog shape into the other. [E:33-37] [C:97-142] [G:1-8,326-353] [Q:194-220]
-
-A safe change review should verify the pre-call versus post-spawn classification, the exact kill verdict propagation, the no-signal-after-confirmed-death rule, and the matching unit plus real-process fixture. Windows-only taskkill behavior needs Windows evidence; POSIX process-group behavior needs POSIX evidence. A skipped platform leg is not a verified leg. [R:89-116] [W:83-118] [UWatch:35-386] [P:18-23]
-
-Keep tests deterministic and scoped to owned temporary children. For kill tests, use a readiness signal before timeout and an owned PID liveness check after the claimed kill; never make absence of a later side effect the only proof that a grandchild existed. Existing timeout test has the readiness gap noted above. [dev/test/helpers/process-cleanup.js:1-3,51-73](../../../dev/test/helpers/process-cleanup.js#L1) [UKill:32-66]
 
 ## Updating this page
 
