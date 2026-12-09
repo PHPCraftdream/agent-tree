@@ -1,0 +1,143 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import {
+  checkCommandTable, checkDeadLinks, checkDispatcherDocumented, checkNpmScripts, checkPrivatePaths,
+  checkSkillRegistry, checkTreeFormat, checkUsageMessage, directoriesOf, formatFinding, reportArtifacts, runArtifactChecks,
+} from '../../../scripts/artifacts.js';
+
+const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
+const lines = (findings) => findings.map((item) => item.line);
+// Fixture text that would match the private-path rule is assembled at run time, so this file stays clean.
+const drivePath = ['C', ':', '\\', 'dev', '\\', 'work'].join('');
+const homePath = ['/', 'home', '/', 'alice', '/work'].join('');
+const systemPath = ['C', ':', '\\', 'Windows', '\\', 'System32'].join('');
+
+test('the repository has no artifact findings', () => {
+  const messages = [];
+  const logger = { log: (message) => messages.push(message), error: (message) => messages.push(message) };
+  assert.equal(reportArtifacts(repoRoot, logger), 0, messages.join('\n'));
+});
+
+test('a missing required artifact is a finding, not a crash', () => {
+  const findings = runArtifactChecks('/unused', { files: ['README.md'], read: () => '' });
+  assert.ok(findings.some((item) => item.message === 'required artifact is not tracked'));
+});
+
+test('command table rejects unknown commands, subcommands and flags', () => {
+  const text = [
+    '| Command | Purpose / input |',
+    '| --- | --- |',
+    '| `tree [address]` | a |',
+    '| `bogus <address>` | b |',
+    '| `cost unresolved [--json]` | c |',
+    '| `cost nope` | d |',
+    '| `status <address> --nope x` | e |',
+    '',
+    '| Exit | Meaning |',
+    '| `1` | not a command row |',
+  ].join('\n');
+  const findings = checkCommandTable('a.md', text, {
+    commands: ['tree', 'status', 'cost'],
+    commandFlags: { tree: [], status: [], cost: { '': [], unresolved: ['json'] } },
+    globalFlags: ['cwd'],
+  });
+  assert.deepEqual(lines(findings), [4, 6, 7]);
+  assert.match(formatFinding(findings[0]), /^a\.md:4: table lists "bogus"/);
+});
+
+test('command table with a --cwd global flag and escaped pipes is accepted', () => {
+  const text = [
+    '| Command | Purpose / input |',
+    '| --- | --- |',
+    '| `config set [--budget N\\|off] [--cwd x]` | a |',
+  ].join('\n');
+  const findings = checkCommandTable('a.md', text, {
+    commands: ['config'], commandFlags: { config: { set: ['budget'] } }, globalFlags: ['cwd'],
+  });
+  assert.deepEqual(findings, []);
+});
+
+test('dead links: missing targets and out-of-range line anchors, code spans ignored', () => {
+  const files = ['docs/a.md', 'src/x.js'];
+  const text = [
+    '[ok](../src/x.js#L2-L10) [web](https://example.com) [top](#top) [dir](../src)',
+    '[bad](../src/x.js#L9-L11)',
+    '[gone](missing.md)',
+    '`[code](missing.md)`',
+    '[ref]: ../src/x.js#L0',
+  ].join('\n');
+  const findings = checkDeadLinks('docs/a.md', text, {
+    tracked: new Set(files), dirs: directoriesOf(files), lineCount: () => 10,
+  });
+  assert.deepEqual(lines(findings), [2, 3, 5]);
+});
+
+test('npm references must name a package.json script unless allowlisted', () => {
+  const text = 'Run `npm run test:unit`, then npm test.\nnpm run missing:one.\nnpm run gen:docs\nnpm run <name>';
+  const findings = checkNpmScripts('a.md', text, ['test', 'test:unit'], [{ file: 'a.md', script: 'gen:docs', reason: 'x' }]);
+  assert.deepEqual(findings.map((item) => [item.line, item.message]), [[2, 'npm script "missing:one" is not defined in package.json']]);
+});
+
+test('private paths: drive and user-home paths are findings; system folder, URLs and allowlisted lines are not', () => {
+  const text = [
+    `see ${drivePath}`,
+    `see ${homePath}`,
+    `see ${systemPath} and https://example.com/Users/name`,
+    `fixture ${drivePath}`,
+  ].join('\n');
+  assert.deepEqual(lines(checkPrivatePaths('a.md', text, [])), [1, 2, 4]);
+  assert.deepEqual(lines(checkPrivatePaths('a.md', text, [{ file: 'a.md', text: 'fixture', reason: 'x' }])), [1, 2]);
+  assert.deepEqual(lines(checkPrivatePaths('a.md', `see ${drivePath}`, [{ file: 'b.md', text: 'see', reason: 'x' }])), [1]);
+  assert.deepEqual(checkPrivatePaths('a.md', `see ${drivePath}`, [{ file: 'a.md', text: 'see', reason: 'x' }]), []);
+});
+
+test('tree format: steps are contiguous from 0, one format each, and reach the engine version', () => {
+  const formatSource = 'export const MIGRATION_STEPS = [];\nexport const ENGINE_FORMAT_VERSION = 3;';
+  const check = (steps, engineVersion = 3, changelogText = 'format_version') => checkTreeFormat({
+    steps, engineVersion, formatSource, changelogText,
+  }).map((item) => item.message);
+  assert.deepEqual(check([{ from: 0, to: 1 }, { from: 1, to: 2 }, { from: 2, to: 3 }]), []);
+  assert.deepEqual(check([{ from: 2, to: 3 }, { from: 0, to: 1 }, { from: 1, to: 2 }]), []);
+  assert.deepEqual(check([{ from: 0, to: 1 }, { from: 2, to: 3 }]), [
+    'migration step 2->3 does not continue from format 1',
+  ]);
+  assert.deepEqual(check([{ from: 1, to: 2 }]), [
+    'the first migration step starts at format 1, not 0',
+    'ENGINE_FORMAT_VERSION is 3 but the highest migration step reaches 2',
+  ]);
+  assert.deepEqual(check([{ from: 0, to: 2 }], 2), ['migration step 0->2 must advance exactly one format']);
+  assert.deepEqual(check([{ from: 0, to: 1 }]), ['ENGINE_FORMAT_VERSION is 3 but the highest migration step reaches 1']);
+  assert.deepEqual(check([{ from: 0, to: 1 }, { from: 1, to: 2 }, { from: 2, to: 3 }], 3, 'nothing'),
+    ['the changelog does not mention format_version']);
+  assert.deepEqual(check([]), ['MIGRATION_STEPS is empty']);
+});
+
+test('the unknown-command usage message lists exactly the switch commands, once each', () => {
+  const switchText = (usage) => ["switch (c) {", "  case 'a': return 1;", "  case 'b': return 2;", `  default: return die('${usage}', 1);`, '}'].join('\n');
+  const messages = (usage) => checkUsageMessage('d.js', switchText(usage), ['a', 'b']).map((item) => [item.line, item.message]);
+  assert.deepEqual(messages('Commands: a, b'), []);
+  assert.deepEqual(messages('Commands: a'), [[4, 'usage message omits b']]);
+  assert.deepEqual(messages('Commands: a, b, c'), [[4, 'usage message lists c, which the switch does not handle']]);
+  assert.deepEqual(messages('Commands: a, a, b'), [[4, 'usage message repeats a']]);
+  assert.deepEqual(checkUsageMessage('d.js', 'switch () {}', ['a']).map((item) => item.message),
+    ['no "Commands: ..." usage message found']);
+});
+
+test('every dispatcher command must be documented in a SKILL.md', () => {
+  const skills = [{ file: 's.md', text: 'node "<ENGINE>" tree --cwd "<PROJECT>"' }];
+  const dispatcher = "switch (c) {\n  case 'tree': return 1;\n  case 'new': return 2;\n}";
+  const findings = checkDispatcherDocumented(['tree', 'new'], skills, 'dispatch.js', dispatcher);
+  assert.deepEqual(findings.map((item) => [item.file, item.line]), [['dispatch.js', 3]]);
+});
+
+test('installer skill list matches the skill folders and their ownership marker', () => {
+  const marker = '<!-- agent-tree:v1 -->';
+  const sourceText = 'export const ALL_SKILLS = [];';
+  const skills = [{ file: 'skills/a/SKILL.md', text: `body\n${marker}` }, { file: 'skills/c/SKILL.md', text: 'no marker' }];
+  const messages = checkSkillRegistry({ skills, allSkills: ['a', 'b'], marker, sourceText }).map((item) => item.message);
+  assert.deepEqual(messages, [
+    'ALL_SKILLS [a, b] does not match the skills/ folders [a, c]',
+    'missing the installer ownership marker from installer/lib/sentinel.js',
+  ]);
+});

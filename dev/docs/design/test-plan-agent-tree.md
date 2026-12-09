@@ -7,7 +7,7 @@
 # Тест-кейсы: agent-tree.js (ручной прогон)
 
 Дата: 2026-08-21. Проверяется скрипт
-`C:\Users\alice\dev\cc-arch-hands\templates\skills\agent-new\assets\agent-tree.js` в
+`%USERPROFILE%\dev\cc-arch-hands\templates\skills\agent-new\assets\agent-tree.js` в
 песочнице (`--cwd` вне репозитория). Перед прогоном — см.
 `agents/docs/plan-agent-tree.md` (архитектура — но это HISTORICAL-документ,
 зафиксированный ДО реализации; читайте его ради обоснования архитектурных

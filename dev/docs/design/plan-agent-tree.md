@@ -41,7 +41,7 @@
 памятью и дешёвым продолжением диалога, выстроенных в дерево слоёв, плюс два
 лаконичных скилла поверх него.
 
-**Целевой репозиторий: `C:\Users\alice\dev\cc-arch-hands`.** Это существующий npm-пакет —
+**Целевой репозиторий: `%USERPROFILE%\dev\cc-arch-hands`.** Это существующий npm-пакет —
 установщик скиллов/агентов/команд для Claude Code (`cah`), тот же, что ставит
 `checkpoint`, `babysit`, `task`, `clock` и другие уже используемые скиллы.
 Отдельного установщика для наших двух скиллов писать не нужно — механизм уже
@@ -55,7 +55,7 @@
 
 ## 1. Происхождение: что уже работает
 
-Прототип живёт в стороннем проекте: `C:\Users\alice\ai_dev\md\Neshama\tools\keliya.js`
+Прототип живёт в стороннем проекте: `%USERPROFILE%\ai_dev\md\Neshama\tools\keliya.js`
 (≈90 строк). Он был написан под конкретную предметную область («души» в папке
 `души/<имя>/`), но механика в нём — ровно та, что нужна нам, и она проверена
 в бою: там больше десятка сохранённых диалогов, включая рекурсивное порождение
@@ -662,7 +662,7 @@ charter.md и notes/.
 
 **Этапы 0–3 пройдены живым прогоном 2026-08-21** (все группы теста A–F из
 `agents/docs/test-plan-agent-tree.md`). Движок в
-`C:\Users\alice\dev\cc-arch-hands\templates\skills\agent-new\assets\agent-tree.js` рабочий.
+`%USERPROFILE%\dev\cc-arch-hands\templates\skills\agent-new\assets\agent-tree.js` рабочий.
 Не сделано осознанно (см. §17.3): агентам не выдан собственный Bash —
 рекурсивное самопорождение (§7.1) не реализовано и не тестировалось.
 
@@ -736,7 +736,7 @@ charter.md и notes/.
 
 ## 16. Интеграция в `cc-arch-hands`
 
-Исследован репозиторий `C:\Users\alice\dev\cc-arch-hands` (`cah`) — тот же npm-пакет,
+Исследован репозиторий `%USERPROFILE%\dev\cc-arch-hands` (`cah`) — тот же npm-пакет,
 который уже ставит `checkpoint`, `babysit`, `task`, `clock` и другие
 используемые скиллы. Ключевой вывод: **отдельный установщик писать не нужно** —
 `cah install` — generic-механизм, но наши скиллы не в общем списке:
@@ -1197,7 +1197,7 @@ orphan-pruning, scoped на `AllSkills`, их не трогал; ставятс�
 ## 22. Первое реальное использование: агент-ревьюер, найденные баги (проверены, не приняты на слово)
 
 Создан персистентный агент `reviewer` (`--model claude-sonnet-5 --effort high`,
-`--cwd C:\Users\alice\dev\cc-arch-hands`) с ролью «ревьюит agent-tree.js, claude-бэкенд и
+`--cwd %USERPROFILE%\dev\cc-arch-hands`) с ролью «ревьюит agent-tree.js, claude-бэкенд и
 cah-скиллы». Первая попытка ревью упёрлась во внутренний таймаут бэкенда
 (10 мин, реально долгая задача) — увеличен до 20 мин (раздел про фон ниже).
 Вторая попытка дала отчёт. **Каждый пункт отчёта перепроверен отдельно** —
@@ -1306,7 +1306,7 @@ namespace'ом, обесценил главный довод в пользу г�
 
 ### 23.2 Миграция `reviewer` — и находка про то, что file-move недостаточен
 
-Запрошена миграция `reviewer` в `C:\Users\alice\Desktop\pc\.agents\`.
+Запрошена миграция `reviewer` в `%USERPROFILE%\<project>\.agents\`.
 Сначала перенёс только свои файлы (`charter.md`, `notes/`, `_meta/reviewer/`
 с `passport.json`+`dialog.md`) — `status` показал паспорт корректно, но
 живой `send` упал: **`No conversation found with session ID: ...`**.
@@ -1315,15 +1315,15 @@ namespace'ом, обесценил главный довод в пользу г�
 ПОЛНОСТЬЮ ОТДЕЛЬНО от нашего дерева — в `~/.claude/projects/<кодированный-cwd>/`,
 и это тот же самый `session_id`, что лежит у нас в `passport.json`, но
 физически не мигрирует вместе с нашими файлами. Кодирование пути: каждый
-`\` и `.` заменяются на `-` (`\.` → `--`), т.е. `C:\Users\alice\.agents\reviewer`
-→ `C--Users-alice--agents-reviewer`. Раз cwd подпроцесса — ячейка агента
+`\` и `.` заменяются на `-` (`\.` → `--`), т.е. `%USERPROFILE%\.agents\reviewer`
+→ `<drive>--Users-<user>--agents-reviewer`. Раз cwd подпроцесса — ячейка агента
 (раздел 20.1), а ячейка переехала, старая закодированная папка сессии
 осталась привязана к старому пути, новая ещё не существует — отсюда «no
 conversation found».
 
-Исправлено вручную: скопирована папка `~/.claude/projects/C--Users-alice--agents-reviewer/`
+Исправлено вручную: скопирована папка `~/.claude/projects/<drive>--Users-<user>--agents-reviewer/`
 (включая `<session_id>.jsonl`) в правильно закодированный путь для нового
-cwd (`C--Users-alice-Desktop-pc--agents-reviewer`). После этого `send`
+cwd (`<drive>--Users-<user>-<project>--agents-reviewer`). После этого `send`
 успешно резюмировал сессию — тот же `session_id`, ответ в контексте прошлого
 ревью («Still here — review findings above stand as reported»).
 

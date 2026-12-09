@@ -204,7 +204,7 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     case 'task': return deps.cmdTask();
     case 'runs': return deps.cmdRuns();
     case 'migrate': return deps.cmdMigrate();
-    default: return die('Commands: new, send, up, relay, tree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs', 1);
+    default: return die('Commands: new, send, up, relay, tree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, migrate', 1);
   }
 }
 

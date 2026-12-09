@@ -32,3 +32,4 @@ jobs:
       - run: npm run check:tests
       - run: npm run check:embedded
       - run: npm run check:structure
+      - run: npm run check:artifacts
