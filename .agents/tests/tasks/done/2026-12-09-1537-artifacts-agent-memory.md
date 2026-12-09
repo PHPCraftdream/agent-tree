@@ -13,3 +13,9 @@ Wanted (acceptance):
 Non-goals: do not change the engine; do not change which files the engine tracks.
 
 Report back on task #52: the files you changed, the rule split in a sentence per rule, other findings you fixed, and anything you could not verify.
+
+---
+
+## Report (2026-12-09 16:00)
+
+Verified by the parent: merged (774c7a2), check:artifacts clean on main.
