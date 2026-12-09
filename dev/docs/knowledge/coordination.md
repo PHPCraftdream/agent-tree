@@ -158,6 +158,8 @@ Sessions use a null-prototype map. `postCallCellRetry` retries one mutex timeout
 what the wrapper observed, so a missing end record does not prove the backend did not finish
 ([metadata implementation][meta-impl], [runs ledger][meta-runs]).
 
+Tree format: `format_version` in `_meta/config.json` (engine 1; a missing field is format 0). `migrate` runs under the config mutex and refuses (exit 7) while any node lock row is live or a git-suspected-orphan marker exists. Its only steps remove legacy cell `lock.json` files and stamp the format; sessions, passports and the journal are not touched (`lib/coordination/format.js`, `lib/views/migrate.js`). A successful birth into a tree with no passport stamps it too (`lib/lifecycle/birth/impl.js`); a birth into a tree that already has nodes never stamps.
+
 ## Recovered pin proposal and three adjudicated todos
 
 The historical pin proposal was a held-open, exclusive `.pin` sidecar kernel handle, intended to
@@ -201,10 +203,9 @@ fingerprints. That is historical plan text, not the current dependency-free impl
 
 ## Verification map (not run for this page)
 
-These are navigation aids, not a claim that the tests were executed now. Unit tests inject dependencies;
-process and end-to-end tests use temporary sandboxes and a local stub backend. They do not run against
-a user's agent tree or a paid backend ([contributor test safety][contributing],
-[process test setup][process-readme]).
+Navigation aids, not a claim that tests ran now. Unit tests inject dependencies; process and end-to-end
+tests use temporary sandboxes and a local stub backend, never a user's agent tree or a paid backend
+([contributor test safety][contributing], [process test setup][process-readme]).
 
 - **Unit:** process identity and token behavior in [identity.test.js][identity-test]; lock acquire,
   orphan classification, mutexes, and reclaim in [locks.test.js][locks-test] and
@@ -231,10 +232,9 @@ runner's `--unit` and `--e2e` scopes confirm this ([package scripts][package-tes
 prescribes the capped Windows wrapper, `capc 10 node --test <file>`, and notes that compact takes
 about 100 seconds and a full file can take about 200 seconds ([process test instructions][process-run]).
 
-Historical evidence only: commit `b54ae1e` records Windows runs under `capc 10`: pin 4/4 in about
-17 s, compact 3/3 in about 204 s; no Node version is recorded and Linux was not run. This is not Linux evidence and not a test run for this
-page ([reported history][process-history]). No tests, builds, linters, or runtime checks were run for
-this documentation edit.
+Historical evidence only: `b54ae1e` records Windows runs under `capc 10`: pin 4/4 in about 17 s, compact
+3/3 in about 204 s; no Node version is recorded and Linux was not run ([reported history][process-history]).
+No tests, builds, linters, or runtime checks were run for this documentation edit.
 
 ## Updating this page
 

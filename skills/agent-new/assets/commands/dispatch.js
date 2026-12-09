@@ -7,6 +7,8 @@ import {
   tasksDir, tasksDoneDir,
 } from '../lib/foundation/state.js';
 import { readMeta, appendDialog } from '../lib/coordination/meta.js';
+import { checkTreeFormat } from '../lib/coordination/format.js';
+import { cmdMigrate } from '../lib/views/migrate.js';
 import {
   TaskBriefCollision, TaskMutexBusy, withTaskMutex,
   writeTaskBrief, composeBrief, appendTaskFollowup, resolveTaskFile, assertNoOpenSlugClash,
@@ -25,7 +27,7 @@ export const defaultDispatchDeps = Object.freeze({
   readStdin, readMeta, appendDialog, setDispatchedBrief, cmdSend, preflightSend,
   printSendResult, cmdNew, cmdUp, cmdRelay, cmdTree, cmdStatus, cmdLog, cmdCost,
   cmdCostAcknowledge, cmdCostUnresolved, cmdConfig, cmdRequestLimit, cmdLimits,
-  cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns, cmdRetire, cmdCompact,
+  cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns, cmdRetire, cmdCompact, cmdMigrate,
   writeError: console.error,
   assertValidName, requireFlagValue, resolveSessionFlag, parseTaskVars,
   isSafeShortName, tasksDir, tasksDoneDir, withTaskMutex, writeTaskBrief,
@@ -201,11 +203,13 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     case 'session': return deps.cmdSession();
     case 'task': return deps.cmdTask();
     case 'runs': return deps.cmdRuns();
+    case 'migrate': return deps.cmdMigrate();
     default: return die('Commands: new, send, up, relay, tree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs', 1);
   }
 }
 
 export function dispatch({ commandName = processCommand, subName = processSub, parsedArgs = processArgs, argv = process.argv, deps = {} } = {}) {
+  (deps.checkTreeFormat ?? checkTreeFormat)(commandName);
   return dispatchCommand(commandName, subName, parsedArgs, { argv, deps });
 }
 

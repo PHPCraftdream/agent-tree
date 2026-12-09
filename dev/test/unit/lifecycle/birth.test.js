@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { sandbox, useAgentsRoot } from '../../helpers/lifecycle/fixture.js';
 
 const birthSandbox = sandbox();
@@ -251,4 +252,82 @@ test('birth forks an existing blank source and tolerates parent mirror degradati
     if (oldFrom === undefined) delete state.args.from;
     else state.args.from = oldFrom;
   }
+});
+
+// Format stamp of the first birth. These run last: each case empties _meta.
+const format = await import('../../../../skills/agent-new/assets/lib/coordination/format.js?birth-format-unit');
+const metaRoot = join(birthSandbox, '_meta');
+const configFile = join(metaRoot, 'config.json');
+
+function emptyTree() { rmSync(metaRoot, { recursive: true, force: true }); }
+function storedFormat() {
+  return existsSync(configFile) ? JSON.parse(readFileSync(configFile, 'utf8')).format_version : undefined;
+}
+function rootBirth(address, sessionId) {
+  const saved = { _: state.args._, role: state.args.role, backend: state.args.backend };
+  state.args._ = [address];
+  state.args.role = 'stamp';
+  state.args.backend = 'claude';
+  birth.setBirthDeps({ backendCall: () => ({ isError: false, result: 'born', sessionId, costUsd: 0, costAvailable: true }) });
+  try {
+    birth.cmdNew();
+  } finally {
+    birth.setBirthDeps();
+    state.args._ = saved._;
+    state.args.role = saved.role;
+    if (saved.backend === undefined) delete state.args.backend;
+    else state.args.backend = saved.backend;
+  }
+}
+function capturedErrors(fn) {
+  const lines = [];
+  const original = console.error;
+  console.error = (line) => lines.push(String(line));
+  try { fn(); } finally { console.error = original; }
+  return lines;
+}
+
+test('the first birth into an empty tree stamps format 1', () => {
+  emptyTree();
+  rootBirth('stamp-first', 'stamp-session-1');
+  assert.equal(storedFormat(), 1);
+  assert.equal(format.readTreeFormat(), 1);
+});
+
+test('a birth into a tree that already has nodes does not stamp it', () => {
+  emptyTree();
+  meta.writeMeta('stamp-legacy', {
+    address: 'stamp-legacy', role: 'old', parent: null, children: [], contacts: [],
+    ledger: {}, sessions: { main: { id: 'old-id', state: 'open', calls: 0, cost_usd: 0 } },
+  });
+  rootBirth('stamp-after-legacy', 'stamp-session-2');
+  assert.equal(storedFormat(), undefined);
+  assert.equal(format.readTreeFormat(), 0);
+});
+
+test('later births keep an already stamped tree at format 1', () => {
+  emptyTree();
+  rootBirth('stamp-again-a', 'stamp-session-3');
+  rootBirth('stamp-again-b', 'stamp-session-4');
+  assert.equal(storedFormat(), 1);
+});
+
+test('a failed stamp is reported on stderr and never thrown', () => {
+  emptyTree();
+  mkdirSync(configFile, { recursive: true }); // config.json as a directory: unreadable as a file
+  const lines = capturedErrors(() => format.stampFirstBirth('stamp-direct'));
+  rmSync(configFile, { recursive: true, force: true });
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /could not stamp the tree format after the first birth on stamp-direct/);
+});
+
+test('an empty project prints nothing from the gate; a config alone is not empty', () => {
+  emptyTree();
+  const lines = [];
+  format.checkTreeFormat('tree', { writeError: (line) => lines.push(line) });
+  assert.deepEqual(lines, []);
+  meta.writeConfig({ depth_max: 4, fanout_max: 6, budget_usd: null });
+  format.checkTreeFormat('tree', { writeError: (line) => lines.push(line) });
+  assert.equal(lines.length, 1);
+  emptyTree();
 });

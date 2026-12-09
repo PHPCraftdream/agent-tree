@@ -16,6 +16,12 @@ import { cellGitOrphanSuspected, cellGitOrphanSuspectedPath, cellGitOrphanActive
 export function lockEntries(address) {
   const legacy = pathJoin(metaDir(address), 'lock.json');
   if (existsSync(legacy)) { try { unlinkSync(legacy); } catch { /* raced gone */ } }
+  return lockEntriesReadOnly(address);
+}
+
+// The same scan with no side effects. Use it wherever a check must leave the
+// tree untouched (migrate's refusal path).
+export function lockEntriesReadOnly(address) {
   const out = [];
   // Round 18 (review P2, half): the cell-level git-suspected-orphan marker
   // (git.js's fail-closed "a git tree-kill could not be confirmed — the

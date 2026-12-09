@@ -28,6 +28,7 @@ import {
   recordPendingSettlement,
 } from '../../coordination/journal.js';
 import { initCellGit } from '../../foundation/git.js';
+import { stampFirstBirth, treeHasNodes } from '../../coordination/format.js';
 import { callBackend } from '../../foundation/backend-call.js';
 
 let birthBackendCall = callBackend;
@@ -195,6 +196,7 @@ export function cmdNew() {
   const address = args._[0];
   if (!address) die('Usage: new <address> --role "..." [--model M] [--effort E] [--backend <name>] [--backend-opt key=value] [--from <address>] [--depth-max N] [--fanout-max N] [--budget N|off]  (budget is off by default)', 1);
   if (readMeta(address)) die(`Agent "${address}" already exists.`, 1);
+  const firstNodeOfTree = !treeHasNodes(); // decided before this birth writes anything
 
   const parent = parentAddress(address);
   const parentMeta = parent ? readMeta(parent) : null;
@@ -456,6 +458,7 @@ export function cmdNew() {
     // the finally below) lets a retry see the address as free the
     // moment birth succeeds.
     releaseAddressReservation(address, reservationToken);
+    if (firstNodeOfTree) stampFirstBirth(address);
   } finally {
     // Every path out of here — budget refusal, a die() turned throw, or
     // success — releases the session lock and the address reservation.

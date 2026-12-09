@@ -161,6 +161,6 @@ test('CLI error handler exits only deliberate EngineDie failures', () => {
 
 test('dispatch wrapper accepts explicit command context for embedders', () => {
   let called = 0;
-  dispatch({ commandName: 'tree', parsedArgs: { _: [] }, deps: fakeDeps({ cmdTree: () => { called++; } }).deps });
+  dispatch({ commandName: 'tree', parsedArgs: { _: [] }, deps: { ...fakeDeps({ cmdTree: () => { called++; } }).deps, checkTreeFormat: () => {} } });
   assert.equal(called, 1);
 });

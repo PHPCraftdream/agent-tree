@@ -91,6 +91,8 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 | `config set [--depth-max N] [--fanout-max N] [--budget N\|off] [--hand-worker <alias>]` | Change authorized defaults. |
 | `request-limit <address> --field <field> --value <value> --reason "..."` | Record a request; it does not raise the limit. |
 | `limits approve <address> --field <field> --value <value>` | Apply an authorized limit change. Fields: `depth_max`, `fanout_max`, `budget_usd`. |
+| `migrate --check` | Read-only: print the tree format and the engine format. Exit 1 when a migration is needed or the tree is newer than the engine. |
+| `migrate` | Upgrade the tree to the engine's format. Refused with exit 7 while any node lock is live; a no-op when the tree is current. |
 
 Inspection commands make no backend calls, although some reconcile journals or
 lock bookkeeping. Answer from them when possible. `send`, `up`, `relay`,
@@ -157,7 +159,7 @@ with `send --task` or `task open`. Missing and unused variables are refused.
 
 | Exit | Interpretation and next action |
 | --- | --- |
-| `1` | Usage, conflict or other error: read stderr and correct the stated cause. |
+| `1` | Usage, conflict or other error: read stderr and correct the stated cause. A tree newer than the engine also exits `1` on every command: upgrade the engine, do not work around it. |
 | `2` | Limit/budget refusal or task conflict: resolve it without speculative retries. |
 | `3` | Requested agent not found: check the project and address. |
 | `4` | Backend failure: files may have changed; inspect the recorded outcome. |

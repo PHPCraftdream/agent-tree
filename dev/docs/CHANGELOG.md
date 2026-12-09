@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Restored the subagent-tree installer and its unit/process tests, the agent reference files, and historical design notes.
 - Added entry-dispatch parity comparison against a transcription of the original.
 - Added per-area knowledge pages under `dev/docs/knowledge/`.
+- On-disk tree format: `format_version` in `_meta/config.json` (engine format 1; a missing field is format 0). `migrate --check` reads it; `migrate` upgrades it; the first birth into an empty tree stamps it. Trees newer than the engine are refused by every command.
 - Added community files under `.github/`: code of conduct, issue and pull request templates, and Dependabot for GitHub Actions. `CONTRIBUTING.md` and `SECURITY.md` moved there from `dev/docs/`; CI now cancels superseded runs.
 
 ### Changed
