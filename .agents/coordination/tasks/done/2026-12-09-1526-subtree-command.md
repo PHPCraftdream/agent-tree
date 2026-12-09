@@ -40,3 +40,9 @@ Task #32, follow-up. The parent merged `main` into your branch (so the artifact 
 `dev/test/e2e/interface/subtree-cli.test.js` line 38, "subtree through the real entry: owner view, knowledge, agent scope and refusal": an assertion compares a value with `null`, and the actual value is the charter object of `root/child` (`{ lines: ['# Contract: root/child', ...], path: '.agents/root/child/charter.md', shown_lines: 15, total_lines: 15, truncated: false }`). The birth through the real entry creates a charter for every node, so a node that "has no charter" does not exist in this scenario. Decide which side is wrong: if the test meant a node WITHOUT a charter, the setup must remove that file before the call (and the unit test for the missing charter already covers the pure path); if the test expected the wrong node, fix the expectation. Keep what the test proves.
 
 Report back on task #32: one short sentence.
+
+---
+
+## Report (2026-12-09 16:00)
+
+Verified by the parent: merged (ace3383), serial suite 636 tests 0 fail, live check as owner and as an agent (scope refusal exit 1).
