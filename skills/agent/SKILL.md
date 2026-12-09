@@ -68,6 +68,7 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 | Command | Purpose / input |
 | --- | --- |
 | `tree [address] [--json]` | Show the whole tree or one subtree. |
+| `subtree [address] [--depth N] [--knowledge] [--lines N] [--json]` | Read-only: structure, state, busy, cost and open briefs of a node and its descendants; `--knowledge` adds each cell's charter head (default 40 lines), notes digest and open brief paths. An agent may ask only for itself and its descendants; the owner for any node. |
 | `status <address> [--json]` | Show passport, sessions and recent dialog. |
 | `log <address> [--n N] [--json]` | Read exchanges; `--n 0` means all. |
 | `runs [address] [--n N] [--json]` | Inspect recorded backend calls and their outcomes. |
@@ -111,7 +112,7 @@ from an agent will be done through delegation, not directly, so this covers the
 `limits approve`, `migrate` (not `migrate --check`), `locks release`,
 `locks clear-git-orphan`, `cost acknowledge`, and any `--policy`. It may use
 `request-limit`, `session new`, `send`, `up`, `relay`, `compact`, `retire`,
-`contacts`, `task` and the read commands are open to an agent for now. Confining an agent to its own subtree is not built yet. This
+`contacts`, `task` and the read commands are open to an agent for now, except `subtree`, which an agent may use only for itself and its descendants. Confining the other commands to its own subtree is not built yet. This
 is a guard rail against accidents, not a security boundary: an agent with a
 shell can still edit files, and leaving its cell with `cd` makes the engine see
 the owner.

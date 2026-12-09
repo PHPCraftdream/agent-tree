@@ -266,6 +266,22 @@ export function journalEntries() {
   });
 }
 
+// Read-only counterpart for `subtree`: no migration, no append. Returns null when
+// ensureJournalMigratedLocked would write (no marker, or an import not yet
+// certified); the caller then degrades instead of writing. Mirrors its branches.
+export function journalEntriesReadOnly() {
+  if (!existsSync(journalPath())) return [];
+  return withJournalMutex(() => {
+    const { records, marker } = parseJournalLocked();
+    if (!marker) return null;
+    const migrated = records.filter((r) => r.migrated === true).length;
+    const certified = typeof marker.imports === 'number' && marker.imports === migrated;
+    const trustedLive = records.some((r) => r.migrated !== true && r.ev !== 'meta');
+    if (!certified && !trustedLive) return null;
+    return journalEntriesLocked();
+  });
+}
+
 // Display reads don't gate a spend decision, but they must not LAUNDER
 // corruption either: say loudly that the figures printed may under-count.
 export function warnJournalCorruption() {
