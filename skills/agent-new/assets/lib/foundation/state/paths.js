@@ -93,8 +93,8 @@ export function assertValidAddress(address) {
     assertSafeSegment(seg, 'address segment');
     // Any segment, not just the first: `new _meta/x` once initialized
     // .agents/_meta/x as a live cell INSIDE the service root — a paid birth,
-    // its own git repo, and every later `git add -A` sweeping the tree's
-    // passports into its history.
+    // and every later `git add -A` sweeping the tree's passports into the
+    // project's history.
     if (seg === '_meta') {
       die(`Invalid address "${address}": segment "_meta" is reserved — .agents/_meta/ is the engine's service directory (passports, locks, config).`, 1);
     }

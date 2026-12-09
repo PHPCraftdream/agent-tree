@@ -6,7 +6,7 @@ import {
 } from '../../foundation/state.js';
 import {
   readMeta, readConfig, resolveLimit, admitCallPolicy, updateMeta, recomputeLedger,
-  postCallCellRetry, appendDialog, runStart, runEnd, stamp, walkMeta, foldFailedBirthCost,
+  postCallCellRetry, appendDialog, runStart, runEnd, walkMeta, foldFailedBirthCost,
 } from '../../coordination/meta.js';
 import {
   acquireLock, releaseLock, releaseLockOrMarkSuspectedOrphan, markLockSuspectedOrphan,
@@ -22,6 +22,7 @@ import {
 import { cellGitOrphanSuspected, commitCell, refuseIfCellGitOrphanSuspected } from '../../foundation/git.js';
 import { callBackend } from '../../foundation/backend-call.js';
 import { recordWakePrompt } from '../../work/prompts/record.js';
+import { localDateTime } from '../../work/prompts/layout.js';
 
 export let dispatchedBrief = null;
 export function setDispatchedBrief(v) { dispatchedBrief = v; }
@@ -231,7 +232,7 @@ if (bookkeeping.ok) {
   } else {
     try {
       const commitResult = postCall(address, 'the post-call cell commit', () =>
-        commit(address, `turn ${bookkeeping.value.ledger.calls} [${session}]: ${stamp()}`));
+        commit(address, `turn ${bookkeeping.value.ledger.calls} [${session}]: ${localDateTime(new Date())}`));
       if (!commitResult.ok) bookkeepingCause = commitResult.cause;
     } catch (commitThrew) {
 
