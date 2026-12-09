@@ -28,3 +28,15 @@ Task #40, follow-up. The parent committed your branch, merged `main` into it (th
 `dev/test/e2e/interface/prompt-journal-cli.test.js` line 95, inside "prompt journal through the real entry: chain copies, kinds, failed call, failed copy, off switch, knowledge": the assertion "the up prompt is named from the child to the parent" gets `undefined` (a `find` over the file names returned nothing). Work out whether the engine wrote the `up` record under a different name than the test looks for (a code bug: check the `from` and `to` of an `up` from `root/child` to `root`, which of the two cells holds the file, and what slug a plain text gets) or whether the test's expected name is wrong. Print the actual listing in your head from the code path before deciding; do not weaken the assertion unless the engine's name is the intended one. Say which it was.
 
 Report back on task #40: one short paragraph.
+
+---
+
+## Follow-up 2 (2026-12-09 16:30) — parent: your slug fix works; the same test now fails one step later on a real crash in subtree
+
+Task #40, follow-up 2. Your slug fix worked: the `up` assertion passes now. The same e2e test (`prompt-journal-cli.test.js`, line 66) fails one step later, and this one is a real engine crash, not a test slip:
+
+`subtree --knowledge` dies with `ENOTDIR: not a directory, scandir '.../project/.agents/root/bad/prompts'` from `readdirSync` in `lib/work/prompts/layout.js` line 62 (`walk`, called by `listPromptFiles`, line 68, from `promptSummary` in `lib/views/subtree/knowledge.js` line 76). The scenario is your own failed-copy fixture: the node `bad` has a FILE named `prompts` where the folder should be. The brief for `subtree` says a missing or unreadable file is never an error for the command, and a read-only listing command must never crash on a damaged cell. Make `listPromptFiles` (and any other new reader of `prompts/`) treat a non-directory, a missing folder and an unreadable entry as "no prompts there" (and still report the damaged node as having none), keep the test as it is, and add a unit test for the reader on each of the three cases.
+
+Also check the writer side for the same blind spot: writing a copy into a cell where `prompts` is a file must stay the warning you already built.
+
+Report back on task #40: one short paragraph.
