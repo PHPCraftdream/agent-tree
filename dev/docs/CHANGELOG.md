@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Restored reading stdin before session resolution in `send`.
 - The budget next-call estimate no longer averages in calls whose cost an operator only accepted as unknown (`--unknown-accepted`): their zero cost lowered the estimate and the reservation.
+- `check:artifacts` no longer reads task briefs under `.agents/**/tasks/` as documentation (npm names, relative links, `#L` ranges); charters, notes and the private-path rule still apply to them.
 
 ## Prior-package Unreleased (historical; never published)
 

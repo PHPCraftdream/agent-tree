@@ -92,6 +92,18 @@ export function checkNpmScripts(file, text, scripts, allowed = []) {
   return out;
 }
 
+// Tracked agent memory (.agents/<cell>/...). Task briefs are historical router messages: the prose
+// rules (npm names, relative links, #L ranges) skip them. Charters and notes are living documentation:
+// those rules apply. The machine-specific path rule applies to every tracked file, briefs included.
+// A cell named "tasks" keeps its charter (charter.md is never a brief).
+export const isBrief = (file) => /^\.agents\/(?:[^/]+\/)*tasks\/[^/]+$/.test(file) && !/(?:^|\/)charter\.md$/.test(file);
+
+// Prose rules for one markdown file; task briefs are exempt (see isBrief).
+export function checkProse(file, text, ctx) {
+  if (isBrief(file)) return [];
+  return [...checkDeadLinks(file, text, ctx), ...checkNpmScripts(file, text, ctx.scripts, ctx.npmAllowed)];
+}
+
 // No machine-specific absolute path: a drive path or a user-home path, in any tracked text file.
 export function checkPrivatePaths(file, text, allowed = []) {
   const out = [];
@@ -260,8 +272,7 @@ export function runArtifactChecks(root, {
   const packageText = required(PACKAGE_JSON);
   const scripts = packageText ? Object.keys(JSON.parse(packageText).scripts ?? {}) : [];
   for (const file of files.filter((name) => name.endsWith('.md'))) {
-    findings.push(...checkDeadLinks(file, text(file), { tracked, dirs, lineCount }));
-    findings.push(...checkNpmScripts(file, text(file), scripts, npmAllowed));
+    findings.push(...checkProse(file, text(file), { tracked, dirs, lineCount, scripts, npmAllowed }));
   }
   for (const file of files) {
     const body = text(file);

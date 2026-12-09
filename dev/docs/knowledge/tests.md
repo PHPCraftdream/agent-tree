@@ -33,7 +33,7 @@ in `dev/test/process/`. E2E and process fixtures use stub backends and temporary
 against a user's agent tree or a paid backend is forbidden ([Contributing](../../../.github/CONTRIBUTING.md#L29-L36),
 [process README](../../test/process/README.md#L1-L16)).
 
-`npm run check:artifacts` (`dev/scripts/artifacts.js`) checks `git ls-files` for command-table rows against the dispatcher, relative links and `#L` ranges, `npm run` names, drive and home paths, tree migration steps, the skill registry, and that the dispatcher's unknown-command message lists exactly the switch commands. `npm test` runs the same functions on the real repository (`dev/test/unit/tooling/artifacts.test.js`); exceptions are in `dev/scripts/artifacts-allowlist.js`.
+`npm run check:artifacts` (`dev/scripts/artifacts.js`) checks `git ls-files` for command-table rows against the dispatcher, relative links and `#L` ranges, `npm run` names, drive and home paths, tree migration steps, the skill registry, and that the dispatcher's unknown-command message lists exactly the switch commands. Agent memory under `.agents/` is split rule by rule: task briefs (`.agents/**/tasks/*`, verbatim router messages) skip the prose rules (relative links, `#L` ranges, `npm run` names); charters and notes keep those rules; the drive and home path rule applies to every tracked file, briefs included. `npm test` runs the same functions on the real repository (`dev/test/unit/tooling/artifacts.test.js`); exceptions are in `dev/scripts/artifacts-allowlist.js`.
 
 ## Coverage and static checks
 
