@@ -12,13 +12,13 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import * as rush from '../../../../skills/agent-new/assets/backends/rush.js';
 import { resetModelCache } from '../../../../skills/agent-new/assets/backends/rush/call.js';
-import { installFakeRush } from '../../helpers/fake-rush.js';
+import { installFakeRush, fakeRushEnv } from '../../helpers/fake-rush.js';
 import { makeSandbox, runEngine, sessionListJson } from '../../helpers/backend-harness.js';
 import { trackPid, probePid, stopTrackedPid } from '../../helpers/process-cleanup.js';
 
 const MODEL = 'openai-codex/gpt-6-luna';
 const POLICY = { agent_engine: 'deny', agent_push: 'deny', initiative: 'reactive' };
-const ENV_KEYS = ['PATH', 'FAKE_RUSH_MODE', 'FAKE_RUSH_COST', 'FAKE_RUSH_LOG', 'FAKE_RUSH_PIDFILE', 'FAKE_RUSH_MODELS', 'FAKE_MARK'];
+const ENV_KEYS = ['PATH', 'ComSpec', 'FAKE_RUSH_MODE', 'FAKE_RUSH_COST', 'FAKE_RUSH_LOG', 'FAKE_RUSH_PIDFILE', 'FAKE_RUSH_MODELS', 'FAKE_MARK'];
 
 // One temp root per test: a fake rush folder, and two cells (plain folders, like the engine's).
 function fixture() {
@@ -29,7 +29,7 @@ function fixture() {
   mkdirSync(cellA, { recursive: true });
   mkdirSync(cellB, { recursive: true });
   const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
-  process.env.PATH = fake.dir;
+  Object.assign(process.env, fakeRushEnv(fake));
   process.env.FAKE_RUSH_LOG = fake.log;
   resetModelCache();
   return {
@@ -233,7 +233,7 @@ const ACK_FLAG = '--backend-opt';
 const ACK_VALUE = 'policy-unenforced=ack';
 
 function rushEnv(fake) {
-  return { PATH: fake.dir, FAKE_RUSH_LOG: fake.log };
+  return { ...fakeRushEnv(fake), FAKE_RUSH_LOG: fake.log };
 }
 
 function birthFixture() {

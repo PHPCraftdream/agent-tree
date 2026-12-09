@@ -60,7 +60,7 @@ export function makeSandbox({ gitRepo = false } = {}) {
     agentsRoot: join(dir, '.agents'),
     engine: join(dir, 'assets', 'agent-tree.js'),
     stubLog: join(dir, 'stub-calls.jsonl'),
-    cleanup: () => rmSync(dir, { recursive: true, force: true }),
+    cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }),
   };
   try {
     cpSync(ASSETS_SRC, join(dir, 'assets'), { recursive: true });

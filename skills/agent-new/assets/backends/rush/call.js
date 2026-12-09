@@ -141,7 +141,8 @@ export function call({ cwd, model, effort, systemPrompt, resumeSessionId, fork =
     if (r.orphanPossible) return orphanPossibleTurn(r);
     resolved = r.status === 0 && !r.error ? providerOfEffortsOutput(r.stdout) : null;
     if (!resolved) {
-      throw new Error(`${LABEL}: model "${model}" did not resolve with rush models efforts (exit ${r.status}): ${tail(r.stderr || r.stdout)} Refusing: the harness behind it is unknown. Nothing was sent.`);
+      const why = r.error ? `${r.error.code || 'error'}: ${r.error.message}` : `exit ${r.status}, signal ${r.signal}`;
+      throw new Error(`${LABEL}: model "${model}" did not resolve with rush models efforts (${why}): ${tail(r.stderr || r.stdout)} Refusing: the harness behind it is unknown. Nothing was sent.`);
     }
     resolvedModels.set(model, resolved);
   }

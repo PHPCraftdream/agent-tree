@@ -131,7 +131,7 @@ describe('send --detach and runs wait / runs result', { timeout: 600000 }, () =>
       assert.match(lost.stderr, /not proof of failure/);
       assert.match(lost.stderr, /Nothing was resubmitted/);
       // The real child still owns the sandbox: let its 2 s stub call end before cleanup.
-      for (let i = 0; i < 100 && stubCount(sb, 'end') <= ends; i++) sleepSync(100);
+      for (let i = 0; i < 600 && stubCount(sb, 'end') <= ends; i++) sleepSync(100);
       assert.equal(stubCount(sb, 'start') - starts, 1, 'no second call was started');
     } finally {
       sb.cleanup();

@@ -4,7 +4,7 @@
 // sessions.json inside the --data-dir, so continuity (a known id resumes; an unknown id
 // from another store is "Session not found") is modelled the way the live probes showed it.
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 
 const IMPL = `
 const fs = require('node:fs');
@@ -18,10 +18,10 @@ const store = path.join(dataDir, 'sessions.json');
 const load = () => { try { return JSON.parse(fs.readFileSync(store, 'utf8')); } catch { return []; } };
 const save = (ids) => { fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(store, JSON.stringify(ids)); };
 const mode = process.env.FAKE_RUSH_MODE || 'ok';
-const sub = args[0] === 'sessions' ? 'sessions ' + args[1] : args[0];
+const sub = args[0] === 'sessions' ? 'sessions ' + args[1] : args[0] === 'models' ? 'models ' + args[1] : args[0];
 if (sub === 'models efforts') {
   // Read-only resolution, as rush models efforts prints it: the resolved line ends in provider/model.
-  const spec = args[1];
+  const spec = args[2];
   const known = {
     'hl': 'Haiku (top, 1M) - local-cli/cli-claude-haiku-5-5',
     'hs': 'Sol 6.2 - local-cli/cli-codex-gpt-6-2-sol',
@@ -86,4 +86,12 @@ export function installFakeRush(dir) {
     chmodSync(shim, 0o755);
   }
   return { dir, log: join(dir, 'argv.log') };
+}
+
+// The environment that makes the fake the first rush the adapter finds. The fake folder goes
+// FIRST and the caller's PATH stays after it: the worker spawns through the command shell
+// (shell:true), which needs cmd.exe on PATH when ComSpec is not visible to the worker thread
+// (a PATH holding only the fake folder gave ENOENT: spawn cmd.exe).
+export function fakeRushEnv(fake) {
+  return { PATH: [fake.dir, process.env.PATH || ''].filter(Boolean).join(delimiter) };
 }
