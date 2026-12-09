@@ -1,0 +1,36 @@
+# Prompt send: user -> backend
+
+- kind: send
+- from: user
+- to: backend
+- session: main
+- time: 2026-12-09T19:58:20+01:00
+- chain: backend
+- task slug: backend-rush
+- brief file: tasks/2026-12-09-1858-backend-rush.md
+- caller: owner
+
+---
+
+Task #43 (stage 10): a `rush` backend, so a node of the agent tree can run on the rush harness, not only on Claude Code. The engine only offers tools; the harness is the user's choice.
+
+Your git worktree: `worktrees/backend-rush` on branch `feature/backend-rush` (path relative to the project root; from your cell it is `../../worktrees/backend-rush`). It starts from the current `main` (tree format 4, policy block, caller identity, detach and runs, shared git). Write only there. Do not touch the main checkout or other worktrees. Do not commit and do not push. You MAY run the real `rush` binary for small, bounded probes (rules below). Do not run the test suite, builds or npm: the parent runs those and reports back. First re-read your notes and `dev/docs/knowledge/backend.md`, then the backend contract and its due-diligence checklist in `skills/agent-new/assets/backends/README.md`, the shipped adapter `backends/claude.js` and `backends/claude/` (`call.js`, `argv.js`, `opts.js`, `run-via-worker.js`, `worker-src.js`), and the old design notes in `dev/docs/design/plan-agent-tree.md` section 19 (history, in Russian; it calls rush by its older name crush; trust the live binary over the note).
+
+Hard rules for the live probes: at most TWO rush processes at the same time, and normally one; never kill a process by image name, only by the PID of a child you started yourself; keep every probe tiny (a one-word answer, one tool call at most); use the cheapest configured model (`rush models` shows the setup; do not change the user's rush configuration; use per-run flags only); record in your report every command you ran against rush and what it cost.
+
+Wanted (acceptance):
+1. `backends/rush.js` (and a folder `backends/rush/` for its parts, following how `claude.js` and `claude/` are split; mind the 500-lines and 7-entries structure gate) implementing the backend contract: `name`, `permissionModel`, `call(...)` with the same input and return shape the engine already validates, the optional exports the contract defines (`validateOpts`, `timeoutMs`, `policyKeys`, `envKeys`). A node chooses it with `new <address> --backend rush` or `session new ... --backend rush`; the choice is fixed per session as for any backend.
+2. Mapping, to be established from `rush run --help`, `rush system-prompt`, `rush models` and small probes, then written down with evidence: how the engine's system prompt, model and effort map to rush options (roles, models, short codes); how the working directory (the node's cell) and the project directory (`addDir` in Claude) are made reachable; how a conversation is continued (`--session`) and how the session id comes back in the result so the engine can store it; where the answer text, the cost and the cache figures are read from in the `--json` result (and what happens when rush does not report a cost: use `costAvailable: false` as the contract says, never invent zero); how errors, timeouts (`--timeout`), cost caps and `exit_reason` values (for example `awaiting_answer`, `stalled`) map to `isError`, `launchFailed`, `orphanPossible`.
+3. Safety honesty, which is the heart of the contract: `permissionModel` must say what the adapter can really enforce. Rush auto-approves tool permissions by default and has `permissions.run` restrictions in `rush.json`; read how restrictions are configured (project file versus per-run) and decide what the adapter can enforce per node. Where it cannot enforce a rule (for example a write scope inside the cell, or denying the engine and `git push` as the Claude adapter does), the adapter must say so through the policy and env declarations: `policyKeys` lists only the keys it honors (a relaxed key it cannot honor makes the engine refuse the call before any billed work); `envKeys` is declared only if the environment variables of the engine reach the agent's shell tool. Verify with a real probe that `AGENT_TREE_*` variables reach a shell command run by the agent, or declare that they do not.
+4. Process supervision as in the Claude adapter: a hard timeout default and `--backend-opt timeout=`, the whole process tree killed on timeout and confirmed (or `orphanPossible: true` when it cannot be confirmed), no shell injection through arguments (the Claude adapter quotes arguments and refuses newlines; reuse its helpers if they are generic, move them to a shared place if needed, do not copy-paste), the executable resolved to an absolute path, never from the current directory. The two-rush-processes limit does not apply to the engine's own use at run time (one process per call).
+5. Things rush writes next to its cwd (a `.rush/` folder with sessions and files) must not end up committed from a cell: the engine's cell `.gitignore` already lists `.rush/`; confirm with a probe where rush puts its data when the cwd is a cell, and say so.
+6. Tests with a FAKE rush executable (a small script the test writes into a temp folder and puts first on a controlled PATH; the real binary is never needed by the suite): argv mapping, session continuation, cost parsing present and absent, `exit_reason` cases, timeout with tree kill (follow the repository's process-test patterns: one file at a time under `capc 10`, generous deadlines, kill only your own PIDs), refusal of a relaxed policy key the adapter does not honor, environment pass-through, missing binary reported as `launchFailed`, malformed JSON reported through the contract's malformed path. Existing registry/contract tests that enumerate backends must be updated honestly.
+7. The knowledge page `dev/docs/knowledge/backend.md` (300-line limit; shorten elsewhere) gets a section on the rush adapter with the evidence per claim: observed live, read from `--help`, or unknown. The backend contract README gets what you learned that applies to every backend. `skills/agent-new/SKILL.md` and `skills/agent/SKILL.md` mention `--backend rush` where backends are described; `dev/docs/CHANGELOG.md`. `npm run check:artifacts`, `check:structure` and `check:embedded` must still pass (the worker source is embedded text: if you add a worker for rush, the embedded-source check must cover it).
+8. The checklist at the end of the contract README: in your report, go through it item by item for rush and mark each verified live, verified by test with the fake, read from documentation, or unknown. A claim of "works" without one of those is not accepted.
+
+Non-goals: no change of the engine core, the policy model or the reach rules; no changes to the Claude adapter beyond moving shared helpers; no use of rush's web UI; no queueing features.
+
+Report back on task #43: the files you changed, the mapping table with evidence, the permission model and its limits, what the probes showed and cost, the checklist item by item, the tests you added, and anything you could not verify.
+
+---
+(Durable copy of this brief: tasks/2026-12-09-1858-backend-rush.md — in your own working directory. Reread it whenever you need the original wording; it outlives this conversation.)
