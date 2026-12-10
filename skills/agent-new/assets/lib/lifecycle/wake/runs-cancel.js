@@ -6,6 +6,7 @@
 //   11 already finished: nothing done, the final state is shown;
 //   4  lost: no live pid is proven, so nothing is killed;
 //   3  unknown run id; 1  usage, or neither the starter nor the owner.
+// A stopped run also gets its end record in <address>/runs.jsonl (outcome cancelled), written here.
 import { readFileSync } from 'node:fs';
 import { die, engineHint, lockPath } from '../../foundation/state.js';
 import {
@@ -13,11 +14,20 @@ import {
   withCancelRequest, cancelledRun, RUN_CANCELLED_EXIT,
 } from '../../foundation/state/runs.js';
 import { tokenPid, processFingerprint, markLockSuspectedOrphan, releaseLock } from '../../coordination/locks-core.js';
+import { runEnd, readRuns } from '../../coordination/meta.js';
 import { killProcessTree } from '../../../backends/shared/tree-kill.js';
 import { emitJson } from '../../views/json.js';
 
 // Test seam: the tree kill (the real default is killProcessTree).
 export const cancelDeps = { killTree: killProcessTree };
+
+// The call's end record in the ledger, once: only when its start line exists and no end line does yet
+// (the child writes its own end before its descriptor, so a kill can land after it). No cost is written.
+function bookCancelledEnd(d, runId, result) {
+  const row = readRuns(d.address, 0).find((r) => r.run === runId);
+  if (!row || row.ended) return;
+  runEnd(d.address, runId, { cancelled: true, isError: true, result });
+}
 
 // The run's pid is proven to be its own live process: alive and, where the platform recorded a start
 // time at spawn, the same process (a reused pid reads as not proven, so nothing is signalled).
@@ -98,11 +108,13 @@ export function cmdRunsCancel({ runId, json = false, caller = null, now = () => 
       `Already finished: run ${runId} on "${d.address}" ended as ${fresh.state} just before the stop; its own record stands.`, 11);
   }
 
-  const lock = lockOfRun(d);
-  if (lock) releaseLock(d.address, d.session, lock.token);
   const error = `Cancelled: run ${runId} on "${d.address}" was stopped by runs cancel (requested by ${by} at ${at}). `
     + `The call did not finish: no result was written. If it had reached the backend, its cost is unknown until acknowledged (${engineHint('cost unresolved', caller)}). `
     + 'Files it had written stay as they are.';
+  // Written before the session lock is released, so a later call on this session cannot interleave.
+  bookCancelledEnd(d, runId, 'stopped by runs cancel before it finished; its cost is unknown until acknowledged');
+  const lock = lockOfRun(d);
+  if (lock) releaseLock(d.address, d.session, lock.token);
   const runDoc = {
     run_id: runId, address: d.address, session: d.session, outcome: 'cancelled', state: 'failed',
     exit: RUN_CANCELLED_EXIT, cancel_requested: requested, error,

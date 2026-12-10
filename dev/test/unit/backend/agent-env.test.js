@@ -90,6 +90,8 @@ test('the system prompt gains the engine paragraph only under agent_engine=allow
   assert.doesNotMatch(defaultPrompt, /AGENT_TREE_/);
   assert.match(allowPrompt, /node "\$AGENT_TREE_ENGINE" <command> --cwd "\$AGENT_TREE_PROJECT"/);
   assert.match(allowPrompt, /The engine refuses these to an agent: new \(ask with delegate area instead\), config set, limits approve/);
+  assert.match(allowPrompt, /a detached run you started can be stopped with runs cancel <run-id>, which only its starter may do: exit 0 means stopped, 9 means not confirmed/);
+  assert.doesNotMatch(defaultPrompt, /runs cancel/);
   // The paragraph comes from the prompt module itself, normalized the way systemPrompt normalizes.
   const paragraph = ENGINE_CALL_PARAGRAPH.replace(/\s+/g, ' ').trim();
   assert.ok(allowPrompt.includes(paragraph), 'the allow prompt carries the engine paragraph verbatim');
