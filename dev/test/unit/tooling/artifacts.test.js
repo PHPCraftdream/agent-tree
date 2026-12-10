@@ -175,3 +175,14 @@ test('installer skill list matches the skill folders and their ownership marker'
     'missing the installer ownership marker from installer/lib/sentinel.js',
   ]);
 });
+
+test('reportArtifacts logs each finding and a count line, and returns 1', () => {
+  const errors = [];
+  const logs = [];
+  const code = reportArtifacts('/unused', { log: (line) => logs.push(line), error: (line) => errors.push(line) },
+    { files: ['README.md'], read: () => '' });
+  assert.equal(code, 1);
+  assert.deepEqual(logs, []);
+  assert.ok(errors.includes('dev/docs/CHANGELOG.md:1: required artifact is not tracked'), errors.join('\n'));
+  assert.equal(errors.at(-1), `${errors.length - 1} artifact finding(s)`);
+});

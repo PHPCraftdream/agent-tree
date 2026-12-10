@@ -1,8 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
-  Refusal, blockingLocks, engineFormatAt, main, parseArgs, parseWorktrees, stableTagName, treeFormat,
+  Refusal, blockingLocks, defaultDeps, engineFormatAt, main, parseArgs, parseWorktrees, runCommand, stableTagName, treeFormat,
 } from '../../../scripts/promote.js';
 
 const ROOT = '/repo';
@@ -388,4 +391,43 @@ test('rollback does not run the artifact check, so it stays possible while the t
   assert.equal(r.code, 0, r.errors.join('\n'));
   assert.ok(!called(r.calls, 'artifacts.js'), r.calls.join('\n'));
   assert.ok(called(r.calls, 'reset --keep'));
+});
+
+test('a git merge-base failure other than exit 0 or 1 refuses with the git error, and moves nothing', () => {
+  const answers = happy([['[repo] git merge-base --is-ancestor', { status: 128, stderr: 'fatal: bad object\n' }]]);
+  const r = run(['--apply'], answers);
+  assert.equal(r.code, 1);
+  assert.match(r.errors.join('\n'), /git merge-base failed: fatal: bad object/);
+  assert.ok(!called(r.calls, 'merge --ff-only') && !called(r.calls, 'git tag '));
+});
+
+test('runCommand returns the child status and output, and a missing program is status 1 with its error', () => {
+  const script = 'process.stdout.write("out"); process.stderr.write("err"); process.exitCode = 3';
+  assert.deepEqual(runCommand(process.execPath, ['-e', script], process.cwd()), { status: 3, stdout: 'out', stderr: 'err' });
+  const missing = runCommand('agent-tree-no-such-program', [], process.cwd());
+  assert.equal(missing.status, 1);
+  assert.equal(missing.stdout, '');
+  assert.match(missing.stderr, /ENOENT/);
+});
+
+test('defaultDeps points at this checkout, the real runners, and the console and filesystem', (t) => {
+  const checkout = fileURLToPath(new URL('../../../..', import.meta.url));
+  const deps = defaultDeps();
+  assert.equal(deps.here, checkout);
+  assert.equal(deps.run, runCommand);
+  assert.equal(deps.exists, existsSync);
+  assert.ok(deps.now() instanceof Date);
+  const dir = mkdtempSync(join(tmpdir(), 'promote-deps-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'config.json'), '{"format_version":1}');
+  assert.equal(deps.readFile(join(dir, 'config.json')), '{"format_version":1}');
+  assert.equal(deps.readFile(join(dir, 'missing.json')), null);
+  const logs = [];
+  const errors = [];
+  t.mock.method(console, 'log', (line) => logs.push(line));
+  t.mock.method(console, 'error', (line) => errors.push(line));
+  deps.log('a line');
+  deps.error('an error');
+  assert.deepEqual(logs, ['a line']);
+  assert.deepEqual(errors, ['an error']);
 });
