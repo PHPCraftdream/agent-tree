@@ -5,13 +5,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { sandbox, useAgentsRoot } from '../../helpers/lifecycle/fixture.js';
+import { sandbox } from '../../helpers/lifecycle/fixture.js';
 
 const root = sandbox('agent-tree-cover-format-');
-useAgentsRoot(root);
+// The engine reads the subcommand once, at import: 'config set' makes cmdConfig's set path reachable here.
+process.argv = [process.execPath, 'agent-tree', 'config', 'set', '--agents-root', root];
 const state = await import('../../../../skills/agent-new/assets/lib/foundation/state.js');
 const format = await import('../../../../skills/agent-new/assets/lib/coordination/format.js');
 const migrate = await import('../../../../skills/agent-new/assets/lib/views/migrate.js');
+const config = await import('../../../../skills/agent-new/assets/lib/views/display/config.js');
 
 const TOP = format.ENGINE_FORMAT_VERSION;
 const metaRoot = join(root, '_meta');
@@ -193,4 +195,88 @@ test('cmdMigrate refuses with exit 7 while a node lock is live', () => {
   lockFile('alpha', 'main', { started_at: new Date().toISOString(), call: 'send', session: 'main', token: `${process.pid}-1` });
   assert.throws(() => migrate.cmdMigrate(), codeOf(7));
   assert.equal(readConfig().format_version, TOP - 1, 'nothing changed');
+});
+
+
+// cmdConfig (set path) and cmdRequestLimit, in process. The engine reads the subcommand at import: 'config set'.
+test('config set: no setting is a usage error; a bad cell-commits or prompt-journal value is refused before anything is written', () => {
+  reset();
+  writeConfig({ depth_max: 3 });
+  assert.throws(() => config.cmdConfig(), (e) => codeOf(1)(e) && /config set requires at least one of/.test(e.message));
+  state.args['cell-commits'] = 'sometimes';
+  assert.throws(() => config.cmdConfig(), (e) => codeOf(1)(e) && /cell-commits/.test(e.message));
+  delete state.args['cell-commits'];
+  state.args['prompt-journal'] = 'maybe';
+  assert.throws(() => config.cmdConfig(), (e) => codeOf(1)(e) && /--prompt-journal takes on or off/.test(e.message));
+  delete state.args['prompt-journal'];
+  assert.deepEqual(readConfig(), { depth_max: 3 }, 'nothing written');
+});
+
+test('config set: a valid set writes the settings and prints the resulting config', () => {
+  reset();
+  writeConfig({ depth_max: 3 });
+  state.args['cell-commits'] = 'off';
+  state.args['prompt-journal'] = 'off';
+  state.args['depth-max'] = '5';
+  const { out } = capture(() => config.cmdConfig());
+  delete state.args['cell-commits'];
+  delete state.args['prompt-journal'];
+  delete state.args['depth-max'];
+  const printed = JSON.parse(out.join('\n'));
+  assert.equal(printed.depth_max, 5);
+  assert.equal(printed.cell_commits, 'off');
+  assert.equal(printed.prompt_journal, 'off');
+  assert.deepEqual(readConfig(), printed);
+});
+
+test('request-limit: refusals for missing values, an unknown field and an unknown agent; a valid request is recorded and exits 5', () => {
+  reset();
+  writeFile(join(metaRoot, 'lim', 'passport.json'), JSON.stringify({ address: 'lim', parent: null, children: [], sessions: {}, pending_requests: [] }) + '\n');
+  state.args._ = ['lim'];
+  assert.throws(() => config.cmdRequestLimit(), (e) => codeOf(1)(e) && /Usage: request-limit/.test(e.message));
+  state.args.field = 'nope';
+  state.args.value = '2';
+  assert.throws(() => config.cmdRequestLimit(), (e) => codeOf(1)(e) && /Unknown field "nope"/.test(e.message));
+  state.args._ = ['ghost'];
+  state.args.field = 'depth_max';
+  assert.throws(() => config.cmdRequestLimit(), codeOf(3));
+  state.args._ = ['lim'];
+  state.args.field = 'fanout_max';
+  state.args.value = '7';
+  state.args.reason = 'busy';
+  const { out } = capture(() => assert.throws(() => config.cmdRequestLimit(), codeOf(5)));
+  assert.match(out.join(' '), /Request recorded, limit NOT changed\. Relay this to the user/);
+  const pending = JSON.parse(readFileSync(join(metaRoot, 'lim', 'passport.json'), 'utf8')).pending_requests;
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].field, 'fanout_max');
+  assert.equal(pending[0].value, 7);
+  assert.equal(pending[0].reason, 'busy');
+  for (const key of ['field', 'value', 'reason']) delete state.args[key];
+});
+
+// cmdConfig and cmdLimits with the subcommand passed explicitly (a seam; the dispatcher passes none).
+test('config: get prints the config; an unknown subcommand is a usage error', () => {
+  reset();
+  writeConfig({ depth_max: 3, format_version: TOP });
+  const { out } = capture(() => config.cmdConfig('get'));
+  assert.equal(JSON.parse(out.join('\n')).depth_max, 3);
+  assert.throws(() => config.cmdConfig('bogus'), (e) => codeOf(1)(e) && /Usage: config get/.test(e.message));
+});
+
+test('limits approve: the limit changes and the pending request for it is cleared; another subcommand is refused', () => {
+  reset();
+  writeFile(join(metaRoot, 'lim2', 'passport.json'), JSON.stringify({
+    address: 'lim2', parent: null, children: [], sessions: {}, limits: {}, state: 'live',
+    pending_requests: [{ field: 'fanout_max', value: 9 }, { field: 'depth_max', value: 4 }],
+  }) + '\n');
+  state.args._ = ['limits', 'lim2'];
+  state.args.field = 'fanout_max';
+  state.args.value = '9';
+  const { out } = capture(() => config.cmdLimits('approve'));
+  assert.equal(out.join(' '), 'Approved: lim2.limits.fanout_max = 9');
+  const meta = JSON.parse(readFileSync(join(metaRoot, 'lim2', 'passport.json'), 'utf8'));
+  assert.equal(meta.limits.fanout_max, 9);
+  assert.deepEqual(meta.pending_requests, [{ field: 'depth_max', value: 4 }]);
+  assert.throws(() => config.cmdLimits('set'), (e) => codeOf(1)(e) && /Usage: limits approve/.test(e.message));
+  for (const key of ['field', 'value']) delete state.args[key];
 });

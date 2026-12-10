@@ -175,6 +175,7 @@ test('the send --json document: a success carries the answer and cost; a failure
   const ok = capture(() => json.runSendJson({
     address: 'root', flags: { session: 'side' }, setOutcomeSink, extra: { delegated_by: 'user', chain: ['root'] },
     run: () => {
+      console.log('backend chatter on stdout is not the document');
       sinks[0]({ result: 'done', costUsd: 0.25, costAvailable: true });
       sinks[0](null);
       return { result: 'ASK(parent): is it ready?', session: 'side' };
@@ -235,4 +236,170 @@ test('setOutcomeSink installs a sink and the returned restore puts the previous 
   restoreInner();
   restoreOuter();
   assert.deepEqual(seen, []);
+});
+
+// subtree in process: the node facts (nodes.js) with a tree of passports, depth, scope and the degraded journal.
+const subtreeCmd = await import('../../../../skills/agent-new/assets/lib/views/subtree/command.js');
+
+function setArgs(positional, flags = {}) {
+  for (const key of Object.keys(state.args)) {
+    if (!['_', 'agents-root', 'cwd'].includes(key)) delete state.args[key];
+  }
+  state.args._ = positional;
+  Object.assign(state.args, flags);
+}
+
+function passport(address, extra = {}) {
+  const parts = address.split('/');
+  const parent = parts.length > 1 ? parts.slice(0, -1).join('/') : null;
+  node(address);
+  writeFileSync(join(agents, '_meta', ...parts, 'passport.json'), JSON.stringify({
+    address, parent, role: `role ${address}`, children: [], sessions: {
+      main: { backend: 'claude', last_used: '2026-12-10T08:00:00.000Z' },
+    },
+    ledger: { calls: 2, cost_usd: 0.5, unknown_cost_calls: 0, last_cache_read_tokens: 0, failed_calls: 0 },
+    pending_requests: [], ...extra,
+  }) + '\n');
+}
+
+function subtreeTree() {
+  rmSync(agents, { recursive: true, force: true });
+  mkdirSync(join(agents, '_meta'), { recursive: true });
+  passport('root', { children: ['lead', 'old'], pending_requests: [{ kind: 'area', address: 'root/x' }, { kind: 'limit', field: 'depth_max' }] });
+  passport('root/lead', { children: ['db'] });
+  passport('root/lead/db');
+  passport('root/old', { state: 'retired' });
+}
+
+test('subtree in process: every node of the tree, depth-first, with its facts; retired and pending counts shown', () => {
+  subtreeTree();
+  setArgs([], { json: true });
+  const out = capture(() => subtreeCmd.cmdSubtree({ caller: null }));
+  const doc = JSON.parse(out.out.join('\n'));
+  assert.deepEqual(doc.nodes.map((n) => n.address), ['root', 'root/lead', 'root/lead/db', 'root/old']);
+  const root = doc.nodes[0];
+  assert.equal(root.depth, 0);
+  assert.deepEqual(root.children, ['root/lead', 'root/old']);
+  assert.equal(root.pending_area_requests, 1);
+  assert.equal(root.pending_limit_requests, 1);
+  assert.equal(doc.nodes[1].depth, 1);
+  assert.equal(doc.nodes[2].depth, 2);
+  assert.equal(doc.nodes[3].state, 'retired');
+  assert.equal(doc.nodes[1].sessions, 1);
+  assert.equal(doc.nodes[1].last_used, '2026-12-10T08:00:00.000Z');
+  assert.equal(doc.nodes[1].role, 'role root/lead');
+});
+
+test('subtree in process: depth limits the listing, an agent sees only its own subtree, and a busy node says so', () => {
+  subtreeTree();
+  setArgs([], { json: true, depth: '1' });
+  assert.deepEqual(JSON.parse(capture(() => subtreeCmd.cmdSubtree({ caller: null })).out.join('\n')).nodes.map((n) => n.address),
+    ['root', 'root/lead', 'root/old']);
+
+  setArgs(['root/lead'], { json: true });
+  const lead = JSON.parse(capture(() => subtreeCmd.cmdSubtree({ caller: null })).out.join('\n'));
+  assert.deepEqual(lead.nodes.map((n) => n.address), ['root/lead', 'root/lead/db']);
+  assert.equal(lead.nodes[0].depth, 0);
+
+  setArgs([], { json: true });
+  const agent = JSON.parse(capture(() => subtreeCmd.cmdSubtree({ caller: { agent: 'root/lead', via: 'env' } })).out.join('\n'));
+  assert.deepEqual(agent.nodes.map((n) => n.address), ['root/lead', 'root/lead/db']);
+
+  const lock = join(agents, '_meta', 'root', 'lead', 'locks');
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, 'main.json'), JSON.stringify({ started_at: new Date().toISOString(), call: 'send', session: 'main', token: `${process.pid}-1` }) + '\n');
+  setArgs(['root/lead'], { json: true });
+  const busy = JSON.parse(capture(() => subtreeCmd.cmdSubtree({ caller: null })).out.join('\n'));
+  assert.equal(busy.nodes[0].busy, true);
+  assert.match(busy.nodes[0].busy_label, /./);
+});
+
+test('subtree in process: a journal that cannot be read gives the passport figures and says so', () => {
+  subtreeTree();
+  writeFileSync(join(agents, '_meta', 'cost-journal.jsonl'), '');
+  setArgs([], { json: true });
+  const doc = JSON.parse(capture(() => subtreeCmd.cmdSubtree({ caller: null })).out.join('\n'));
+  assert.equal(doc.journal_degraded, true);
+  assert.equal(doc.nodes[0].cost_usd, 0.5, 'the passport mirror of the ledger');
+  assert.equal(doc.nodes[0].calls, 2);
+});
+
+// The rename seam (recordDeps.rename): a copy whose publication fails is a warning, and a failed rewrite is reported.
+const { renameSync: realRename } = await import('node:fs');
+
+test('a copy whose rename fails is a warning and leaves no temporary file behind', () => {
+  rmSync(agents, { recursive: true, force: true });
+  mkdirSync(agents, { recursive: true });
+  cell('root');
+  const saved = record.recordDeps.rename;
+  record.recordDeps.rename = () => { throw new Error('rename refused'); };
+  try {
+    const { result, err } = capture(() => record.recordPrompt({ kind: 'send', to: 'root', text: 'x', slugText: 'x', now: NOW, caller: null }));
+    assert.deepEqual(result.placed, []);
+    assert.deepEqual(result.failures, [{ node: 'root', reason: 'rename refused' }]);
+    assert.ok(err.some((line) => /no copy written on root \(rename refused\)/.test(line)));
+  } finally {
+    record.recordDeps.rename = saved;
+  }
+  assert.deepEqual(copiesOf('root').filter((p) => /\.tmp$/.test(p)), []);
+});
+
+test('when the rewrite of a copy (to note a missing copy) fails, the failure is reported and the call still returns', () => {
+  rmSync(agents, { recursive: true, force: true });
+  mkdirSync(agents, { recursive: true });
+  cell('root'); cell('root/lead');
+  writeFileSync(join(agents, 'root', 'lead', 'prompts'), 'not a folder');
+  const saved = record.recordDeps.rename;
+  let renames = 0;
+  // The first publication (the root copy) is real; the second (its rewrite with the missing list) fails.
+  record.recordDeps.rename = (tmp, path) => {
+    renames += 1;
+    if (renames === 1) return realRename(tmp, path);
+    throw new Error('rewrite refused');
+  };
+  try {
+    const { result, err } = capture(() => record.recordPrompt({ kind: 'send', to: 'root/lead', text: 'x', slugText: 'x', now: NOW, caller: null }));
+    assert.deepEqual(result.placed, ['root']);
+    assert.ok(err.some((line) => /could not note the missing copies in .* \(rewrite refused\)/.test(line)));
+  } finally {
+    record.recordDeps.rename = saved;
+  }
+});
+
+// session list (views/display/session.js) in process: the subcommand is passed explicitly (a seam).
+const sessionCmd = await import('../../../../skills/agent-new/assets/lib/views/display/session.js');
+
+test('session list: text and --json rows, the main session first, backend options and a fork shown; an empty tree says so', () => {
+  rmSync(agents, { recursive: true, force: true });
+  mkdirSync(join(agents, '_meta'), { recursive: true });
+  setArgs([]);
+  assert.equal(capture(() => sessionCmd.cmdSession('list')).out.join('\n'), '(no agents yet)');
+
+  passport('root', { sessions: {
+    side: { backend: 'rush', backendOpts: { timeout: '5m' }, calls: 2, cost_usd: 0.5, last_used: '2026-12-10T08:00:00.000Z', forked_from: 'main' },
+    main: { backend: 'claude', calls: 1, cost_usd: 0.25, title: 'main', last_used: '2026-12-10T07:00:00.000Z' },
+  } });
+  setArgs(['list', 'root'], { json: true });
+  const rows = JSON.parse(capture(() => sessionCmd.cmdSession('list')).out.join('\n'));
+  assert.deepEqual(rows.map((r) => r.session), ['main', 'side']);
+  assert.equal(rows[1].forked_from, 'main');
+  assert.deepEqual(rows[1].backend_opts, { timeout: '5m' });
+  assert.equal(rows[0].forked_from, undefined, 'an absent fork is omitted');
+  assert.equal(rows[0].lock, null);
+
+  delete state.args.json;
+  const text = capture(() => sessionCmd.cmdSession('list')).out.join('\n');
+  assert.match(text, /^agent\s+session\s+state\s+backend\s+calls\s+cost\s+last used/m);
+  assert.match(text, /root\s+side\s+open\s+rush timeout=5m\s+2\s+\$0\.5000\s+2026-12-10 08:00/);
+});
+
+test('session close moves a session to closed and keeps it listed; an unknown agent is refused', () => {
+  rmSync(agents, { recursive: true, force: true });
+  mkdirSync(join(agents, '_meta'), { recursive: true });
+  passport('solo', { sessions: { main: { backend: 'claude', calls: 1, cost_usd: 0, last_used: '' }, side: { backend: 'claude', calls: 0, cost_usd: 0, last_used: '' } } });
+  setArgs(['close', 'solo', 'side']);
+  capture(() => sessionCmd.cmdSession('close'));
+  assert.equal(JSON.parse(readFileSync(join(agents, '_meta', 'solo', 'passport.json'), 'utf8')).sessions.side.state, 'closed');
+  setArgs(['close', 'ghost', 'main']);
+  assert.throws(() => sessionCmd.cmdSession('close'), (e) => e.code === 3);
 });

@@ -34,12 +34,15 @@ export function promptHeader({ kind, from, to, session, iso, chain, brief, slug,
   return `${lines.join('\n')}\n\n---\n\n`;
 }
 
+// The rename that publishes a copy; a seam so a test can make it fail (the default is the real rename).
+export const recordDeps = { rename: renameSync };
+
 // Temp file in the same folder, then rename: no reader sees half a copy.
 function writeAtomic(path, content) {
   const tmp = join(dirname(path), `.${basename(path)}.${process.pid}.tmp`);
   writeFileSync(tmp, content);
   try {
-    renameSync(tmp, path);
+    recordDeps.rename(tmp, path);
   } catch (e) {
     try { unlinkSync(tmp); } catch { /* already gone */ }
     throw e;
