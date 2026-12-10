@@ -237,6 +237,64 @@ With `--detach` the command starts the call in the background and returns at onc
 - `pending_request` is the entry stored in the requester's passport.
 - A refused request (not a direct child, a refusal `new` also gives, the owner calling it) prints no document; the exit code and stderr say why.
 
+## List commands
+
+`locks list`, `contacts list`, `task list`, `session list`, `runs [address]` and `cost unresolved` print one document, like every other command. The rows sit under one plural key, and `scope` is the address the listing is for: the address given, the caller's own node for an agent without one, or `null` for the owner's whole tree. With no rows the key holds `[]`; stdout is never empty.
+
+`locks list [address] --json`:
+
+```json
+{ "schema": 1, "scope": null, "locks": [
+  { "agent": "root", "session": "main", "call": "send", "age_min": 3, "pid": null, "status": "live", "paths": null }
+] }
+```
+
+- `agent` is `"(root)"` for a root-level mutex guard. `status` is the text form's word (`live`, `reclaimable`, `unknown`, `suspected-orphan`, `reclaim-guard-stranded`, `mutex-reclaim-guard-stranded`). `paths` is `null`, or for a git-suspected-orphan cell the list of its active marker paths.
+
+`contacts list [address] --json`:
+
+```json
+{ "schema": 1, "scope": "root", "contacts": [ { "agent": "root", "alias": "peer", "peer": "root/peer" } ] }
+```
+
+`task list [address] --json`:
+
+```json
+{ "schema": 1, "scope": "root", "briefs": [ { "agent": "root", "brief": "review.md", "state": "open", "followups": 0 } ] }
+```
+
+- `state` is `"open"` (under `tasks/`) or `"done"` (under `tasks/done/`). `followups` counts the `## Follow-up N` rounds.
+
+`session list [address] --json`:
+
+```json
+{ "schema": 1, "scope": "root", "sessions": [
+  { "agent": "root", "session": "main", "title": "main", "state": "open", "backend": "claude", "calls": 2, "cost_usd": 0.25, "last_used": "2026-12-09T10:00:00.000Z", "lock": null }
+] }
+```
+
+- `backend_opts` (an object) and `forked_from` (a session name) appear only when the session has them. `lock` is `null`, `{ "live": true, "call": "send" }`, or `{ "stale": true, "call": "send" }`.
+
+`runs [address] --json`:
+
+```json
+{ "schema": 1, "scope": null, "runs": [
+  { "run": "41237-1765301234567", "agent": "root", "started": "2026-12-09T10:00:00.000Z", "call": "send", "session": "main", "brief": null, "pid": 41237, "ended": "2026-12-09T10:00:04.000Z", "outcome": "ok", "cost_usd": 0.25 }
+] }
+```
+
+- The rows are the run ledger's records, newest last, limited by `--n` (default 20, `0` = all). `ended`, `outcome`, `cost_usd` and `error` appear once the run has ended (`cost_usd` and `error` only when recorded). A run that never wrote its end record has `"outcome": "unknown"`. `orphan: true` marks an address with a ledger but no node (a failed birth).
+
+`cost unresolved [address] --json`:
+
+```json
+{ "schema": 1, "scope": null, "entries": [
+  { "id": "u-root", "address": "root", "parent": null, "call": "send", "count": 1, "settled": false, "pending": false, "unknown": true, "cost": 0, "ack": null, "est": 0.05, "session": "main", "t": "2026-12-09T10:00:00.000Z", "outcome": null }
+] }
+```
+
+- Every entry has all these keys. `id` is the value `cost acknowledge <id>` takes. `session`, `t` and `outcome` are `null` when the record has none (for example an intent that never settled). `scope` is the address filter, `null` for the whole tree.
+
 ## Reading the output
 
 - Take the outcome from `exit`, `partial` and `error`, not from `warnings` text. When stdout is empty, use the process exit code and read stderr.

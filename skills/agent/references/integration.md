@@ -47,7 +47,7 @@ Exit codes:
 
 With `--json`, a successful command prints one document with `"schema": 1` on stdout. A failure after at least one backend call also prints a document, with a nonzero `exit`. A refusal before the first call prints nothing on stdout; the reason is on stderr. stderr is the same in both modes.
 
-Commands that print a schema-1 document: `tree`, `subtree`, `status`, `log`, `cost`, `send`, `up`, `relay`, `delegate task`, `delegate area`, `area list`, and the `runs wait|result` results. Commands that accept `--json` but print a bare JSON array, without `schema`: `locks list`, `contacts list`, `task list`, `session list`, `runs` (listing) and `cost unresolved` (checked in `lib/views/display/*.js`).
+Commands that print a schema-1 document: `tree`, `subtree`, `status`, `log`, `cost`, `send`, `up`, `relay`, `delegate task`, `delegate area`, `area list`, `locks list`, `contacts list`, `task list`, `session list`, `runs` (listing), `cost unresolved`, and the `runs wait|result` results. The list commands put their rows under one plural key (`locks`, `contacts`, `briefs`, `sessions`, `runs`, `entries`) next to `scope`; see [json-output.md](json-output.md#list-commands).
 
 ## 3. Who may do what
 

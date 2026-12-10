@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, appendFileSync, existsSync, unlinkSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
+import { emitJson } from '../json.js';
 import {
   LIMIT_FIELDS,
   EngineDie, die, MutexTimeoutError,
@@ -69,17 +70,20 @@ function sessionList() {
   });
   if (args.json) {
     // Built field-by-field so forked_from stays OMITTED when absent.
-    console.log(JSON.stringify(rows.map((r) => {
-      const o = {
-        agent: r.agent, session: r.session, title: r.title, state: r.state,
-        backend: r.backend,
-        calls: r.calls, cost_usd: r.cost_usd, last_used: r.last_used,
-      };
-      if (r.forked_from) o.forked_from = r.forked_from;
-      if (r.backend_opts) o.backend_opts = r.backend_opts;
-      o.lock = r.lock;
-      return o;
-    }), null, 2));
+    emitJson({
+      scope: addressArg ?? null,
+      sessions: rows.map((r) => {
+        const o = {
+          agent: r.agent, session: r.session, title: r.title, state: r.state,
+          backend: r.backend,
+          calls: r.calls, cost_usd: r.cost_usd, last_used: r.last_used,
+        };
+        if (r.forked_from) o.forked_from = r.forked_from;
+        if (r.backend_opts) o.backend_opts = r.backend_opts;
+        o.lock = r.lock;
+        return o;
+      }),
+    });
     return;
   }
   if (rows.length === 0) { console.log('(no agents yet)'); return; }

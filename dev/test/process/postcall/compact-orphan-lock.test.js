@@ -99,7 +99,7 @@ describe('agent-tree runtime: compact flags the session lock orphan-suspect inst
         // `locks list` sees the suspected-orphan status.
         const ls = runEngine(sb.dir, ['locks', 'list', 'a', '--json']);
         assert.equal(ls.status, 0, plain(ls.stdout + ls.stderr));
-        const rows = JSON.parse(ls.stdout);
+        const rows = JSON.parse(ls.stdout).locks;
         assert.ok(
           rows.some((r) => r.session === 'main' && r.status === 'suspected-orphan'),
           JSON.stringify(rows),

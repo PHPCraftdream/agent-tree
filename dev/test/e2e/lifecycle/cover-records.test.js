@@ -380,7 +380,10 @@ test('session list: text and --json rows, the main session first, backend option
     main: { backend: 'claude', calls: 1, cost_usd: 0.25, title: 'main', last_used: '2026-12-10T07:00:00.000Z' },
   } });
   setArgs(['list', 'root'], { json: true });
-  const rows = JSON.parse(capture(() => sessionCmd.cmdSession('list')).out.join('\n'));
+  const doc = JSON.parse(capture(() => sessionCmd.cmdSession('list')).out.join('\n'));
+  assert.equal(doc.schema, 1);
+  assert.equal(doc.scope, 'root');
+  const rows = doc.sessions;
   assert.deepEqual(rows.map((r) => r.session), ['main', 'side']);
   assert.equal(rows[1].forked_from, 'main');
   assert.deepEqual(rows[1].backend_opts, { timeout: '5m' });

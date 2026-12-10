@@ -112,9 +112,11 @@ function requireNoLiveLocks(deps, engine, action) {
 function readLocks(deps, engine) {
   const result = deps.run(process.execPath, [engine, 'locks', 'list', '--json', '--cwd', deps.root], deps.root);
   if (result.status !== 0) throw new Refusal(`locks list failed on the current stable engine (exit ${result.status}): ${result.stderr.trim()}`);
-  let rows;
-  try { rows = JSON.parse(result.stdout); } catch { throw new Refusal('locks list --json printed no JSON'); }
-  if (!Array.isArray(rows)) throw new Refusal('locks list --json did not print an array');
+  let doc;
+  try { doc = JSON.parse(result.stdout); } catch { throw new Refusal('locks list --json printed no JSON'); }
+  // An older stable engine prints a bare array; the current one prints a schema-1 document with a `locks` array.
+  const rows = Array.isArray(doc) ? doc : (doc && doc.schema === 1 ? doc.locks : null);
+  if (!Array.isArray(rows)) throw new Refusal('locks list --json did not print a lock list');
   return rows;
 }
 
