@@ -18,6 +18,7 @@ import {
 import { setDispatchedBrief, cmdSend, preflightSend, printSendResult, cmdUp, cmdRelay, setOutcomeSink } from '../lib/lifecycle/wake.js';
 import { startDetachedRun, runDetachedChild, detachRequested } from '../lib/lifecycle/wake/detach.js';
 import { cmdRunsWait, cmdRunsResult, timeoutFromFlag } from '../lib/lifecycle/wake/runs-wait.js';
+import { cmdRunsCancel } from '../lib/lifecycle/wake/runs-cancel.js';
 import { jsonRequested, runSendJson, parseAsks } from '../lib/views/json.js';
 import { cmdNew } from '../lib/lifecycle/birth.js';
 import { cmdDelegateArea } from '../lib/lifecycle/area/request.js';
@@ -308,6 +309,7 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
         return cmdRunsWait({ runId: parsedArgs._[1], timeoutS: timeoutFromFlag(parsedArgs.timeout), json: jsonRequested(parsedArgs), caller });
       }
       if (subName === 'result') return cmdRunsResult({ runId: parsedArgs._[1], json: jsonRequested(parsedArgs), caller });
+      if (subName === 'cancel') return cmdRunsCancel({ runId: parsedArgs._[1], json: jsonRequested(parsedArgs), caller });
       if (parsedArgs.timeout !== undefined) die('--timeout applies to "runs wait" only.', 1);
       return deps.cmdRuns(...scoped);
     }

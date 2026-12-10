@@ -1,0 +1,309 @@
+// `runs cancel` in process: each outcome with its exit code and JSON document, the rights, and the
+// descriptor transitions. The tree kill is a seam (cancelDeps.killTree) and liveness is a seam
+// (runsDeps.kill), so no real process is signalled here; real processes are in
+// process/kill-tree/runs-cancel.test.js.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { sandbox, useAgentsRoot } from '../../../helpers/lifecycle/fixture.js';
+
+const root = sandbox();
+useAgentsRoot(root);
+process.argv.push('--cwd', root);
+const cancel = await import('../../../../../skills/agent-new/assets/lib/lifecycle/wake/runs-cancel.js');
+const runs = await import('../../../../../skills/agent-new/assets/lib/foundation/state/runs.js');
+const state = await import('../../../../../skills/agent-new/assets/lib/foundation/state.js');
+const locks = await import('../../../../../skills/agent-new/assets/lib/coordination/locks-core.js');
+
+const LIVE = 424242; // alive for the liveness seam
+const DEAD = 424243; // gone for the liveness seam
+const AT = '2026-12-10T10:00:00.000Z';
+const realKillTree = cancel.cancelDeps.killTree;
+const realKill = runs.runsDeps.kill;
+const realSessionDeps = { ...locks.sessionDeps };
+test.afterEach(() => {
+  cancel.cancelDeps.killTree = realKillTree;
+  runs.runsDeps.kill = realKill;
+  Object.assign(locks.sessionDeps, realSessionDeps);
+});
+
+function setAlive(pids) {
+  runs.runsDeps.kill = (pid) => {
+    if (pids.includes(pid)) return true;
+    throw Object.assign(new Error('no such process'), { code: 'ESRCH' });
+  };
+}
+
+let seq = 0;
+function run(over = {}) {
+  const id = `${process.pid}-${5000 + ++seq}`;
+  const d = {
+    schema: 1, run_id: id, address: 'a', session: 'main', call: 'send', caller: null, state: 'go', pid: LIVE,
+    pid_fingerprint: null, started_at: AT, ended_at: null, exit: null, brief: null, dispatched: null, extra: null,
+    result: null, document: null, warnings: [], error: null, ...over,
+  };
+  runs.writeRunDescriptor(id, d);
+  return d;
+}
+
+// A session lock as the child writes it: its token carries the child's pid (v1 shape).
+function holdLock(address, session, pid) {
+  const p = state.lockPath(address, session);
+  mkdirSync(dirname(p), { recursive: true });
+  const token = `${pid}-1`;
+  writeFileSync(p, JSON.stringify({ started_at: AT, call: 'send', session, token }) + '\n');
+  return token;
+}
+const lockFile = (address, session) => state.lockPath(address, session);
+
+// Runs fn and captures what it prints; a die() becomes { exit, message }.
+function capture(fn) {
+  const out = [];
+  const log = console.log;
+  console.log = (line) => out.push(String(line));
+  try {
+    fn();
+    return { exit: 0, out, message: null };
+  } catch (e) {
+    return { exit: e.code, out, message: e.message };
+  } finally {
+    console.log = log;
+  }
+}
+
+const cancelOf = (runId, opts = {}) => cancel.cmdRunsCancel({ runId, now: () => AT, ...opts });
+const fakeKill = (result) => {
+  const calls = [];
+  cancel.cancelDeps.killTree = (pid) => { calls.push(pid); return result; };
+  return calls;
+};
+
+test('usage: a malformed run id is refused with exit 1', () => {
+  const r = capture(() => cancelOf('nope'));
+  assert.equal(r.exit, 1);
+  assert.match(r.message, /Usage: runs cancel <run-id>/);
+});
+
+test('an unknown run id is exit 3, as for runs wait', () => {
+  const r = capture(() => cancelOf('999999-999999'));
+  assert.equal(r.exit, 3);
+  assert.match(r.message, /Refused: no run/);
+});
+
+test('rights: an agent that did not start the run is refused with exit 1 and nothing is touched', () => {
+  const d = run({ caller: 'a' });
+  const calls = fakeKill({ confirmed: true, note: 'x' });
+  const r = capture(() => cancelOf(d.run_id, { caller: { agent: 'a/b' } }));
+  assert.equal(r.exit, 1);
+  assert.match(r.message, /started by "a"/);
+  assert.match(r.message, /may read it with runs wait or runs result/);
+  assert.deepEqual(calls, []);
+  assert.equal(runs.readRunDescriptor(d.run_id).cancel_requested, undefined);
+});
+
+test('rights: a run started by the owner is refused to every agent', () => {
+  const d = run({ caller: null });
+  const r = capture(() => cancelOf(d.run_id, { caller: { agent: 'a' } }));
+  assert.equal(r.exit, 1);
+  assert.match(r.message, /started by the owner/);
+});
+
+test('already finished: exit 11 with the final state, nothing killed, the JSON document says so', () => {
+  const d = run({ state: 'done', exit: 0 });
+  const calls = fakeKill({ confirmed: true, note: 'x' });
+  const r = capture(() => cancelOf(d.run_id, { json: true }));
+  assert.equal(r.exit, 11);
+  assert.match(r.message, /Already finished: run .* ended as done/);
+  assert.deepEqual(calls, []);
+  const doc = JSON.parse(r.out[0]);
+  assert.equal(doc.schema, 1);
+  assert.equal(doc.outcome, 'already_finished');
+  assert.equal(doc.state, 'done');
+  assert.equal(doc.exit, 11);
+});
+
+test('lost: a pid that is gone is exit 4 and nothing is killed or recorded', () => {
+  setAlive([]);
+  const d = run({ pid: DEAD });
+  const calls = fakeKill({ confirmed: true, note: 'x' });
+  const r = capture(() => cancelOf(d.run_id));
+  assert.equal(r.exit, 4);
+  assert.match(r.message, /Lost: run .* has no live process \(pid 424243\), so nothing was killed/);
+  assert.deepEqual(calls, []);
+  assert.equal(runs.readRunDescriptor(d.run_id).cancel_requested, undefined);
+});
+
+test('lost: a live pid that is not the run process (start-time fingerprint differs) is not proven, so nothing is killed', () => {
+  setAlive([LIVE]);
+  const d = run({ pid: LIVE, pid_fingerprint: 'not-this-process' });
+  const calls = fakeKill({ confirmed: true, note: 'x' });
+  const r = capture(() => cancelOf(d.run_id));
+  assert.equal(r.exit, 4);
+  assert.deepEqual(calls, []);
+});
+
+test('runProcessProven: liveness alone decides when no fingerprint was recorded', () => {
+  setAlive([LIVE]);
+  assert.equal(cancel.runProcessProven(run({ pid: LIVE, pid_fingerprint: null })), true);
+  assert.equal(cancel.runProcessProven(run({ pid: DEAD, pid_fingerprint: null })), false);
+});
+
+test('stopped: the run is recorded, killed by its pid, its lock released, and the run ends as cancelled', () => {
+  setAlive([LIVE]);
+  const d = run({ pid: LIVE });
+  const token = holdLock('a', 'main', LIVE);
+  const calls = fakeKill({ confirmed: true, note: 'taskkill /T /F' });
+  const r = capture(() => cancelOf(d.run_id, { json: true }));
+  assert.equal(r.exit, 0, r.message);
+  assert.deepEqual(calls, [LIVE]);
+  assert.equal(existsSync(lockFile('a', 'main')), false, 'the run held the lock: it is released');
+  const doc = JSON.parse(r.out[0]);
+  assert.equal(doc.outcome, 'stopped');
+  assert.equal(doc.state, 'failed');
+  assert.equal(doc.exit, 0);
+  assert.deepEqual(doc.cancel_requested, { by: 'owner', at: AT });
+
+  const after = runs.readRunDescriptor(d.run_id);
+  assert.equal(after.state, 'failed');
+  assert.equal(after.exit, runs.RUN_CANCELLED_EXIT);
+  assert.equal(after.cancelled, true);
+  assert.equal(after.ended_at, AT);
+  assert.match(after.error, /^Cancelled: run .* was stopped by runs cancel \(requested by owner at /);
+  assert.match(after.error, /cost is unknown until acknowledged/);
+  assert.equal(after.document.outcome, 'cancelled');
+  assert.equal(after.document.exit, 12);
+  assert.ok(token);
+});
+
+test('stopped: a starter agent is recorded as the requester; no lock held means none is released', () => {
+  setAlive([LIVE]);
+  const d = run({ pid: LIVE, caller: 'a', state: 'admitted' });
+  fakeKill({ confirmed: true, note: 'x' });
+  const r = capture(() => cancelOf(d.run_id, { caller: { agent: 'a' } }));
+  assert.equal(r.exit, 0, r.message);
+  assert.match(r.out[0], /^Stopped: run .* on "a": its process tree is gone \(confirmed\)\./);
+  assert.match(r.out[0], /This run held no session lock/);
+  assert.equal(runs.readRunDescriptor(d.run_id).cancel_requested.by, 'a');
+});
+
+test('stopped: without a clock seam the request is stamped with the real time', () => {
+  setAlive([LIVE]);
+  const d = run({ pid: LIVE });
+  fakeKill({ confirmed: true, note: 'x' });
+  const before = Date.now();
+  const r = capture(() => cancel.cmdRunsCancel({ runId: d.run_id, json: true }));
+  assert.equal(r.exit, 0, r.message);
+  const at = Date.parse(JSON.parse(r.out[0]).cancel_requested.at);
+  assert.ok(at >= before - 1000 && at <= Date.now() + 1000, 'an ISO time within the call');
+});
+
+test('stopped: a lock held by another pid is not this run’s and stays in place', () => {
+  setAlive([LIVE]);
+  const d = run({ pid: LIVE });
+  holdLock('a', 'main', 555555);
+  fakeKill({ confirmed: true, note: 'x' });
+  const r = capture(() => cancelOf(d.run_id));
+  assert.equal(r.exit, 0, r.message);
+  assert.equal(existsSync(lockFile('a', 'main')), true);
+});
+
+test('not confirmed: nothing released, the session lock flagged suspected-orphan, exit 9 with what to inspect', () => {
+  setAlive([LIVE]);
+  const d = run({ pid: LIVE });
+  holdLock('a', 'main', LIVE);
+  fakeKill({ confirmed: false, note: 'root pid still alive after 10 s' });
+  const r = capture(() => cancelOf(d.run_id, { json: true }));
+  assert.equal(r.exit, 9);
+  assert.match(r.message, /Not confirmed: run .* may still be running \(root pid still alive after 10 s\)\. Nothing was released/);
+  assert.match(r.message, /flagged suspected-orphan/);
+  assert.match(r.message, /locks release/);
+  const lock = JSON.parse(readFileSync(lockFile('a', 'main'), 'utf8'));
+  assert.equal(lock.suspectedOrphan, true, 'the lock is still held and flagged');
+  const doc = JSON.parse(r.out[0]);
+  assert.equal(doc.outcome, 'not_confirmed');
+  assert.equal(doc.state, 'running');
+  const after = runs.readRunDescriptor(d.run_id);
+  assert.equal(after.state, 'go', 'the descriptor keeps the run as it was');
+  assert.deepEqual(after.cancel_requested, { by: 'owner', at: AT });
+});
+
+test('not confirmed: a flag that cannot be written is said plainly; the lock stays', () => {
+  setAlive([LIVE]);
+  const d = run({ pid: LIVE });
+  holdLock('a', 'main', LIVE);
+  locks.sessionDeps.writeFileSync = () => { throw Object.assign(new Error('disk'), { code: 'EIO' }); };
+  locks.sessionDeps.writeJsonAtomic = () => { throw new Error('disk'); };
+  const errors = [];
+  const err = console.error;
+  console.error = (line) => errors.push(String(line));
+  try {
+    fakeKill({ confirmed: false, note: 'stuck' });
+    const r = capture(() => cancelOf(d.run_id));
+    assert.equal(r.exit, 9);
+    assert.match(r.message, /could not be flagged: do not treat "a" as safe/);
+  } finally {
+    console.error = err;
+  }
+  assert.ok(errors.some((line) => /could not durably mark/.test(line)));
+  assert.equal(existsSync(lockFile('a', 'main')), true);
+});
+
+test('not confirmed without a lock of its own: exit 9, and no session is flagged', () => {
+  setAlive([LIVE]);
+  const d = run({ pid: LIVE });
+  holdLock('a', 'main', 555555);
+  fakeKill({ confirmed: false, note: 'stuck' });
+  const r = capture(() => cancelOf(d.run_id));
+  assert.equal(r.exit, 9);
+  assert.match(r.message, /held no session lock, so none was flagged/);
+  assert.equal(JSON.parse(readFileSync(lockFile('a', 'main'), 'utf8')).suspectedOrphan, undefined);
+});
+
+test('a run that ended on its own just before the kill keeps its own terminal record: exit 11', () => {
+  setAlive([LIVE]);
+  const d = run({ pid: LIVE });
+  cancel.cancelDeps.killTree = () => {
+    runs.updateRunDescriptor(d.run_id, (x) => ({ ...x, state: 'done', exit: 0, result: 'ok' }));
+    return { confirmed: true, note: 'x' };
+  };
+  const r = capture(() => cancelOf(d.run_id, { json: true }));
+  assert.equal(r.exit, 11);
+  assert.match(r.message, /just before the stop; its own record stands/);
+  assert.equal(JSON.parse(r.out[0]).outcome, 'already_finished');
+  const after = runs.readRunDescriptor(d.run_id);
+  assert.equal(after.state, 'done');
+  assert.equal(after.cancelled, undefined);
+});
+
+test('a session lock file that is not readable is not this run’s', () => {
+  setAlive([LIVE]);
+  const d = run({ pid: LIVE });
+  mkdirSync(dirname(lockFile('a', 'main')), { recursive: true });
+  writeFileSync(lockFile('a', 'main'), 'not json');
+  fakeKill({ confirmed: true, note: 'x' });
+  assert.equal(capture(() => cancelOf(d.run_id)).exit, 0);
+});
+
+test('descriptor transitions: terminal states, the request record, and the cancelled end', () => {
+  assert.equal(runs.isTerminalRun({ state: 'done' }), true);
+  assert.equal(runs.isTerminalRun({ state: 'failed' }), true);
+  assert.equal(runs.isTerminalRun({ state: 'refused' }), true);
+  assert.equal(runs.isTerminalRun({ state: 'go' }), false);
+  assert.equal(runs.effectiveRunState({ state: 'refused' }), 'refused');
+
+  const asked = runs.withCancelRequest({ run_id: '1-2', state: 'go' }, 'owner', AT);
+  assert.deepEqual(asked.cancel_requested, { by: 'owner', at: AT });
+  assert.equal(asked.state, 'go', 'a request alone changes no state');
+
+  const ended = runs.cancelledRun(asked, { error: 'Cancelled: x', document: { outcome: 'cancelled' }, ended_at: AT });
+  assert.equal(ended.state, 'failed');
+  assert.equal(ended.exit, 12);
+  assert.equal(ended.cancelled, true);
+  assert.equal(ended.result, null);
+  assert.equal(runs.effectiveRunState(ended), 'failed');
+});
+
+test('processFingerprint: a pid that does not exist has no fingerprint', () => {
+  assert.equal(locks.processFingerprint(2147483646) ?? null, null);
+});

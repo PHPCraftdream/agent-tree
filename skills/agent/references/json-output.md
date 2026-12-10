@@ -190,6 +190,8 @@ With `--detach` the command starts the call in the background and returns at onc
 
 `runs wait <run-id> --json` and `runs result <run-id> --json` print, once the run has ended, the same document the foreground call would have printed (the `send, up, relay, delegate task` shape above, with the same `exit`). A run that failed before any backend call has no document: its error is on stderr and the exit code is the call's. While the run is still going, `runs wait` exits `10` with one line on stderr and no stdout. A lost run exits `4` with no document.
 
+`runs cancel <run-id> --json` prints one document, also schema 1, with the fields `run_id`, `address`, `session`, `outcome`, `state`, `exit` and `cancel_requested` (`{by, at}`, or `null` when no request was recorded). `outcome` is `stopped` (exit 0), `not_confirmed` (exit 9, `state` `running`), `already_finished` (exit 11, `state` is the final state) or `lost` (exit 4). `exit` is the command's own exit code. A stopped run, read later by `runs wait --json` or `runs result --json`, prints its own document instead: `outcome` `cancelled`, `state` `failed`, `exit` 12, `cancel_requested` and `error`.
+
 ## area list
 
 `area list [address] --json` lists pending area requests (`delegate area`). An agent gets its own requests and its direct children's; the owner gets all of them, or with an address that node's and its direct children's.
