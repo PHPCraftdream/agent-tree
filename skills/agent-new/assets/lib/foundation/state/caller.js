@@ -135,10 +135,10 @@ export function reachOf(commandName, subName, parsedArgs) {
     case 'session':
       return ['new', 'close', 'list'].includes(subName)
         ? { verb: `session ${subName}`, address: at[1] ?? null, mode: 'own', required: subName === 'list' } : null;
-    // `runs wait|result <run-id>` names a run, not a node: its reach is checked against the run's
-    // descriptor (wake/runs-wait.js readRunForCaller).
+    // `runs wait|result|cancel <run-id>` names a run, not a node: its reach is checked against the
+    // run's descriptor (wake/runs-wait.js readRunForCaller; wake/runs-cancel.js for cancel).
     case 'runs':
-      if (subName === 'wait' || subName === 'result') return null;
+      if (['wait', 'result', 'cancel'].includes(subName)) return null;
       return read(commandName, at[0]);
     case 'tree': case 'status': case 'log':
       return read(commandName, at[0]);

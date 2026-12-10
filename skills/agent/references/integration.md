@@ -37,13 +37,15 @@ Exit codes:
 | `1` | Usage error, refusal, reach or owner-only refusal, unknown flag, newer tree, bad value. |
 | `2` | Limit or budget refusal, fanout or depth limit, brief conflict or clash, a cost journal that cannot be written. |
 | `3` | Agent, run, area request or contact not found. |
-| `4` | Backend failed after a call ran, launch failed, or a detached run was lost. Nothing is resubmitted automatically. |
+| `4` | Backend failed after a call ran, launch failed, or a detached run was lost (also `runs cancel` on a lost run: nothing killed). Nothing is resubmitted automatically. |
 | `5` | Recorded and pending: an area request (`delegate area`) or a limit request (`request-limit`). Nothing waits. |
 | `6` | Retired node, closed session, or a fork from a closed session. |
 | `7` | Busy: session, mutex or fanout reservation, suspected-orphan lock, live node locks during `migrate`. |
 | `8` | Session not found. |
-| `9` | Paid work finished but bookkeeping is degraded (a `DEGRADED` message). Keep the answer. |
+| `9` | Paid work finished but bookkeeping is degraded (a `DEGRADED` message). Keep the answer. Also `runs cancel`: the kill was not confirmed; the session lock is flagged suspected-orphan and nothing was released. |
 | `10` | Detached run still running (`runs wait`, `runs result` only). Nothing was stopped. |
+| `11` | Only from `runs cancel`: the run had already finished. Nothing was stopped; its final state is shown. |
+| `12` | Only from `runs wait` and `runs result`: the detached run was stopped by `runs cancel`. Its cost is unknown until acknowledged. |
 
 With `--json`, a successful command prints one document with `"schema": 1` on stdout. A failure after at least one backend call also prints a document, with a nonzero `exit`. A refusal before the first call prints nothing on stdout; the reason is on stderr. stderr is the same in both modes.
 
@@ -161,7 +163,7 @@ With `--json`: `run_id` and `status: "started"`. Refusals (unknown or busy targe
 - `runs wait <run-id> [--timeout S] [--json]`: waits up to `S` seconds (default 90, maximum 600) and prints what the foreground call would have printed. Exit 10 while running. Nothing is stopped; wait again.
 - `runs result <run-id> [--json]`: reads without waiting. Exit 10 while running.
 - A run whose process has gone without an end record is `lost`: exit 4, with an instruction to inspect `runs`, `log` and `locks list` before any resubmission.
-- The engine has no cancel command. A detached call is stopped only by hand.
+- `runs cancel <run-id> [--json]` stops a detached call. Only its starter or the owner may cancel it; any other agent exits 1 before anything is touched, and an agent above the run node may still read it. Exit 0: the process tree is gone (confirmed), the run ends failed with exit 12 and `cancelled`, and the session lock it held is released. Exit 9: the kill is not confirmed; the session lock is flagged suspected-orphan (admission refuses it until `locks release --force`), nothing is released, and the message names what to inspect. Exit 11: already finished. Exit 4: lost, nothing killed. Exit 3: unknown run id. The stopped call did not finish; if it reached the backend its cost is unknown until acknowledged (`cost unresolved`).
 
 **Compact after large tasks.** A session resumes its whole history on every call, so the context each call carries grows with the session. The engine prints `consider compact` when the last call read more than 60000 cache tokens (`lib/lifecycle/wake/commands.js`). Compact the node after a large task:
 

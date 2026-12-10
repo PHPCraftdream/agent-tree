@@ -79,6 +79,7 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 | `cost unresolved [address] [--json]` | Inspect unresolved cost records before reconciling them. Same agent rule as `cost`. |
 | `send <address> [--session <name>] [--json] [--detach]` | Send stdin to that node; session defaults to `main`. `--detach` starts the call in the background and returns at once with `run <id>` (see "Waiting, routing and accepting results"). |
 | `runs wait <run-id> [--timeout <seconds>] [--json]` | Wait for a detached call to end (default 90 s, at most 600). Prints what the foreground call would have printed and exits with its code; exit 10 = still running, wait again; nothing is stopped. An agent may wait for runs it started and for runs on its strict descendants. |
+| `runs cancel <run-id> [--json]` | Stop a detached call: its process tree is killed by the run's own pids. Only its starter or the owner; any other agent exits 1 before anything is touched. Exit 0 stopped and confirmed (the run ends failed, exit 12); 9 not confirmed (its session lock is flagged suspected-orphan, nothing released); 11 already finished; 4 lost (no live process proven, nothing killed); 3 unknown run id. The cost of a stopped call is unknown until acknowledged. |
 | `runs result <run-id> [--json]` | Read a detached call that has ended, without waiting: its result and exit code; exit 10 = not finished yet. Same reach as `runs wait`. |
 | `up <address> [--session <name>] [--json]` | Forward stdin to its parent; a root forwards to the user without a backend call. An agent may name only its own address (it forwards its own message to its parent). |
 | `relay <address> --to <child-or-contact> [--session <name>] [--json]` | Ask the peer using stdin, then feed its answer back through the caller. |
@@ -231,7 +232,7 @@ Prompts are tracked by the project repository and are public if that repository 
   `"started"`). Collect it with `runs wait <id>` (repeat while it exits 10) or
   `runs result <id>`. The run is one `runs <address>` line like any other call. Refusals
   (unknown or busy target, budget, policy) come back at once, before anything is written.
-  The engine has no cancel command: a detached call is stopped only by the owner, by hand.
+  `runs cancel <id>` stops it (its starter or the owner; exit codes in the command table). A stopped call's cost is unknown until acknowledged.
 - After uncertain completion, inspect `runs`, `log`, `status` and `locks list`
   before resubmitting. `UNKNOWN` means no terminal record, not proof of failure.
   A failed birth may have runs and cost records without a visible node in `tree`.

@@ -48,10 +48,27 @@ export function processAlive(pid) {
   try { runsDeps.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
 
+// Exit code of a run stopped by `runs cancel` (its descriptor's exit, and what runs wait|result exit with).
+export const RUN_CANCELLED_EXIT = 12;
+
+export function isTerminalRun(desc) {
+  return desc.state === 'done' || desc.state === 'failed' || desc.state === 'refused';
+}
+
 // Effective state: 'done' | 'failed' | 'refused' from the child's terminal write; otherwise 'running'
 // while the child lives, and 'lost' when it is gone with no terminal record. A reused pid reads as
 // running, which is the conservative direction: a lost run is never resubmitted automatically.
 export function effectiveRunState(desc) {
-  if (desc.state === 'done' || desc.state === 'failed' || desc.state === 'refused') return desc.state;
+  if (isTerminalRun(desc)) return desc.state;
   return processAlive(desc.pid) ? 'running' : 'lost';
+}
+
+// `runs cancel` transitions. The request is recorded before any signal is sent; the stopped run
+// ends as failed with exit RUN_CANCELLED_EXIT and a `cancelled` marker. Nothing else is written.
+export function withCancelRequest(desc, by, at) {
+  return { ...desc, cancel_requested: { by, at } };
+}
+
+export function cancelledRun(desc, { error, document, ended_at }) {
+  return { ...desc, state: 'failed', exit: RUN_CANCELLED_EXIT, ended_at, error, result: null, document, cancelled: true };
 }
