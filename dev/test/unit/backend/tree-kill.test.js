@@ -133,7 +133,7 @@ test('Windows: taskkill by absolute path with /PID /T /F, confirmed by the root 
 
 test('Windows: the literal taskkill is used when the loader record has no kernel32 directory', () => {
   treeKillDeps.platform = 'win32';
-  treeKillDeps.sharedObjects = () => [42, 'C:/x/other.dll'];
+  treeKillDeps.sharedObjects = () => [42, '/x/other.dll'];
   const literal = 'C:/Windows/System32/taskkill.exe';
   treeKillDeps.fileExists = (p) => p === literal;
   let exe = null;
@@ -145,7 +145,7 @@ test('Windows: the literal taskkill is used when the loader record has no kernel
 
 test('Windows: a kernel32 candidate that is not on disk falls back to the literal, then to none', () => {
   treeKillDeps.platform = 'win32';
-  treeKillDeps.sharedObjects = () => ['D:/Win/kernel32.dll'];
+  treeKillDeps.sharedObjects = () => ['/win/kernel32.dll'];
   treeKillDeps.fileExists = () => false;
   assert.match(killProcessTree(4242).note, /not found/);
 });

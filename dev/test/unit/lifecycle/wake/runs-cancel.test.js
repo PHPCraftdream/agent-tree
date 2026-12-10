@@ -15,6 +15,8 @@ const cancel = await import('../../../../../skills/agent-new/assets/lib/lifecycl
 const runs = await import('../../../../../skills/agent-new/assets/lib/foundation/state/runs.js');
 const state = await import('../../../../../skills/agent-new/assets/lib/foundation/state.js');
 const locks = await import('../../../../../skills/agent-new/assets/lib/coordination/locks-core.js');
+const ledger = await import('../../../../../skills/agent-new/assets/lib/coordination/meta.js');
+const display = await import('../../../../../skills/agent-new/assets/lib/views/display.js');
 
 const LIVE = 424242; // alive for the liveness seam
 const DEAD = 424243; // gone for the liveness seam
@@ -306,4 +308,82 @@ test('descriptor transitions: terminal states, the request record, and the cance
 
 test('processFingerprint: a pid that does not exist has no fingerprint', () => {
   assert.equal(locks.processFingerprint(2147483646) ?? null, null);
+});
+
+// The ledger (<address>/runs.jsonl) of a stopped run: one end record, outcome cancelled, no cost written.
+const LEDGER = 'led';
+const ledgerEnds = (runId) => (existsSync(ledger.runsPath(LEDGER)) ? readFileSync(ledger.runsPath(LEDGER), 'utf8').split('\n')
+  .filter((l) => l.trim()).map((l) => JSON.parse(l)).filter((e) => e.run === runId && e.ev === 'end') : []);
+const ledgerRow = (runId) => ledger.readRuns(LEDGER, 0).find((r) => r.run === runId);
+
+test('ledger: a stopped run gets one end record, outcome cancelled, with no cost invented', () => {
+  setAlive([LIVE]);
+  const d = run({ address: LEDGER, pid: LIVE });
+  ledger.runStart(LEDGER, { call: 'send', session: 'main', id: d.run_id });
+  fakeKill({ confirmed: true, note: 'x' });
+  const r = capture(() => cancelOf(d.run_id));
+  assert.equal(r.exit, 0, r.message);
+  const ends = ledgerEnds(d.run_id);
+  assert.equal(ends.length, 1);
+  assert.equal(ends[0].outcome, 'cancelled');
+  assert.equal('cost_usd' in ends[0], false, 'the stopped call cost is unknown: nothing is written');
+  assert.match(ends[0].error, /stopped by runs cancel/);
+  assert.equal(ledgerRow(d.run_id).outcome, 'cancelled');
+  assert.equal(ledgerRow(d.run_id).cost_usd, undefined);
+});
+
+test('ledger: a call that wrote its own end record before the kill is not written twice', () => {
+  setAlive([LIVE]);
+  const d = run({ address: LEDGER, pid: LIVE });
+  ledger.runStart(LEDGER, { call: 'send', session: 'main', id: d.run_id });
+  ledger.runEnd(LEDGER, d.run_id, { isError: true, result: 'boom', costUsd: 0.5 });
+  fakeKill({ confirmed: true, note: 'x' });
+  assert.equal(capture(() => cancelOf(d.run_id)).exit, 0);
+  const ends = ledgerEnds(d.run_id);
+  assert.equal(ends.length, 1);
+  assert.equal(ends[0].outcome, 'error');
+  assert.equal(ends[0].cost_usd, 0.5, 'the call’s own record stands');
+});
+
+test('ledger: a run with no start line gets no end line (nothing to pair with)', () => {
+  setAlive([LIVE]);
+  const d = run({ address: 'led-nostart', pid: LIVE });
+  fakeKill({ confirmed: true, note: 'x' });
+  assert.equal(capture(() => cancelOf(d.run_id)).exit, 0);
+  assert.equal(existsSync(ledger.runsPath('led-nostart')), false);
+});
+
+test('ledger: an unconfirmed stop writes no end record (the run is not known to have ended)', () => {
+  setAlive([LIVE]);
+  const d = run({ address: LEDGER, pid: LIVE });
+  ledger.runStart(LEDGER, { call: 'send', session: 'main', id: d.run_id });
+  fakeKill({ confirmed: false, note: 'stuck' });
+  assert.equal(capture(() => cancelOf(d.run_id)).exit, 9);
+  assert.equal(ledgerEnds(d.run_id).length, 0);
+  assert.equal(ledgerRow(d.run_id).outcome, 'unknown');
+});
+
+test('ledger: runs <address> and its JSON show cancelled, not UNKNOWN', () => {
+  setAlive([LIVE]);
+  const d = run({ address: 'led-view', pid: LIVE });
+  ledger.runStart('led-view', { call: 'send', session: 'main', id: d.run_id });
+  fakeKill({ confirmed: true, note: 'x' });
+  assert.equal(capture(() => cancelOf(d.run_id)).exit, 0);
+
+  state.args._ = ['led-view'];
+  const text = capture(() => display.cmdRuns()).out.join('\n');
+  assert.match(text, /\bcancelled\b/);
+  assert.doesNotMatch(text, /UNKNOWN/);
+
+  state.args.json = true;
+  try {
+    const doc = JSON.parse(capture(() => display.cmdRuns()).out[0]);
+    const row = doc.runs.find((x) => x.run === d.run_id);
+    assert.equal(row.outcome, 'cancelled');
+    assert.equal(row.cost_usd, undefined);
+    assert.ok(row.ended);
+  } finally {
+    delete state.args.json;
+    state.args._ = [];
+  }
 });

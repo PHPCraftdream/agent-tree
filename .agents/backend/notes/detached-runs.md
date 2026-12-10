@@ -64,10 +64,13 @@ Cost of a cancelled paid call: no settlement is written by the child (it died), 
 Lock and git: the child never reaches its own cleanup, so the cancel releases its session lock itself, after the confirmed kill, instead of waiting for stale reclaim. A cell mutex or git index lock the child held is left to the normal dead-owner reclaim and the git runner's soft skip.
 
 
-## 7. Open points for the owner (cancel)
+## 7. Owner decisions and open points (cancel)
 
-1. Windows pid reuse. On Windows the pid is checked by liveness only, so a run whose child exited and whose pid was reused by another process could be signalled. Options: (a) accept, as the lock layer already does on Windows (recommended; the window is the run's own lifetime, and the descriptor is removed by no one); (b) before `taskkill`, check the image is `node.exe` with `tasklist`, a read-only query that kills nothing.
-2. Ledger end record. A cancelled call leaves its `runs.jsonl` start line without an end, which `runs <address>` shows as UNKNOWN. Option: write an end with outcome `cancelled` through `runEnd`, which touches the list view owned by the json-lists work. Recommendation: a follow-up after that work merges.
-3. Cancel before `go`. The reserved budget intent of a run that never sent its brief is booked as unknown cost, though no backend call ran. Option: record the journal id in the descriptor and settle it as zero cost when the child was still waiting. Recommendation: a follow-up; until then the cost rule holds as written.
-4. Agent prompt. `ENGINE_CALL_PARAGRAPH` says waiting stops nothing but does not name `runs cancel`. Option: one sentence naming it for the starter (changes the prompt text for every backend). Recommendation: yes, with its prompt test updated.
+Decided in #63 (branch feature/cancel-followups):
+1. Windows pid reuse: accepted, as the lock layer accepts it on Windows. `runs cancel` signals a reused pid there only if the run's pid is alive; no `tasklist` check. The window is the run's own lifetime. Residual risk, stated here and in backend.md.
+2. Ledger end record: done. A stopped run gets one end line in `<address>/runs.jsonl`, outcome `cancelled`, no `cost_usd`, written by the cancel before it releases the lock. Written only when the start line exists and no end line does, so a child that wrote its own end first is not written twice.
+3. Cancel before `go`: rule kept as written. The run id is handed out only after `go`, so the window is tiny; a reserved budget intent of a run killed there stays unknown cost.
+4. Agent prompt: done. `ENGINE_CALL_PARAGRAPH` names `runs cancel` in one sentence (exit codes 0, 9, 11, 4). It changes the prompt text for every backend under `agent_engine=allow`; CHANGELOG says so.
+
+Open:
 5. Duplicated taskkill resolution. `worker-src.js` keeps its own copy (it runs as eval'd source and cannot import `tree-kill.js`). Option: pass the resolved path in `workerData`, which changes the round-18 test seam. Recommendation: leave the copy, and keep both in step.

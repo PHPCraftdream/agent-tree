@@ -74,6 +74,9 @@ describe('runs cancel: real processes', { timeout: 600000 }, () => {
       assert.equal(d.exit, 12);
       assert.equal(d.cancelled, true);
       assert.equal(stubCount(sb, 'end'), ends, 'the stub call never finished');
+      const row = JSON.parse(runEngine(sb.dir, ['runs', 'a', '--json']).stdout).runs.find((x) => x.run === id);
+      assert.equal(row.outcome, 'cancelled', 'the ledger end is written by the cancel: not UNKNOWN');
+      assert.equal(row.cost_usd, undefined, 'the cost of the stopped call is not invented');
 
       const waited = runEngine(sb.dir, ['runs', 'wait', id, '--timeout', '5']);
       assert.equal(waited.status, 12, waited.stderr);

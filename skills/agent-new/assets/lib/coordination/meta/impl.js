@@ -392,18 +392,21 @@ export function runStart(address, { call, session, brief, id: presetId = null })
   return id;
 }
 
+// `out.cancelled`: the call was stopped by runs cancel. Its cost is unknown, so no cost_usd is written.
 export function runEnd(address, id, out) {
-  const outcome = !out ? 'threw'
-    : out.rejected ? 'rejected'
-      : out.launchFailed ? 'launch-failed'
-        : out.isError ? 'error'
-          : 'ok';
+  const cancelled = !!(out && out.cancelled);
+  const outcome = cancelled ? 'cancelled'
+    : !out ? 'threw'
+      : out.rejected ? 'rejected'
+        : out.launchFailed ? 'launch-failed'
+          : out.isError ? 'error'
+            : 'ok';
   runsAppend(address, {
     run: id,
     ev: 'end',
     t: new Date().toISOString(),
     outcome,
-    cost_usd: (out && out.costUsd) || 0,
+    ...(cancelled ? {} : { cost_usd: (out && out.costUsd) || 0 }),
     error: out && out.isError ? String(out.result).slice(0, 300) : undefined,
   });
 }

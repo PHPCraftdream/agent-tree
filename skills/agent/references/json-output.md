@@ -285,7 +285,7 @@ With `--detach` the command starts the call in the background and returns at onc
 ] }
 ```
 
-- The rows are the run ledger's records, newest last, limited by `--n` (default 20, `0` = all). `ended`, `outcome`, `cost_usd` and `error` appear once the run has ended (`cost_usd` and `error` only when recorded). A run that never wrote its end record has `"outcome": "unknown"`. `orphan: true` marks an address with a ledger but no node (a failed birth).
+- The rows are the run ledger's records, newest last, limited by `--n` (default 20, `0` = all). `ended`, `outcome`, `cost_usd` and `error` appear once the run has ended (`cost_usd` and `error` only when recorded). A run that never wrote its end record has `"outcome": "unknown"`. The outcomes are `ok`, `error`, `rejected`, `launch-failed`, `threw`, `cancelled` and `unknown`. A run stopped by `runs cancel` has `"outcome": "cancelled"`, `error` (the stop message), and no `cost_usd`: its cost is unknown until acknowledged. `orphan: true` marks an address with a ledger but no node (a failed birth).
 
 `cost unresolved [address] --json`:
 
