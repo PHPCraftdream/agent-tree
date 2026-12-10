@@ -180,6 +180,16 @@ export async function readPidFile(path, { cap = 30000, interval = 50 } = {}) {
   }
 }
 
+/** Poll `check` until true or `cap` ms pass; a reaped-late grandchild needs seconds on a loaded Linux host. */
+export async function waitUntil(check, { cap = 10000, interval = 100 } = {}) {
+  const started = Date.now();
+  for (;;) {
+    if (check()) return true;
+    if (Date.now() - started >= cap) return false;
+    await new Promise((resolve) => setTimeout(resolve, interval));
+  }
+}
+
 /** Only call for an owned fixture descendant PID from a verified tmpdir file. */
 export function trackPid(pid) {
   const ref = { pid: validPid(pid) ? pid : null };

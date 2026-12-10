@@ -35,7 +35,7 @@ import {
   runEngine,
   sessionListJson,
 } from '../../helpers/backend-harness.js';
-import { trackPid, probePid, stopTrackedPid } from '../../helpers/process-cleanup.js';
+import { readPidFile, trackPid, probePid, stopTrackedPid, waitUntil } from '../../helpers/process-cleanup.js';
 
 const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
 
@@ -253,10 +253,7 @@ describe('agent-tree runtime: round 16 P3 polish', { timeout: 900000 }, () => {
       const t0 = Date.now();
       const birth = runEngine(sb.dir, ['new', 'a', '--role', 'r'], { stdin: '', env });
       const dt = Date.now() - t0;
-      for (let i = 0; i < 50 && !filterPid; i++) {
-        try { filterPid = Number(readFileSync(pidfile, 'utf8').trim()); } catch { /* filter not scheduled yet */ }
-        if (!filterPid) await new Promise((r) => setTimeout(r, 100));
-      }
+      filterPid = await readPidFile(pidfile, { cap: 10000 }).catch(() => null);
       filterRef = trackPid(filterPid);
       filterRefs.push(filterRef);
       assert.equal(birth.status, 0, birth.stderr); // bookkeeping failure is loud but NOT fatal
@@ -272,16 +269,11 @@ describe('agent-tree runtime: round 16 P3 polish', { timeout: 900000 }, () => {
       assert.match(plain(birth.stderr), /killed the whole process tree|kill UNCONFIRMED/);
 
       // The descendant must be GONE — not merely "the engine returned". The
-      // filter hangs for 90s, far longer than the 5s probe below, so a pass
+      // filter hangs for 90s, far longer than the 10s probe below, so a pass
       // here can only mean the tree kill worked, never natural death.
       assert.ok(filterPid, 'filter never wrote its pid — the slow-filter setup did not engage');
-      let gone = false;
       let lastProbe = 'alive';
-      for (let i = 0; i < 50; i++) {
-        ({ lastProbe } = probePid(filterRef));
-        if (lastProbe === 'ESRCH') { gone = true; break; }
-        await new Promise((r) => setTimeout(r, 100));
-      }
+      const gone = await waitUntil(() => { ({ lastProbe } = probePid(filterRef)); return lastProbe === 'ESRCH'; });
       assert.ok(gone, `filter descendant pid ${filterPid} is still ${lastProbe} after the engine returned — the timeout killed only the direct git process`);
       filterPid = null;
       rmSync(pidfile, { force: true });

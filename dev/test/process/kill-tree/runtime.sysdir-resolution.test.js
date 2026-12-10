@@ -26,11 +26,11 @@
 // is a string literal; no helper script hosts, no WMI, no deprecated binaries.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { makeSandbox, runEngine } from '../../helpers/backend-harness.js';
-import { trackPid, probePid, stopTrackedPid } from '../../helpers/process-cleanup.js';
+import { makeSandbox, removeSandbox, runEngine } from '../../helpers/backend-harness.js';
+import { readPidFile, trackPid, probePid, stopTrackedPid, waitUntil } from '../../helpers/process-cleanup.js';
 import { WORKER_SRC } from '../../../../skills/agent-new/assets/backends/shared/worker-src.js';
 
 const claude = await import(new URL('../../../../skills/agent-new/assets/backends/claude.js', import.meta.url));
@@ -39,35 +39,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
 
-// Windows rmSync can transiently EPERM/ENOTEMPTY while a just-killed child
-// still holds a cwd/dir handle — retries must not fail the test (same posture
-// as the kill-confirmation suite's cleanup helper).
-async function rmWithRetries(dir) {
-  for (let i = 0; i < 20; i++) {
-    try { rmSync(dir, { recursive: true, force: true }); return; } catch {
-      if (i === 19) throw new Error('rmSync kept failing for ' + dir);
-      await sleep(500);
-    }
-  }
-}
-
-async function waitForPidfile(pidfile) {
-  let pid = null;
-  for (let i = 0; i < 100 && !pid; i++) {
-    try { pid = Number(readFileSync(pidfile, 'utf8').trim()); } catch { /* not written yet */ }
-    if (!pid) await sleep(100);
-  }
-  return pid;
+// null on timeout (10 s cap, shared helper).
+function waitForPidfile(pidfile) {
+  return readPidFile(pidfile, { cap: 10000 }).catch(() => null);
 }
 
 async function waitForDeath(ref) {
-  let gone = false;
   let lastProbe = 'alive';
-  for (let i = 0; i < 200 && !gone; i++) {
-    ({ lastProbe } = probePid(ref));
-    if (lastProbe === 'ESRCH') gone = true;
-    if (!gone) await sleep(100);
-  }
+  const gone = await waitUntil(() => { ({ lastProbe } = probePid(ref)); return lastProbe === 'ESRCH'; }, { cap: 20000 });
   return { gone, lastProbe };
 }
 
@@ -147,7 +126,7 @@ describe('agent-tree round 19 P2-2: loader-derived system directory resolves tas
       const stopped = await Promise.allSettled([childRef, grandchildRef].map((ref) => stopTrackedPid(ref)));
       const failed = stopped.find((result) => result.status === 'rejected');
       if (failed) throw failed.reason;
-      await rmWithRetries(workdir);
+      removeSandbox(workdir);
     }
   });
 

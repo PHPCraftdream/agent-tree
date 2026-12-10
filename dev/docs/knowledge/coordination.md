@@ -260,7 +260,7 @@ When admission, migration, or outbox behavior changes, update the money invarian
 [git-repository]: ../../../skills/agent-new/assets/lib/foundation/git/repository.js#L1-L8
 [tasks]: ../../../skills/agent-new/assets/lib/work/tasks/impl.js#L1-L14
 [display-locks]: ../../../skills/agent-new/assets/lib/views/locks-display/core.js#L16-L55
-[pin-test]: ../../test/process/locks/runtime.pin-lock.test.js#L61-L205
+[pin-test]: ../../test/process/locks/runtime.pin-lock.test.js#L61-L198
 [compact-test]: ../../test/process/postcall/postcall-birth-session-compact.test.js#L225-L302
 [process-readme]: ../../test/process/README.md#L3-L144
 [process-run]: ../../test/process/README.md#L18-L23
