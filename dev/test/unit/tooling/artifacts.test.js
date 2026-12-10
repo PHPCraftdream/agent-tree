@@ -1,10 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   checkCommandTable, checkDeadLinks, checkDispatcherDocumented, checkNpmScripts, checkPrivatePaths,
   checkProse, checkSkillRegistry, checkTreeFormat, checkUsageMessage, directoriesOf, formatFinding, isBrief,
-  reportArtifacts, runArtifactChecks,
+  readTracked, reportArtifacts, runArtifactChecks,
 } from '../../../scripts/artifacts.js';
 
 const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
@@ -185,4 +188,14 @@ test('reportArtifacts logs each finding and a count line, and returns 1', () => 
   assert.deepEqual(logs, []);
   assert.ok(errors.includes('dev/docs/CHANGELOG.md:1: required artifact is not tracked'), errors.join('\n'));
   assert.equal(errors.at(-1), `${errors.length - 1} artifact finding(s)`);
+});
+
+test('readTracked normalizes a CRLF checkout to LF so the line rules see the same text on Windows', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'artifacts-crlf-'));
+  try {
+    writeFileSync(join(dir, 'a.md'), 'one\r\ntwo\r\n');
+    assert.equal(readTracked(dir, 'a.md'), 'one\ntwo\n');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

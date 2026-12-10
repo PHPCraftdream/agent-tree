@@ -26,7 +26,7 @@ describe('turn commit subject uses local time with offset', { timeout: 120000 },
 
       const [, y, mo, d, h, mi, s, sign, oh, om] = m;
       const offsetMinutes = (sign === '+' ? 1 : -1) * (Number(oh) * 60 + Number(om));
-      assert.equal(offsetMinutes, -new Date(before).getTimezoneOffset(), 'offset must be the local one');
+      assert.equal(offsetMinutes + 0, -new Date(before).getTimezoneOffset() + 0, 'offset must be the local one');
 
       // The clock is local: read back as local time it falls inside the send window (seconds granularity).
       const local = new Date(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(s)).getTime();
