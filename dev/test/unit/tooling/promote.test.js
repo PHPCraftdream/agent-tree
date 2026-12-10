@@ -231,7 +231,7 @@ const REFUSALS = [
   ]), {}, /printed no JSON/],
   ['locks list prints a non-array', ['--apply'], happy([
     ['locks list --json', { stdout: '{}' }],
-  ]), {}, /did not print an array/],
+  ]), {}, /did not print a lock list/],
   ['tree newer than the target engine', ['--apply'], happy(), { readFile: () => `{"format_version":${MOCK_ENGINE_FORMAT + 1}}` }, /is newer than format 1/],
   ['migration needed without --migrate', ['--apply'], happy(), { readFile: () => null }, /migration needed: tree format 0/],
   ['corrupt config', ['--apply'], happy(), { readFile: () => '{bad' }, /not valid JSON/],
@@ -259,6 +259,15 @@ for (const status of ['live', 'suspected-orphan', 'unknown', 'git-suspected-orph
     assert.ok(!called(r.calls, 'merge --ff-only'));
   });
 }
+
+test('a schema-1 locks document is read like the bare array of an older engine', () => {
+  const doc = { schema: 1, scope: null, locks: [{ agent: 'worker', session: 'main', call: 'send', age_min: 1, pid: 1, status: 'live' }] };
+  const r = run(['--apply'], happy([['locks list --json', { stdout: JSON.stringify(doc) }]]));
+  assert.equal(r.code, 1);
+  assert.match(r.errors.join('\n'), /live locks block promotion: worker main \(live\)/);
+  const none = run(['--apply'], happy([['locks list --json', { stdout: JSON.stringify({ schema: 1, scope: null, locks: [] }) }]]));
+  assert.equal(none.code, 0, none.errors.join('\n'));
+});
 
 test('a reclaimable lock does not block the promotion', () => {
   const rows = [{ agent: 'worker', session: 'main', call: 'send', ageMin: 99, pid: 1, status: 'reclaimable' }];

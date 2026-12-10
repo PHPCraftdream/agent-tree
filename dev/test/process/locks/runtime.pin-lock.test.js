@@ -157,7 +157,7 @@ describe('agent-tree runtime locks: legacy pin-token compatibility and native pr
       const before = startCalls(sb);
       const listed = runEngine(sb.dir, ['locks', 'list', 'a', '--json']);
       assert.equal(listed.status, 0, plain(listed.stdout + listed.stderr));
-      const rows = JSON.parse(listed.stdout);
+      const rows = JSON.parse(listed.stdout).locks;
       const row = rows.find((r) => r.session === 'main');
       assert.ok(row, 'locks list rows: ' + JSON.stringify(rows));
       assert.equal(row.status, 'unknown', 'row: ' + JSON.stringify(row));
@@ -194,7 +194,7 @@ describe('agent-tree runtime locks: legacy pin-token compatibility and native pr
 
       const listed = runEngine(sb.dir, ['locks', 'list', 'a', '--json']);
       assert.equal(listed.status, 0, plain(listed.stdout + listed.stderr));
-      const rows = JSON.parse(listed.stdout);
+      const rows = JSON.parse(listed.stdout).locks;
       const row = rows.find((r) => r.session === 'main');
       assert.ok(row, 'locks list rows: ' + JSON.stringify(rows));
       assert.equal(row.status, 'reclaimable', 'row: ' + JSON.stringify(row));

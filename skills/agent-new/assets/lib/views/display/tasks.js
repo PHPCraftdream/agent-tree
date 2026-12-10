@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, appendFileSync, existsSync, unlinkSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
+import { emitJson } from '../json.js';
 import {
   LIMIT_FIELDS,
   EngineDie, die, MutexTimeoutError,
@@ -201,7 +202,7 @@ function taskList() {
     if (!readMeta(addr)) die(`Agent "${addr}" not found.`, 3);
     rows.push(...listTaskBriefs(addr));
   }
-  if (args.json) { console.log(JSON.stringify(rows, null, 2)); return; }
+  if (args.json) { emitJson({ scope: addressArg ?? null, briefs: rows }); return; }
   if (rows.length === 0) { console.log('(no task briefs yet)'); return; }
   const head = ['agent', 'brief', 'state', 'follow-ups'];
   const cells = rows.map((r) => [r.agent, r.brief, r.state, String(r.followups)]);

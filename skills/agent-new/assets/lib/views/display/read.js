@@ -257,7 +257,7 @@ export function cmdRuns({ scope = null } = {}) {
   rows.sort((a, b) => String(a.started || '').localeCompare(String(b.started || '')));
   const n = tailCount();
   const limited = n > 0 ? rows.slice(-n) : rows;
-  if (args.json) { console.log(JSON.stringify(limited, null, 2)); return; }
+  if (args.json) { emitJson({ scope: addressArg ?? scope ?? null, runs: limited }); return; }
   if (limited.length === 0) { console.log('(no backend calls recorded yet)'); return; }
   const head = ['agent', 'started', 'call', 'session', 'brief', 'outcome'];
   const cells = limited.map((r) => [

@@ -269,11 +269,11 @@ export function cmdCostUnresolved({ scope = null } = {}) {
       byId.set(r.j, cur);
     }
     return entries
-      .map((e) => Object.assign({}, e, byId.get(e.id) || {}))
+      .map((e) => Object.assign({ session: null, t: null, outcome: null }, e, byId.get(e.id) || {}))
       .filter((e) => e.unknown && (!root || journalEntryTaints(e, root)));
   });
   if (journalCorruption) warnJournalCorruption();
-  if (args.json) { console.log(JSON.stringify(rows, null, 2)); return; }
+  if (args.json) { emitJson({ scope: root, entries: rows }); return; }
   if (rows.length === 0) {
     console.log(root ? `(no unresolved cost entries under ${root})` : '(no unresolved cost entries)');
     return;

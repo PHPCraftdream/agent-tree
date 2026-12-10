@@ -104,7 +104,7 @@ describe('agent-tree runtime: round 16 P3 polish', { timeout: 900000 }, () => {
       const ok2 = runEngine(sb.dir, ['contacts', 'add', 'a', '--name', 'other', '--peer', 'b'], { stdin: '' });
       assert.equal(ok2.status, 0, ok2.stderr);
       const aliases = JSON.parse(runEngine(sb.dir, ['contacts', 'list', 'a', '--json'], { stdin: '' }).stdout)
-        .map((r) => r.alias);
+        .contacts.map((r) => r.alias);
       assert.deepEqual(aliases.sort(), ['Peer', 'other']);
     } finally {
       await cleanup(sb);
@@ -158,7 +158,7 @@ describe('agent-tree runtime: round 16 P3 polish', { timeout: 900000 }, () => {
 
       const unresolved = runEngine(sb.dir, ['cost', 'unresolved', '--json'], { stdin: '' });
       assert.equal(unresolved.status, 0, unresolved.stderr);
-      JSON.parse(unresolved.stdout);
+      assert.deepEqual(Object.keys(JSON.parse(unresolved.stdout)).sort(), ['entries', 'schema', 'scope']);
 
       const unknownSub = runEngine(sb.dir, ['cost', 'bogus'], { stdin: '' });
       assert.equal(unknownSub.status, 1);
@@ -298,7 +298,7 @@ describe('agent-tree runtime: round 16 P3 polish', { timeout: 900000 }, () => {
 
       // Session lock released/handled sanely despite the timed-out git calls.
       const locks = JSON.parse(runEngine(sb.dir, ['locks', 'list', 'a', '--json'], { stdin: '', env }).stdout);
-      assert.deepEqual(locks, []);
+      assert.deepEqual(locks.locks, []);
     } finally {
       if (!filterRef) {
         // Capture only an uncaptured launch; never rediscover a confirmed-dead PID.

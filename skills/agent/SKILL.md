@@ -215,7 +215,9 @@ Prompts are tracked by the project repository and are public if that repository 
   its node/session. A zero exit code can still carry `PARTIAL` or bookkeeping
   warnings; report them and verify the requested work before accepting it.
 - With `--json` (after the address) the commands print one document with the
-  same facts as data: exit, answer, cost, asks, partial and warnings. See [json-output.md](references/json-output.md).
+  same facts as data: exit, answer, cost, asks, partial and warnings. The list
+  commands (`locks`, `contacts`, `task`, `session`, `runs`, `cost unresolved`)
+  print one document too, with their rows under one plural key. See [json-output.md](references/json-output.md).
 - Under `send`, `ASK(name)` or `ASK_SIBLING(name)` only prints a suggested next
   command. Under `up`, one valid `ASK_SIBLING(name)` can automatically consult a
   sibling and feed its answer back. Under `relay`, a name matching both a child

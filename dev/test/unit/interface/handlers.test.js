@@ -56,7 +56,7 @@ test('locks, sessions, contacts, and tasks handlers directly render data', () =>
   const contacts = runDirect(project, `${root}display/contacts.js`, 'cmdContacts', 'contacts list --json');
   assert.equal(contacts.status, 0); assert.match(contacts.stdout, /peer/);
   const tasks = runDirect(project, `${root}display/tasks.js`, 'cmdTask', 'task list --json');
-  assert.equal(tasks.status, 0); assert.deepEqual(JSON.parse(tasks.stdout), []);
+  assert.equal(tasks.status, 0); assert.deepEqual(JSON.parse(tasks.stdout), { schema: 1, scope: null, briefs: [] });
   assert.equal(runDirect(project, `${root}display/config.js`, 'cmdConfig', 'config bogus').status, 1);
   assert.equal(runDirect(project, `${root}display/locks.js`, 'cmdLocks', 'locks bogus').status, 1);
   assert.equal(runDirect(project, `${root}display/session.js`, 'cmdSession', 'session bogus').status, 1);

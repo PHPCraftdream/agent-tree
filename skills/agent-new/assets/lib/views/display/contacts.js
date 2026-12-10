@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, appendFileSync, existsSync, unlinkSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
+import { emitJson } from '../json.js';
 import {
   LIMIT_FIELDS,
   EngineDie, die, MutexTimeoutError,
@@ -123,7 +124,7 @@ function contactsList(scope = null) {
     if (a.agent !== b.agent) return a.agent < b.agent ? -1 : 1;
     return a.alias < b.alias ? -1 : a.alias > b.alias ? 1 : 0;
   });
-  if (args.json) { console.log(JSON.stringify(rows, null, 2)); return; }
+  if (args.json) { emitJson({ scope: addressArg ?? scope ?? null, contacts: rows }); return; }
   if (rows.length === 0) { console.log('(no contacts yet)'); return; }
   const head = ['agent', 'alias', 'peer'];
   const cells = rows.map((r) => [r.agent, r.alias, r.peer]);

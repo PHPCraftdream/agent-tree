@@ -180,5 +180,5 @@ export function statusPassport(sandboxDir, address) {
 }
 
 export function sessionListJson(sandboxDir, address) {
-  return JSON.parse(runEngine(sandboxDir, ['session', 'list', address, '--json']).stdout);
+  return JSON.parse(runEngine(sandboxDir, ['session', 'list', address, '--json']).stdout).sessions;
 }
