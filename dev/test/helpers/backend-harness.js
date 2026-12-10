@@ -51,6 +51,21 @@ export function call({ resumeSessionId, message }) {
 }
 `;
 
+// A detached engine child can still be exiting while its sandbox is removed; Windows then answers EBUSY or
+// EPERM. Retry for up to half a minute instead of failing the test on a race that is not the test's subject.
+function removeSandbox(dir) {
+  const busy = new Set(['EBUSY', 'EPERM', 'ENOTEMPTY']);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (attempt >= 100 || !busy.has(error.code)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+    }
+  }
+}
+
 // gitRepo: the sandbox root becomes a git repository, the project repo the cells
 // commit into (shared git). Off by default: most tests need no commits.
 export function makeSandbox({ gitRepo = false } = {}) {
@@ -60,7 +75,7 @@ export function makeSandbox({ gitRepo = false } = {}) {
     agentsRoot: join(dir, '.agents'),
     engine: join(dir, 'assets', 'agent-tree.js'),
     stubLog: join(dir, 'stub-calls.jsonl'),
-    cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }),
+    cleanup: () => removeSandbox(dir),
   };
   try {
     cpSync(ASSETS_SRC, join(dir, 'assets'), { recursive: true });
