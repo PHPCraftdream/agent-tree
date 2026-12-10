@@ -5,7 +5,7 @@
 // (birth.setBirthDeps), so nothing runs a paid call.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sandbox, useAgentsRoot } from '../../helpers/lifecycle/fixture.js';
 
@@ -296,4 +296,114 @@ test('depth_max boundary: a node at exactly depth_max is allowed, one deeper is 
   setArgs(['area', 'db/x/y'], { role: 'y' });
   assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('db/x') }))?.code, 2, 'depth 3 of 2');
   config({ depth_max: 4 });
+});
+
+// Backend choice and the acknowledgement, plus the text and JSON faces of the area commands (in process).
+const backend = await import(`${SRC}/lifecycle/area/backend.js`);
+// rush and codex load for the policy-keys check (no call is made: the backend modules are only imported).
+await state.discoverBackends('new');
+
+test('backend.mainSessionOf: the main session backend and options, with the owner acknowledgement removed', () => {
+  node('bk', { sessions: { main: { backend: 'rush', backendOpts: { timeout: '5m', 'policy-unenforced': 'ack' } } }, model: 'rush-m' });
+  assert.deepEqual(backend.mainSessionOf('bk'), { backendName: 'rush', backendOpts: { timeout: '5m' }, model: 'rush-m' });
+  node('bk2', { sessions: undefined });
+  assert.deepEqual(backend.mainSessionOf('bk2'), { backendName: 'claude', backendOpts: {}, model: null });
+});
+
+test('backend.backendFlags: explicit options replace the inherited ones; inherited ones need the same backend', () => {
+  const base = { backendName: 'claude', backendOpts: { timeout: '9m' } };
+  setArgs(['x'], {});
+  assert.deepEqual(backend.backendFlags(base), { backendName: 'claude', backendOpts: { timeout: '9m' }, ackGiven: false });
+  setArgs(['x'], { backend: 'rush' });
+  assert.deepEqual(backend.backendFlags(base), { backendName: 'rush', backendOpts: {}, ackGiven: false });
+  const saved = process.argv;
+  process.argv = [...saved, '--backend-opt', 'timeout=2m', '--backend-opt', 'policy-unenforced=ack'];
+  try {
+    assert.deepEqual(backend.backendFlags(base), { backendName: 'rush', backendOpts: { timeout: '2m', 'policy-unenforced': 'ack' }, ackGiven: true });
+  } finally {
+    process.argv = saved;
+  }
+});
+
+test('backend.requestModel: a Claude id by default; another backend needs its own model unless the requester runs it', () => {
+  setArgs(['x'], {});
+  assert.equal(backend.requestModel({ backendName: 'claude', base: { backendName: 'rush', model: 'rush-m' } }), 'claude-haiku-4-5');
+  assert.equal(backend.requestModel({ backendName: 'rush', base: { backendName: 'rush', model: 'rush-m' } }), 'rush-m');
+  setArgs(['x'], { model: 'gpt-x' });
+  assert.equal(backend.requestModel({ backendName: 'codex', base: { backendName: 'claude', model: null } }), 'gpt-x');
+  setArgs(['x'], {});
+  assert.equal(exitOf(() => backend.requestModel({ backendName: 'codex', base: { backendName: 'claude', model: null } }))?.code, 1);
+  assert.equal(exitOf(() => backend.requestModel({ backendName: 'rush', base: { backendName: 'rush', model: null } }))?.code, 1);
+});
+
+test('backend.approvalModel: the request model, the Claude default when the backend changes to claude, and --model otherwise', () => {
+  const pending = { backend: 'rush', model: 'rush-m' };
+  setArgs(['x'], {});
+  assert.equal(backend.approvalModel({ backendName: 'rush', pending }), 'rush-m');
+  assert.equal(backend.approvalModel({ backendName: 'claude', pending }), 'claude-haiku-4-5');
+  assert.equal(exitOf(() => backend.approvalModel({ backendName: 'codex', pending }))?.code, 1);
+  setArgs(['x'], { model: 'gpt-x' });
+  assert.equal(backend.approvalModel({ backendName: 'codex', pending }), 'gpt-x');
+});
+
+test('backend.refuseAckInRequest and refuseAgentAck: the owner decides the acknowledgement; an agent is refused with the keys named', () => {
+  assert.equal(backend.refuseAckInRequest(false), undefined);
+  assert.equal(exitOf(() => backend.refuseAckInRequest(true))?.code, 1);
+  assert.equal(backend.refuseAgentAck(null, 'rush'), undefined, 'the owner may pass it');
+  const refused = exitOf(() => backend.refuseAgentAck(AGENT('lead'), 'rush'));
+  assert.equal(refused.code, 1);
+  assert.match(refused.message, /restrictive keys agent_engine, agent_push, initiative that rush cannot enforce/);
+  const partial = exitOf(() => backend.refuseAgentAck(AGENT('lead'), 'claude'));
+  assert.match(partial.message, /restrictive keys initiative that claude cannot enforce/);
+});
+
+test('area decide: a verb other than approve or refuse is a usage error', () => {
+  setArgs(['bogus', 'x/y']);
+  assert.equal(exitOf(() => decide.cmdArea({ caller: null }))?.code, 1);
+});
+
+test('area list text: an empty view names the address; a view with requests shows the backend and the decide hint', () => {
+  config({ depth_max: 4, fanout_max: 6 });
+  node('lst');
+  setArgs(['list', 'lst']);
+  assert.match(capture(() => list.cmdAreaList({ caller: null })), /No pending area requests for "lst" or its direct children\./);
+
+  setArgs(['area', 'lst/kid'], { role: 'listed', reason: 'show', backend: 'rush', model: 'rush-m' });
+  assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('lst') }))?.code, 5);
+
+  setArgs(['list', 'lst']);
+  const owner = capture(() => list.cmdAreaList({ caller: null }));
+  assert.match(owner, /lst\/kid: requested by lst \(senior: the user\), role "listed", backend rush, model rush-m/);
+  assert.match(owner, /decide: node "<ENGINE>" area approve lst\/kid --cwd "<PROJECT>" \| node "<ENGINE>" area refuse lst\/kid --reason "\.\.\." --cwd "<PROJECT>"/);
+  const senior = capture(() => list.cmdAreaList({ caller: AGENT('lst') }));
+  assert.doesNotMatch(senior, /decide:/, 'lst is the requester, not the senior: no decide hint for it');
+});
+
+test('area request --json: one document carrying the pending request, with the backend fields; the text form names the decider', () => {
+  config({ depth_max: 4, fanout_max: 6 });
+  node('jsn');
+  setArgs(['area', 'jsn/child'], { role: 'json', json: true });
+  const out = capture(() => assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('jsn') }))?.code, 5));
+  const doc = JSON.parse(out);
+  assert.equal(doc.schema, 1);
+  assert.equal(doc.exit, 5);
+  assert.equal(doc.pending_request.backend, 'claude');
+  assert.deepEqual(doc.pending_request.backend_opts, {});
+  assert.deepEqual(doc.chain, ['jsn']);
+
+  setArgs(['area', 'jsn/text'], { role: 'text' });
+  const text = capture(() => assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('jsn') }))?.code, 5));
+  assert.match(text, /Request recorded, area NOT created\. the user decides: approve with node "\$AGENT_TREE_ENGINE" area approve jsn\/text/);
+});
+
+test('area request --json: a stderr line the request wrote (a copy that cannot be made) is kept in warnings', () => {
+  config({ depth_max: 4, fanout_max: 6 });
+  node('wrn');
+  mkdirSync(join(agentsRoot, 'wrn'), { recursive: true });
+  writeFileSync(join(agentsRoot, 'wrn', 'prompts'), 'a file where the prompts folder belongs');
+  setArgs(['area', 'wrn/kid'], { role: 'warned', json: true });
+  const out = capture(() => assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('wrn') }))?.code, 5));
+  const doc = JSON.parse(out);
+  assert.equal(doc.exit, 5);
+  assert.ok(doc.warnings.some((line) => /prompt journal: no copy written on wrn/.test(line)), JSON.stringify(doc.warnings));
 });

@@ -212,3 +212,13 @@ test('the run and birth hints follow the same rule as the other families', () =>
 function escape(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
+
+test('resolveCaller: a working directory under the agents root with no cell above it is the owner', () => {
+  const agentsRoot = mkdtempSync(join(tmpdir(), 'caller-bare-'));
+  mkdirSync(join(agentsRoot, 'loose', 'folder'), { recursive: true });
+  try {
+    assert.deepEqual(resolveCaller({ env: {}, cwd: join(agentsRoot, 'loose', 'folder'), agentsRoot }), { agent: null, via: 'owner' });
+  } finally {
+    rmSync(agentsRoot, { recursive: true, force: true });
+  }
+});
