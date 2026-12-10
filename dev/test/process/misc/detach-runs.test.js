@@ -148,6 +148,12 @@ describe('send --detach and runs wait / runs result', { timeout: 600000 }, () =>
       // The real child still owns the sandbox: let its 2 s stub call end before cleanup.
       for (let i = 0; i < 600 && stubCount(sb, 'end') <= ends; i++) sleepSync(100);
       assert.equal(stubCount(sb, 'start') - starts, 1, 'no second call was started');
+      // The stub call is over, but the child process may still be exiting and hold the sandbox (Windows: EBUSY on cleanup).
+      const childPid = d.pid;
+      for (let i = 0; i < 600; i++) {
+        try { process.kill(childPid, 0); } catch { break; }
+        sleepSync(100);
+      }
     } finally {
       sb.cleanup();
     }
