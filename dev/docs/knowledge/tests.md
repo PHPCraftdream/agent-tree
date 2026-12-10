@@ -12,7 +12,7 @@ to `dev/scripts/tests.js`; the other checks invoke `check-embedded-src.js` and `
 ([package.json](../../../package.json#L24-L34)). CI runs full coverage, the test inventory, embedded
 source, structure, and artifact checks on pushes to `main`, pull requests, and manual dispatch. Its matrix is
 Ubuntu/Windows × Node 18.17.0/20/22/24, with a 30-minute job timeout
-([CI](../../../.github/workflows/ci.yml#L3-L31)). Configuration is not evidence that a job passed.
+([CI](../../../.github/workflows/ci.yml#L3-L31)). Configuration is not evidence that a job passed; the first runs on merged `main` were reported green on all eight jobs (run ids not recorded here).
 
 There is no registration list: discovery recursively sorts files, rejects symlinks, and selects
 paths ending exactly in `.test.js` ([files.js](../../scripts/files.js#L4-L14)). The default runner
@@ -57,14 +57,10 @@ separate checks resolve static relative imports in skills and independently init
 modules to detect import-cycle failures; do not read the syntax-scan scope as all-source parsing
 ([smoke.test.js](../../test/smoke.test.js#L27-L55)).
 
-Query suffixes on ES-module imports create distinct module instances. Commit `d1977d3` records two
-partial `sessions.js?name` imports creating a second, partly executed coverage instance (99.33%
-lines / 99.79% functions overall; `sessions.js` 75.6%). Those regression tests now use plain URLs
-because each test file already executes in a separate process; the suffix bought no isolation in
-either regression. This is a specific coverage hazard, not a claim that every query-suffixed import
-is wrong ([commit](https://github.com/PHPCraftdream/agent-tree/commit/d1977d3c0c3a64d4f7a7e7a9a8e166403d139ccf),
-[session tests](../../test/unit/lifecycle/session-bookkeeping.test.js#L5-L13)). Avoid cache-busting
-imports unless isolation is needed and coverage behavior is understood.
+Query-suffixed imports create a second module instance. Commit `d1977d3` records a partly executed
+`sessions.js?name` copy (99.33% lines overall; `sessions.js` 75.6%); its regression tests use plain URLs
+([commit](https://github.com/PHPCraftdream/agent-tree/commit/d1977d3c0c3a64d4f7a7e7a9a8e166403d139ccf),
+[session tests](../../test/unit/lifecycle/session-bookkeeping.test.js#L5-L13)). See Host independence, item 7.
 
 ## Structure guard
 
@@ -117,18 +113,11 @@ cases requiring native Windows mechanisms need Windows evidence
 
 ### Platform-specific proof
 
-Windows-only guards are per case, not a blanket suite switch. Some assertions depend on Windows
-mechanisms that a POSIX fixture cannot exercise. The Claude hijack case proves actual `cmd.exe`
-cwd-before-PATH lookup of a planted `.cmd`, then proves the PATH-resolved executable wins
-([claude-exe-hijack.test.js](../../test/unit/backend/claude/claude-exe-hijack.test.js#L29-L60)). A POSIX shell
-or fake resolver cannot establish that Windows `cmd.exe` behavior.
-
-Likewise, Git taskkill cases use native Windows binaries as fixtures: Robocopy as a deliberately
-non-killing stand-in, and rundll32 as a no-op that exits successfully. Those prove the real Windows
-failure/success ambiguity only when the actual binaries and taskkill path are present; a POSIX
-substitute cannot prove that mechanism ([lib-git.kill-confirmation.test.js](../../test/process/kill-tree/lib-git.kill-confirmation.test.js#L175-L194),
-[no-op case](../../test/process/kill-tree/lib-git.kill-confirmation.test.js#L307-L355)). Some cases
-skip if their Windows fixture is unavailable.
+Windows-only guards are per case. Some proofs need native Windows mechanisms a POSIX fixture cannot provide:
+the Claude hijack case proves real `cmd.exe` cwd-before-PATH lookup
+([claude-exe-hijack.test.js](../../test/unit/backend/claude/claude-exe-hijack.test.js#L29-L60)), and the Git
+taskkill cases use Robocopy and rundll32 as native fixtures ([lib-git.kill-confirmation.test.js](../../test/process/kill-tree/lib-git.kill-confirmation.test.js#L175-L194)).
+Some cases skip when their Windows fixture is missing.
 
 There is a specific sysdir caveat: its Git supervisor assertion skips off Windows, but the worker
 case is not skipped ([runtime.sysdir-resolution.test.js](../../test/process/kill-tree/runtime.sysdir-resolution.test.js#L74-L90),
@@ -196,54 +185,21 @@ bounded/dead process behavior ([commit](https://github.com/PHPCraftdream/agent-t
 [Git filter](../../test/process/kill-tree/lib-git.kill-confirmation.test.js#L196-L210),
 [p3-polish](../../test/process/kill-tree/runtime.p3-polish.test.js#L241-L284)).
 
-### Lessons from the first CI run
+### Lessons from the first CI runs
 
-- **CI deadlines must reflect supported workload:** `d053662` raised the job limit from 10 to 30 minutes after
-  10-minute jobs were canceled; Linux/Node 24 took 583 seconds, and Windows took an operator-reported 14–17 minutes. Size the
-  deadline from the slowest supported job, including process-test workload—not an idle/local sample
-  ([commit](https://github.com/PHPCraftdream/agent-tree/commit/d053662aa0e45ed2e937f4c7aac203c90bc60b63),
+- **CI deadlines:** `d053662` raised the job limit from 10 to 30 minutes after 10-minute jobs were canceled
+  (Linux/Node 24: 583 seconds; Windows reported 14–17 minutes). Size deadlines from the slowest supported job,
+  not an idle sample ([commit](https://github.com/PHPCraftdream/agent-tree/commit/d053662aa0e45ed2e937f4c7aac203c90bc60b63),
   [workflow](../../../.github/workflows/ci.yml#L13-L21)).
-- **Reported result, not source-derived status:** the operator's CI report says the run at
-  `07085fc` was 7/8 green; only Windows/Node 18.17 failed because a holder pidfile existed before
-  its PID was written. The next run's result is unknown. Commit `9c6b0f0` adds a content-waiting
-  helper ([source](../../test/helpers/process-cleanup.js#L170-L180)).
-- **Injected Windows resolver still uses host filesystem rules:** `platform: 'win32'` selects the
-  PATHEXT branch, but `accessSync(..., X_OK)` still checks host permissions; Linux fixtures without
-  executable mode fail, and mode `0o755` fixes this. Platform injection does not virtualize hostFS:
-  provide executable fixtures and matching lowercase PATHEXT entries, since `.EXE` yielded
-  `claude.EXE` and missed the lowercase fixture on Linux
-  ([839e96f](https://github.com/PHPCraftdream/agent-tree/commit/839e96fe49aa752b55171a7a638b74a8181a148c),
-  [executable-fixture fix](https://github.com/PHPCraftdream/agent-tree/commit/869dfb314e4b11bc2cd6f61b5b1c1c8f14485550),
-  [resolver](../../../skills/agent-new/assets/backends/shared/resolve-exe.js#L17-L36),
-  [test](../../test/unit/backend/claude/claude-units.test.js#L100-L116)).
-- **CRLF patch anchors:** with `autocrlf`, an LF multiline anchor matched zero times in sandbox `orphan.js`.
-  Normalize CRLF to LF before `patchOnce`
-  ([07085fc](https://github.com/PHPCraftdream/agent-tree/commit/07085fccbc365643dd99f189e2454175298e8b7b),
-  [test](../../test/process/kill-tree/runtime.git-orphan-double-fail.test.js#L64-L85)).
-- **PID publication is not atomic with file creation:** `Number('')` is zero, so polling only for
-  existence produced an ownerless pin-lock fixture and a `reclaimable` result instead of `unknown`.
-  Wait for contents with `readPidFile`; remaining kill-tree pollers retry falsy `0`, and `trackPid` rejects
-  zero, so an empty read is harmless as a signal target but can still hit the same publication race
-  ([9c6b0f0](https://github.com/PHPCraftdream/agent-tree/commit/9c6b0f030929aee29801c42e87e207220e56cd3c),
-  [helper](../../test/helpers/process-cleanup.js#L165-L181),
-  [remaining readers](../../test/process/kill-tree/lib-git.kill-confirmation.test.js#L120-L125),
-  [PID validation](../../test/helpers/process-cleanup.js#L165-L168),
-  [also](../../test/process/kill-tree/runtime.p3-polish.test.js#L253-L261),
-  [and](../../test/process/kill-tree/runtime.sysdir-resolution.test.js#L54-L61)).
-- **Assertions must target real state:** Before `fc9e2a7`, the test checked `.agents/a/_meta/locks`, not the
-  actual `.agents/_meta/a/locks/main.json`, making “released” assertions vacuous. Negative assertions
-  need real expected paths and the preconditions that make them meaningful
-  ([commit](https://github.com/PHPCraftdream/agent-tree/commit/fc9e2a71c1f601f014064706a18b493c848fe6ed),
-  [corrected test](../../test/unit/backend/claude/claude-orphan-verdict.test.js#L73-L83)). `b209379` requires
-  forgetting/consuming the PID after confirmed death and forbids any later signal, including in
-  `finally`, to avoid signaling a reused PID
-  ([commit](https://github.com/PHPCraftdream/agent-tree/commit/b209379b8dd607410a05b1c0d076b791c6a86c98),
-  [watchdog test](../../test/unit/backend/claude/claude-watchdog.test.js#L301-L318)).
-- **New discovery changes structure headroom:** [c882d71](https://github.com/PHPCraftdream/agent-tree/commit/c882d71c2fbc75cbf82d6f07d0e791e0164452c6)
-  adds a budget-estimate regression test; `dev/test/unit/core/` now has seven immediate children,
-  its structure limit. Restructure the existing subtree rather than adding an eighth sibling
-  ([test](../../test/unit/core/budget-estimate.test.js#L1-L17),
-  [guard](../../scripts/structure.js#L13-L24)).
+- **PID publication is not atomic with file creation:** an empty pidfile reads as `Number('')` = 0. Wait for
+  contents with `readPidFile` ([process-cleanup.js](../../test/helpers/process-cleanup.js#L165-L181)), not for existence
+  ([9c6b0f0](https://github.com/PHPCraftdream/agent-tree/commit/9c6b0f030929aee29801c42e87e207220e56cd3c)).
+- **Assertions must target real state:** `fc9e2a7` fixed a “released” check that read `.agents/a/_meta/locks`
+  instead of `.agents/_meta/a/locks/main.json`, so it passed vacuously. Negative assertions need real expected
+  paths and the preconditions that make them meaningful
+  ([commit](https://github.com/PHPCraftdream/agent-tree/commit/fc9e2a71c1f601f014064706a18b493c848fe6ed)).
+- **New discovery changes structure headroom:** `c882d71` put `dev/test/unit/core/` at its seven-folder limit.
+  Restructure the subtree instead of adding an eighth sibling ([guard](../../scripts/structure.js#L13-L24)).
 
 A stale comment remains: the post-call file says “300000ms leaves real headroom,” but its describe
 timeout is 900,000ms ([comment and value](../../test/process/postcall/postcall-birth-session-compact.test.js#L94-L102)).
@@ -258,17 +214,61 @@ passes alone in 1.9 s but takes 22 s and fails in-suite; `kill-tree/runtime.p3-p
 80 s but takes 628 s and fails in-suite. Every other deadline-based failure is unknown until a serial
 run says otherwise.
 
+## Host independence
+
+The first CI runs (Ubuntu and Windows, Node 18.17 to 24, 100% gate) needed five fix rounds, none in engine logic;
+each failure was a test assuming its host. [Contributing](../../../.github/CONTRIBUTING.md) states the author rule.
+
+1. **Time zone.** A UTC host gives `getTimezoneOffset() === 0`. `-0` and `0` differ under `Object.is`
+   (`strictEqual`, `deepStrictEqual`); `assert.equal` coerces. Add `+ 0`
+   ([git-turn-subject.test.js](../../test/process/kill-tree/git-turn-subject.test.js#L29)). Build local
+   dates with the local constructor ([prompt-journal.test.js](../../test/unit/entry/prompt-journal.test.js#L12-L21)).
+2. **Git identity.** A CI runner has no `user.name` or `user.email`; a test commit without them fails with
+   "Author identity unknown" before hooks run. Pass `-c user.name=… -c user.email=…` on every test commit
+   ([legacy-migrate.test.js](../../test/unit/core/git/legacy-migrate.test.js#L22),
+   [shared-git.test.js](../../test/unit/core/git/shared-git.test.js#L23)). The engine passes its own identity
+   ([git-runner.test.js](../../test/unit/core/git/git-runner.test.js#L31)).
+3. **Line endings.** `actions/checkout` on Windows gives CRLF. `readTracked` in
+   [artifacts.js](../../scripts/artifacts.js#L252) normalizes CRLF to LF; a test matching multi-line text from
+   a checkout normalizes too ([settle-dedupe.test.js](../../test/process/accounting/settle-dedupe.test.js#L32)).
+   Single-line anchors need no change.
+4. **Platform branches.** Code guarded by `process.platform === 'win32'` runs on one host only, so the platform
+   is a parameter: `inject.platform || process.platform` in
+   [rush/call.js](../../../skills/agent-new/assets/backends/rush/call.js#L117) and
+   [codex/call.js](../../../skills/agent-new/assets/backends/codex/call.js#L88). Tests pass `'win32'`
+   explicitly ([claude-units.test.js](../../test/unit/backend/claude/claude-units.test.js#L74-L81)). Injection does
+   not virtualize the filesystem: `accessSync(..., X_OK)` checks the host, so fixtures need mode `0o755` and
+   lowercase PATHEXT entries ([resolve-exe.js](../../../skills/agent-new/assets/backends/shared/resolve-exe.js#L17)).
+5. **Process reaping.** On Linux a killed process answers signal 0 until its parent or init reaps it. After a
+   tree kill, poll signal 0 in a bounded loop (100 × 100 ms) before asserting the grandchild is gone
+   ([codex-backend.test.js](../../test/process/codex/codex-backend.test.js#L216-L217),
+   [rush-backend.test.js](../../test/process/misc/rush-backend.test.js#L172-L173)). One probe is not proof.
+6. **Sandbox removal on Windows.** An exiting detached child can hold its sandbox; removal then fails with
+   EBUSY, EPERM or ENOTEMPTY. `removeSandbox` in [backend-harness.js](../../test/helpers/backend-harness.js#L56-L67)
+   retries those codes (100 × 300 ms). Wait for the child pid first, as
+   [detach-runs.test.js](../../test/process/misc/detach-runs.test.js) does.
+7. **One instance per module.** The gate measures only code run in the test process from the repository path;
+   sandbox copies and child processes add no coverage. A module imported with a `?query` suffix and again plainly
+   is two instances; the merged row can hide the partial one while the total counts both. Import each module
+   with one URL; thin facade re-exports are harmless. `node --test --test-reporter=lcov` shows per-instance `SF:`
+   records. Entry-point guards are tested in [entry.test.js](../../test/unit/tooling/entry.test.js) for this reason.
+8. **Local runs.** Parallel files miss process deadlines under a CPU cap: use `capc 10 npm run test:serial`
+   (Node 20.10 or later). The full local gate is `node dev/scripts/tests.js --coverage --serial` (about 22 minutes
+   under `wnice -c 10`). CI does not use serial mode.
+
+When a test passes locally and fails on CI, check in this order: identity (does each commit pass `-c user.name`
+and `-c user.email`?); zone (any `getTimezoneOffset()` or local `Date` arithmetic without a fixed clock or
+`+ 0`?); line endings (multi-line text from a checkout, compared without CRLF normalization?); platform (is the
+other branch reached through the injected `platform`, and does a `process.platform` skip explain the host gap?);
+timing (a bounded poll, not one probe, and no assumption of parallel files?); cleanup (does removal wait for every
+child pid?); coverage (is the module imported under two URLs? compare `SF:` records); Node (20.10 for `--serial`,
+22 for thresholds).
+
 ## Historical limits and documented commands
 
-`dev/docs/design/` contains recovered Russian historical notes. Its index warns that paths,
-commands, and implementation details can be outdated; the old test plan is historical evidence,
-not the current runner contract ([design README](../design/README.md#L1-L11),
-[test plan](../design/test-plan-agent-tree.md#L1-L5)). Process-test recovery is incomplete, and
-its README inventory is stale in places: current tests cover durable orphan-marker failure and a
-retire/session-new race. The README's own recovered-test inventory also records unrecoverable and
-partial cases, so this is an incomplete recovery inventory rather than an exhaustive gap list
-([process README](../../test/process/README.md#L35-L44)). Do not infer that every listed gap is closed
-([orphan test](../../test/process/kill-tree/runtime.git-orphan-double-fail.test.js#L58-L60),
+`dev/docs/design/` holds recovered Russian historical notes; they are not the runner contract
+([design README](../design/README.md#L1-L11)). The process README inventory is incomplete and partly stale, so
+do not infer that a listed gap is closed ([process README](../../test/process/README.md#L35-L44),
 [retire race](../../test/process/locks/runtime.retire-race.test.js#L62-L105)).
 
 Documented verification commands (not run for this page) are `npm test`, `npm run test:unit`,
@@ -288,8 +288,8 @@ capc 10 node --test dev/test/process/postcall/postcall-birth-session-compact.tes
 capc 10 npm run test:serial
 ```
 
-This page's research did not execute tests, builds, linters, or CI. Configuration and commit
-messages are source/history evidence, not new pass claims ([Contributing](../../../.github/CONTRIBUTING.md#L74-L77),
+No tests, builds, linters or CI were run for this page; configuration and commit messages are evidence, not
+pass claims ([Contributing](../../../.github/CONTRIBUTING.md#L74-L77),
 [CI](../../../.github/workflows/ci.yml#L12-L31)).
 
 ## Maintenance
