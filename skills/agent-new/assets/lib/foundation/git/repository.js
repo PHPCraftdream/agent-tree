@@ -168,9 +168,9 @@ export function cellPathspec(address) {
   return ['--', '.', ...childCellNames(address).map((name) => `:(exclude)${name}`)];
 }
 
-function samePath(a, b) {
+export function samePath(a, b, platform = process.platform) {
   const norm = (p) => p.replace(/\\/g, '/').replace(/\/+$/, '');
-  const fold = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+  const fold = (p) => (platform === 'win32' ? p.toLowerCase() : p);
   return fold(norm(a)) === fold(norm(b));
 }
 

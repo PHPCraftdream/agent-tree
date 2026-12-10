@@ -192,7 +192,7 @@ bounded/dead process behavior ([commit](https://github.com/PHPCraftdream/agent-t
   not an idle sample ([commit](https://github.com/PHPCraftdream/agent-tree/commit/d053662aa0e45ed2e937f4c7aac203c90bc60b63),
   [workflow](../../../.github/workflows/ci.yml#L13-L21)).
 - **PID publication is not atomic with file creation:** an empty pidfile reads as `Number('')` = 0. Wait for
-  contents with `readPidFile` ([process-cleanup.js](../../test/helpers/process-cleanup.js#L165-L181)), not for existence
+  contents with `readPidFile` ([process-cleanup.js](../../test/helpers/process-cleanup.js#L170-L181)), not for existence
   ([9c6b0f0](https://github.com/PHPCraftdream/agent-tree/commit/9c6b0f030929aee29801c42e87e207220e56cd3c)).
 - **Assertions must target real state:** `fc9e2a7` fixed a “released” check that read `.agents/a/_meta/locks`
   instead of `.agents/_meta/a/locks/main.json`, so it passed vacuously. Negative assertions need real expected
@@ -239,14 +239,14 @@ each failure was a test assuming its host. [Contributing](../../../.github/CONTR
    explicitly ([claude-units.test.js](../../test/unit/backend/claude/claude-units.test.js#L74-L81)). Injection does
    not virtualize the filesystem: `accessSync(..., X_OK)` checks the host, so fixtures need mode `0o755` and
    lowercase PATHEXT entries ([resolve-exe.js](../../../skills/agent-new/assets/backends/shared/resolve-exe.js#L17)).
+   `samePath` in `repository.js` takes `platform` likewise ([test](../../test/unit/core/git/repository-commit-paths.test.js)).
 5. **Process reaping.** On Linux a killed process answers signal 0 until its parent or init reaps it. After a
-   tree kill, poll signal 0 in a bounded loop (100 × 100 ms) before asserting the grandchild is gone
-   ([codex-backend.test.js](../../test/process/codex/codex-backend.test.js#L216-L217),
-   [rush-backend.test.js](../../test/process/misc/rush-backend.test.js#L172-L173)). One probe is not proof.
-6. **Sandbox removal on Windows.** An exiting detached child can hold its sandbox; removal then fails with
-   EBUSY, EPERM or ENOTEMPTY. `removeSandbox` in [backend-harness.js](../../test/helpers/backend-harness.js#L56-L67)
-   retries those codes (100 × 300 ms). Wait for the child pid first, as
-   [detach-runs.test.js](../../test/process/misc/detach-runs.test.js) does.
+   tree kill, `waitUntil` (in `dev/test/helpers/process-cleanup.js`, 10 s cap, 100 ms steps) polls before the
+   grandchild is asserted gone ([codex-backend.test.js](../../test/process/codex/codex-backend.test.js#L217)).
+   Pid files wait with `readPidFile`. One probe is not proof.
+6. **Sandbox removal on Windows.** An exiting detached child can hold its sandbox; removal fails with EBUSY, EPERM
+   or ENOTEMPTY. `removeSandbox` ([backend-harness.js](../../test/helpers/backend-harness.js#L57)) retries for 30 s;
+   process-test directories use it. Wait for the child pid first, as [detach-runs.test.js](../../test/process/misc/detach-runs.test.js) does.
 7. **One instance per module.** The gate measures only code run in the test process from the repository path;
    sandbox copies and child processes add no coverage. A module imported with a `?query` suffix and again plainly
    is two instances; the merged row can hide the partial one while the total counts both. Import each module

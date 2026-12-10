@@ -3,11 +3,11 @@
 // the full token so stale holders can be tied to a reused pid.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
-import { makeSandbox, runEngine } from '../../helpers/backend-harness.js';
+import { makeSandbox, removeSandbox, runEngine } from '../../helpers/backend-harness.js';
 
 const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
@@ -67,7 +67,7 @@ async function cleanup(sb, engineDir) {
   for (let i = 0; i < 5; i++) {
     try {
       sb.cleanup();
-      if (engineDir) rmSync(engineDir, { recursive: true, force: true });
+      if (engineDir) removeSandbox(engineDir);
       return;
     } catch (e) {
       if (i === 4) throw e;

@@ -6,17 +6,21 @@ Mechanisms, one line each:
 1. Time zone: `-0` differs from `0` under `Object.is`; `+ 0` normalizes. `assert.equal` coerces, so it is not the failing assertion.
 2. Git identity: every test commit passes `-c user.name` and `-c user.email`; the engine passes its own.
 3. Line endings: `readTracked` in `dev/scripts/artifacts.js` normalizes CRLF; multi-line anchors need normalization, single-line ones do not.
-4. Platform: `inject.platform || process.platform` in backend call modules; tests pass the platform explicitly.
-5. Reaping: a killed process answers signal 0 until reaped; poll in a bounded loop.
-6. Sandbox removal: `removeSandbox` retries EBUSY, EPERM, ENOTEMPTY; wait for the child pid first.
+4. Platform: `inject.platform || process.platform` in backend call modules and `samePath(a, b, platform)` in `repository.js`; tests pass the platform explicitly.
+5. Reaping: a killed grandchild answers signal 0 until reaped (init reaps late on a loaded host). Wait with `waitUntil` (10 s cap); pid files with `readPidFile`.
+6. Sandbox removal: `removeSandbox` (exported from `dev/test/helpers/backend-harness.js`) retries EBUSY, EPERM, ENOTEMPTY for 30 s; wait for the child pid first.
 7. Coverage: one module instance per URL; per-instance data appears in `SF:` records of the lcov reporter.
 8. Local runs: `capc 10 npm run test:serial`; full local gate is `node dev/scripts/tests.js --coverage --serial`.
 
-Scan of `dev/test/` (documentation task, no test or product code changed):
-- Clean: git identity (no bare `commit`, `merge` or `tag` without identity), time zone (`prompt-journal.test.js` sign logic handles `-0`), host home paths (`e2e/installer/cli.test.js` sets `HOME` and `USERPROFILE` to a temp directory), multi-line anchors (normalized in `runtime.git-orphan-double-fail.test.js` and `runtime.sysdir-resolution.test.js`; `lib-git.kill-confirmation.test.js` and `cheap-token.test.js` anchors are single-line).
-- F1, listed not fixed: reap waits differ from the "ten seconds" lesson. `waitForDeath` in `lib-git.kill-confirmation.test.js` and the loop in `runtime.p3-polish.test.js` poll 50 × 100 ms (5 s); `runtime.sysdir-resolution.test.js` polls 200 × 100 ms (20 s); `codex-backend.test.js` and `rush-backend.test.js` poll 100 × 100 ms (10 s). A 5 s cap may be short on a loaded runner; raising it would be a timeout change, which needs the mechanism first, and process tests are not edited without a task.
-- F2, listed not fixed: `skills/agent-new/assets/lib/foundation/git/repository.js` `samePath` reads `process.platform` directly. The lowercase branch runs only on Windows; Linux CI never exercises it. Fix belongs in engine source (inject the platform), out of this task.
-- F3, listed not fixed: six lifecycle unit tests (`dev/test/unit/lifecycle/birth.test.js`, `meta.test.js`, `session.test.js`, `tasks.test.js`, `wake/detach.test.js`, `wake/wake.test.js`) import engine modules with `?suffix` while the engine imports the same modules plainly. This is the item 7 hazard. Converting to plain URLs changes module state sharing; needs an lcov check per file first.
-- F4, listed not fixed: direct `rmSync` of fixture roots without retry (`codex-backend.test.js` lines 39 and 252, `rush-backend.test.js` lines 42 and 249, `cheap-token.test.js` line 70, `process-cleanup.test.js` lines 32 and 171). Unknown whether a detached child can still hold them; the sandbox path already retries.
+Leftovers, closed in task #61:
+- Reap and pid waits under 10 s: `lib-git.kill-confirmation.test.js` (`waitForDeath`, `waitForPidfile`), `runtime.p3-polish.test.js` (pid file and reap loops), `runtime.sysdir-resolution.test.js` (pid file, reap at 20 s), `codex-backend.test.js`, `rush-backend.test.js`, `runtime.pin-lock.test.js` (both reap loops) now use the shared helpers in `process-cleanup.js`.
+- Direct removal of process-test directories: now `removeSandbox`, at `process/accounting/process-cleanup.test.js` (both cleanups), `accounting/settle-dedupe.test.js`, `misc/cheap-token.test.js`, `misc/rush-backend.test.js` (two), `codex-backend.test.js` (two), and `runtime.sysdir-resolution.test.js` (replaces its local retry helper).
+- `samePath` takes `platform` (default `process.platform`); unit test in `unit/core/git/repository-commit-paths.test.js` runs both branches on any host.
 
-Not verified: CI results of these changes (none pushed); whether the first CI runs hit any F1 cap. The scan read grep output, not every file line by line.
+Open, listed not fixed:
+- A. Direct `rmSync` left on purpose: files (`p3-polish` pid file, `wake-session-lock` and `postcall` mutex files) and in-process temp roots in `lib-git.kill-confirmation.test.js` (no child exists); `compact-salvage-throw.test.js` removes a dialog directory after a synchronous `runEngine` (no child alive). Unit and e2e files: 85 `rmSync` calls; their children are synchronous `spawnSync` calls, not verified case by case.
+- B. Host-specific expectations, by design: `process-cleanup.test.js` (`process.platform === 'win32' ? [] : ['SIGKILL']`), `runtime.pin-lock.test.js` (`/proc` branch on Linux), `core/process/locks.test.js` (`'dead'` on Linux, `'unknown'` elsewhere), the Windows fake shims in `claude-orphan-verdict.test.js`, `claude-timeout-kill.test.js`, `helpers/fake-codex.js`, `helpers/fake-rush.js`. Each host runs its own branch; the other branch runs only on its own host.
+- C. Short `waitFor` caps of 5 s in `cost-1`, `cost-2`, `liveness-cost`, `settle-failure`, `runtime.locks` (ESRCH of a direct child). A direct child is reaped by Node's child-process handling, so the Linux late-reap case does not apply; not changed.
+- D. Six lifecycle unit tests (`unit/lifecycle/birth`, `meta`, `session`, `tasks`, `wake/detach`, `wake/wake`) import engine modules with `?suffix` while the engine imports the same modules plainly: the mechanism 7 hazard. Changing them changes module-state sharing; needs an lcov check per file first.
+
+Not verified: CI results of these changes (not pushed); the sandboxed process-test runs were local, under `capc 10`, one file at a time (see the task report for the list).

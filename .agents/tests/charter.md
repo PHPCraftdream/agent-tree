@@ -57,7 +57,8 @@ None.
 ## Open items
 
 - CI is green: the first runs on merged `main` were reported green on all eight jobs (Ubuntu and Windows, Node 18.17, 20, 22, 24). Run ids are not recorded here.
-- Task #45 (closing, CI host-independence lessons): in worktree `worktrees/ci-lessons`, branch `bugfix/ci-lessons` (fast-forwarded to main 51fa75d first); not committed. Changed: `dev/docs/knowledge/tests.md` (Host independence section), `.github/CONTRIBUTING.md` (one bullet), `dev/docs/CHANGELOG.md` (one Added line), `.agents/tests/notes/ci-host-independence.md` (new), this charter. Scan findings F1 to F4 are in that note, none fixed. `check:artifacts` and `check:structure` pass.
+- Task #45 (CI host-independence lessons): on main (commit 6993075). Notes: `notes/ci-host-independence.md`.
+- Task #61 (host-dependence leftovers): worktree `worktrees/test-leftovers`, branch `bugfix/test-leftovers` (from main aa2f561); not committed. Done: reap and pid waits share `waitUntil` and `readPidFile` (10 s cap) in `dev/test/helpers/process-cleanup.js`; process-test directory removals use `removeSandbox` (exported from `backend-harness.js`); `samePath` in `repository.js` takes `platform`, unit-tested on both branches. Also changed `dev/docs/knowledge/coordination.md` (one link range, `pin-test`, after the pin-lock test shrank to 198 lines). Open, listed in the note: A to D.
 - Task #45 coverage part (earlier open item) and tasks #52, #53: their branches (`bugfix/coverage-tests`, `bugfix/cleanup-tests`, `bugfix/artifacts-agent-briefs`) no longer exist; merge state not re-checked here. After #53 merge: update `notes/promote.md` (parent will say).
 - `runs cancel` (task #54): deferred by the parent; not started.
 - Process-test timing: resolved by serial mode in local runs (main: 585 tests, 583 pass, 2 skipped, 0 fail, about 20 minutes under `wnice -c 10`). CI does not use serial mode; whether CI runners hit the same deadlines: unknown.
