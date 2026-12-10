@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `--json` for `tree`, `status`, `log`, `cost`, `send`, `up` and `relay`: one schema-1 document on stdout (shapes in `skills/agent/references/json-output.md`); text output and exit codes unchanged; on-disk format unchanged.
 - Tests: in-process coverage for the shared-git refusals, the repository commit paths, run descriptors and `runs wait|result`, and the rush call and envelope (task #45, part 1). Two seams (`repositoryDeps.realpath`, `runsDeps.kill`, and the `inject.platform` of the rush adapter) let tests reach Windows-only and EPERM branches; the unused `runViaWorkerForTests` in `backends/shared/run-via-worker.js` is removed.
+- Tests (task #45, backend round 2): in-process tests for `send --detach` (starter and child, through the `detachDeps` spawn and sleep seams); the wake tests move to `dev/test/unit/lifecycle/wake/` to make room under the folder limit.
 
 ### Changed
 

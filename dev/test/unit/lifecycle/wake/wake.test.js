@@ -1,15 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, unlinkSync } from 'node:fs';
-import { sandbox, useAgentsRoot } from '../../helpers/lifecycle/fixture.js';
+import { sandbox, useAgentsRoot } from '../../../helpers/lifecycle/fixture.js';
 
 const wakeSandbox = sandbox();
 useAgentsRoot(wakeSandbox);
 process.argv.push('--cwd', wakeSandbox);
-const wake = await import('../../../../skills/agent-new/assets/lib/lifecycle/wake.js?wake-unit');
-const meta = await import('../../../../skills/agent-new/assets/lib/coordination/meta.js?wake-meta-unit');
-const git = await import('../../../../skills/agent-new/assets/lib/foundation/git.js?wake-git-unit');
-const state = await import('../../../../skills/agent-new/assets/lib/foundation/state.js');
+const wake = await import('../../../../../skills/agent-new/assets/lib/lifecycle/wake.js?wake-unit');
+const meta = await import('../../../../../skills/agent-new/assets/lib/coordination/meta.js?wake-meta-unit');
+const git = await import('../../../../../skills/agent-new/assets/lib/foundation/git.js?wake-git-unit');
+const state = await import('../../../../../skills/agent-new/assets/lib/foundation/state.js');
 
 test('wake exposes the stable command facade', () => {
   for (const name of ['wake', 'cmdSend', 'cmdUp', 'cmdRelay', 'consultPeer']) {
