@@ -106,6 +106,7 @@ has been empirically verified.
 - Open an issue first for a large or behavior-changing proposal.
 - Add or update tests for the change; fix any failing or flaky test in the same
   change, and find the mechanism rather than raising a timeout blindly.
+- Keep tests host-independent: no reliance on a global git identity (pass `-c user.name` and `-c user.email` to every test commit), on the local time zone, or on CRLF line endings (normalize before comparing multi-line text); reach platform branches through an injected `platform` parameter; import each module with one URL. See [host independence](../dev/docs/knowledge/tests.md#host-independence).
 - Run `npm test` and `npm run check:structure`; run `npm run test:coverage` on
   Node 22 or later. Process tests that kill process trees are Windows-specific.
 - On a CPU-capped machine, parallel test files can make deadline-based process tests
