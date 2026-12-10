@@ -112,3 +112,79 @@ test('the default stderr writer and the default exit of handleCliError', async (
   }
   assert.deepEqual(exits, [4]);
 });
+
+// The detached child (`--run-detached`), in process: the descriptor is "starting", the starter's marker is set,
+// the brief arrives through the awaitGo seam, the call runs on a fake backend, and the answer is handed to the
+// dispatcher's onAnswer (its ASK line is reported on stderr), then the terminal descriptor is written.
+const meta = await import('../../../../skills/agent-new/assets/lib/coordination/meta.js');
+const NOW = new Date('2026-12-10T09:00:00.000Z');
+const runs = await import('../../../../skills/agent-new/assets/lib/foundation/state/runs.js');
+
+const FAKE_POLICY = ['agent_engine', 'agent_push', 'initiative'];
+const fakeBackend = {
+  name: 'fake',
+  permissionModel: 'none',
+  policyKeys: FAKE_POLICY,
+  policyEnforced: FAKE_POLICY,
+  envKeys: [],
+  timeoutMs: () => 5000,
+  validateOpts: () => {},
+  call: ({ message }) => ({
+    isError: false, result: `FAKE: ${message}\nASK(parent): is it ready?`, sessionId: 'fake-session', costUsd: 0, costAvailable: true,
+  }),
+};
+
+test('the detached child: admitted, the call runs on the backend, onAnswer reports the ASK line, and the terminal descriptor is written', () => {
+  rmSync(agents, { recursive: true, force: true });
+  mkdirSync(agents, { recursive: true });
+  meta.writeConfig({ depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' });
+  meta.writeMeta('dt', {
+    address: 'dt', role: 'detached', parent: null, children: [], contacts: [], limits: {}, pending_requests: [], state: 'live',
+    ledger: { calls: 0, cost_usd: 0, unknown_cost_calls: 0, last_cache_read_tokens: 0, failed_calls: 0 },
+    sessions: { main: { id: 'fake-session', title: 'main', backend: 'fake', created: NOW.toISOString(), last_used: NOW.toISOString(), calls: 0, cost_usd: 0, unknown_cost_calls: 0, last_cache_read_tokens: 0, failed_calls: 0, history: [], state: 'open' } },
+  });
+  const runId = '4242-1765000000000';
+  runs.writeRunDescriptor(runId, { run_id: runId, address: 'dt', session: 'main', state: 'starting', caller: null, started_at: NOW.toISOString(), pid: process.pid });
+
+  state.backendRegistry.fake = fakeBackend;
+  const savedMarker = process.env.AGENT_TREE_DETACHED_RUN;
+  process.env.AGENT_TREE_DETACHED_RUN = runId;
+  const seen = [];
+  const deps = {
+    ...dispatch.defaultDispatchDeps,
+    writeError: (line) => seen.push(line),
+    // The starter's go: the brief it would have written, handed over without a poll of the descriptor.
+    awaitGo: () => ({ state: 'go', brief: null, dispatched: 'hello from the starter' }),
+  };
+  try {
+    const result = dispatch.dispatchCommand('send', undefined, { _: ['dt'], 'run-detached': runId }, { deps, caller: { agent: null, via: 'owner' } });
+    assert.equal(result.result, 'FAKE: hello from the starter\nASK(parent): is it ready?');
+    assert.equal(result.session, 'main');
+    assert.ok(seen.some((line) => /dt wants to ask its parent: "is it ready\?"/.test(line)), JSON.stringify(seen));
+  } finally {
+    if (savedMarker === undefined) delete process.env.AGENT_TREE_DETACHED_RUN;
+    else process.env.AGENT_TREE_DETACHED_RUN = savedMarker;
+    delete state.backendRegistry.fake;
+  }
+  const done = runs.readRunDescriptor(runId);
+  assert.equal(done.state, 'done');
+  assert.equal(done.exit, 0);
+  assert.match(done.result, /^FAKE: hello from the starter/);
+  assert.equal(done.document.address, 'dt');
+  assert.equal(done.document.exit, 0);
+  runs.removeRunDescriptor(runId);
+});
+
+test('the detached child refuses a bare invocation: no marker, or a marker for another run, is not a start', () => {
+  const runId = '4242-1765000000001';
+  runs.writeRunDescriptor(runId, { run_id: runId, address: 'dt', session: 'main', state: 'starting', caller: null, started_at: NOW.toISOString(), pid: process.pid });
+  const savedMarker = process.env.AGENT_TREE_DETACHED_RUN;
+  delete process.env.AGENT_TREE_DETACHED_RUN;
+  try {
+    assert.throws(() => dispatch.dispatchCommand('send', undefined, { _: ['dt'], 'run-detached': runId }, { deps: { ...dispatch.defaultDispatchDeps }, caller: { agent: null, via: 'owner' } }),
+      (e) => e.code === 1 && /is not waiting to start on "dt"/.test(e.message));
+  } finally {
+    if (savedMarker !== undefined) process.env.AGENT_TREE_DETACHED_RUN = savedMarker;
+  }
+  runs.removeRunDescriptor(runId);
+});

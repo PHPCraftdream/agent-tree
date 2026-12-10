@@ -240,6 +240,7 @@ function runChildOf(address, parsedArgs, deps) {
   return runDetachedChild(parsedArgs['run-detached'], {
     address,
     onAnswer: (out, meta) => dispatchAskReplies(out.result, address, meta, deps),
+    awaitGo: deps.awaitGo, // undefined in production: the default poll applies
   });
 }
 
