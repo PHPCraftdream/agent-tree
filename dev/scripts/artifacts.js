@@ -299,8 +299,8 @@ export function runArtifactChecks(root, {
   return findings.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
 }
 
-export function reportArtifacts(root, logger = console) {
-  const findings = runArtifactChecks(root);
+export function reportArtifacts(root, logger = console, options = {}) {
+  const findings = runArtifactChecks(root, options);
   for (const item of findings) logger.error(formatFinding(item));
   if (findings.length) {
     logger.error(`${findings.length} artifact finding(s)`);
