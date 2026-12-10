@@ -10,7 +10,7 @@ import { sandbox, useAgentsRoot } from '../../../helpers/lifecycle/fixture.js';
 const root = sandbox();
 useAgentsRoot(root);
 process.argv.push('--cwd', root);
-const detach = await import('../../../../../skills/agent-new/assets/lib/lifecycle/wake/detach.js?detach-unit');
+const detach = await import('../../../../../skills/agent-new/assets/lib/lifecycle/wake/detach.js');
 const meta = await import('../../../../../skills/agent-new/assets/lib/coordination/meta.js?detach-meta-unit');
 const state = await import('../../../../../skills/agent-new/assets/lib/foundation/state.js');
 const runs = await import('../../../../../skills/agent-new/assets/lib/foundation/state/runs.js');
