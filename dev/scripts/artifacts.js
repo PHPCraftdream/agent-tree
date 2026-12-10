@@ -248,9 +248,12 @@ export function trackedFiles(root) {
     .split('\0').filter(Boolean);
 }
 
+// A Windows checkout (autocrlf) stores CRLF; the rules below read LF text, so normalize on read.
+export const readTracked = (root, file) => readFileSync(resolve(root, file), 'utf8').replace(/\r\n/g, '\n');
+
 export function runArtifactChecks(root, {
   files = trackedFiles(root),
-  read = (file) => readFileSync(resolve(root, file), 'utf8'),
+  read = (file) => readTracked(root, file),
   npmAllowed = NPM_SCRIPTS,
   privateAllowed = PRIVATE_PATH_LINES,
 } = {}) {

@@ -12,7 +12,7 @@ const LABEL = 'codex backend';
 const MAX_BUFFER = 64 * 1024 * 1024;
 
 // Everything refused before anything is spawned. A throw is booked as `rejected` (cost 0).
-function checkRequest({ model, effort, message, systemPrompt }) {
+function checkRequest({ model, effort, message, systemPrompt }, platform) {
   if (typeof model !== 'string' || !model.trim()) {
     throw new Error(`${LABEL}: the node has no model. Create it with a codex model: new <address> --backend codex --model <codex model> (codex debug models). Nothing was sent.`);
   }
@@ -25,13 +25,13 @@ function checkRequest({ model, effort, message, systemPrompt }) {
   if (typeof systemPrompt === 'string' && !/^[A-Za-z][^\s"'[\]{}=]*\s/.test(systemPrompt)) {
     throw new Error(`${LABEL}: the system prompt must start with a bare word and a space (codex reads a value that parses as TOML, not as text). Nothing was sent.`);
   }
-  if (process.platform === 'win32' && typeof systemPrompt === 'string' && (systemPrompt.split('"').length - 1) % 2 !== 0) {
+  if (platform === 'win32' && typeof systemPrompt === 'string' && (systemPrompt.split('"').length - 1) % 2 !== 0) {
     throw new Error(`${LABEL}: the system prompt has an unbalanced double quote, which cmd.exe mis-reads. Nothing was sent.`);
   }
   for (const a of [model, effort, systemPrompt]) {
     if (typeof a !== 'string') continue;
     if (a.includes('\n')) throw new Error(`${LABEL}: an argument contains a newline (it would break argv). Nothing was sent. Arg: ${JSON.stringify(a)}`);
-    if (process.platform === 'win32' && a.includes('%')) {
+    if (platform === 'win32' && a.includes('%')) {
       throw new Error(`${LABEL}: an argument contains "%", which cmd.exe expands even inside quotes. Nothing was sent. Arg: ${JSON.stringify(a)}`);
     }
   }
@@ -85,7 +85,8 @@ export function call({ cwd, model, effort, systemPrompt, resumeSessionId, fork =
   validateOpts(backendOpts);
   const timeout = timeoutMs(backendOpts);
   const timeoutRaw = backendOpts.timeout === undefined ? `${TIMEOUT_DEFAULT_MS / 60000}m` : String(backendOpts.timeout);
-  checkRequest({ model, effort, message, systemPrompt });
+  const platform = inject.platform || process.platform;
+  checkRequest({ model, effort, message, systemPrompt }, platform);
 
   const find = inject.findExecutable || ((name) => findExecutable(name));
   const exe = find('codex');
@@ -105,6 +106,6 @@ export function call({ cwd, model, effort, systemPrompt, resumeSessionId, fork =
     : execArgs({ cwd, model, effort, systemPrompt, networkAccess });
   const runner = inject.runViaWorker || runViaWorker;
   const spawnEnv = env ? { ...process.env, ...env } : undefined;
-  const res = runner(commandLine(exe, args), { cwd, input: message, timeout, maxBuffer: MAX_BUFFER, label: LABEL, env: spawnEnv }, inject);
+  const res = runner(commandLine(exe, args, platform), { cwd, input: message, timeout, maxBuffer: MAX_BUFFER, label: LABEL, env: spawnEnv }, inject);
   return interpret(res, resumeSessionId, timeoutRaw);
 }

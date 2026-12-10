@@ -215,7 +215,7 @@ describe('agent-tree runtime: round 16 P3 polish', { timeout: 900000 }, () => {
 
       // Vacuity probe: the SAME commit with the hook active fails through the
       // hook — proving the engine's fast commit above really skipped it.
-      const probe = gitIn(sb, ['-C', cell, 'commit', '--allow-empty', '-m', 'hook-probe'], env);
+      const probe = gitIn(sb, ['-C', cell, '-c', 'user.name=probe', '-c', 'user.email=probe@example.invalid', 'commit', '--allow-empty', '-m', 'hook-probe'], env);
       assert.notEqual(probe.status, 0);
       assert.match(probe.stderr, /HOOK-FIRED/);
       assert.ok(!gitIn(sb, ['-C', cell, 'log', '--oneline'], env).stdout.includes('hook-probe'));

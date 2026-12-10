@@ -99,10 +99,11 @@ test('refusals before anything is spawned: no model, unknown effort, empty messa
   assert.throws(() => codex.call({ ...BASE, message: '' }, h.inject), /empty message/);
   assert.throws(() => codex.call({ ...BASE, systemPrompt: 'a\nb' }, h.inject), /contains a newline/);
   assert.throws(() => codex.call({ ...BASE, systemPrompt: '"quoted" first' }, h.inject), /must start with a bare word/);
-  if (process.platform === 'win32') {
-    assert.throws(() => codex.call({ ...BASE, systemPrompt: 'You are 100% sure' }, h.inject), /contains "%"/);
-    assert.throws(() => codex.call({ ...BASE, systemPrompt: 'odd "quote here' }, h.inject), /unbalanced double quote/);
-  }
+  // The Windows-only refusals run through the injected platform, so every host covers them.
+  const win = { ...h.inject, platform: 'win32' };
+  assert.throws(() => codex.call({ ...BASE, systemPrompt: 'You are 100% sure' }, win), /contains "%"/);
+  assert.throws(() => codex.call({ ...BASE, systemPrompt: 'odd "quote here' }, win), /unbalanced double quote/);
+  assert.throws(() => codex.call({ ...BASE, model: 'm%1' }, win), /contains "%"/);
   assert.equal(h.calls.length, 0, 'nothing was spawned');
   assert.ok(CODEX_EFFORTS.includes('low'));
 });
@@ -118,7 +119,7 @@ test('a missing codex binary is launchFailed, with the cost known to be nothing'
 
 test('the supervised call receives the resolved exe, the message on stdin and the timeout', () => {
   const h = harness({ status: 0, signal: null, stdout: OK_STREAM, stderr: '' }, { exe: '/npm/codex.cmd' });
-  const out = codex.call({ ...BASE, backendOpts: { timeout: '3m' } }, h.inject);
+  const out = codex.call({ ...BASE, backendOpts: { timeout: '3m' } }, { ...h.inject, platform: 'win32' });
   assert.equal(out.isError, false);
   const spawned = h.calls[0];
   assert.ok(spawned.cmd.startsWith('"/npm/codex.cmd"'), spawned.cmd);
