@@ -57,7 +57,7 @@ test('birth admission validates usage, parents, limits, and backend names before
 
 test('birth with --policy: the override is stored, handed to the birth call, and a bad key dies before billing', async () => {
   const address = 'birth-policy';
-  const format = await import('../../../../skills/agent-new/assets/lib/coordination/format.js?birth-format-unit');
+  const format = await import('../../../../skills/agent-new/assets/lib/coordination/format.js');
   const oldArgv = process.argv;
   const oldArgs = { _: state.args._, role: state.args.role, backend: state.args.backend };
   const seen = [];
@@ -289,7 +289,7 @@ test('birth forks an existing blank source and tolerates parent mirror degradati
 });
 
 // Format stamp of the first birth. These run last: each case empties _meta.
-const format = await import('../../../../skills/agent-new/assets/lib/coordination/format.js?birth-format-unit');
+const format = await import('../../../../skills/agent-new/assets/lib/coordination/format.js');
 const metaRoot = join(birthSandbox, '_meta');
 const configFile = join(metaRoot, 'config.json');
 

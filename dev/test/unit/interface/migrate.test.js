@@ -7,8 +7,8 @@ import { sandbox, useAgentsRoot } from '../../helpers/lifecycle/fixture.js';
 const root = sandbox();
 useAgentsRoot(root);
 const state = await import('../../../../skills/agent-new/assets/lib/foundation/state.js');
-const format = await import('../../../../skills/agent-new/assets/lib/coordination/format.js?migrate-unit');
-const migrate = await import('../../../../skills/agent-new/assets/lib/views/migrate.js?migrate-unit');
+const format = await import('../../../../skills/agent-new/assets/lib/coordination/format.js');
+const migrate = await import('../../../../skills/agent-new/assets/lib/views/migrate.js');
 
 // Every format number below is derived from the engine constant: a bump moves them together.
 const TOP = format.ENGINE_FORMAT_VERSION;
