@@ -21,6 +21,18 @@ function birth(sb, address) {
   assert.equal(r.status, 0, r.stderr);
 }
 
+// The session lock file of a node: the fact a second send --detach must see before it is refused busy.
+const lockFileOf = (sb, address, session) => join(sb.agentsRoot, '_meta', address, 'locks', `${session}.json`);
+
+// Waits (generous deadline, short polls) until the first child holds the session lock.
+function waitForLock(sb, address, session, deadlineMs = 30000) {
+  const until = Date.now() + deadlineMs;
+  while (!existsSync(lockFileOf(sb, address, session))) {
+    if (Date.now() >= until) assert.fail(`no session lock for ${address}/${session} within ${deadlineMs}ms`);
+    sleepSync(50);
+  }
+}
+
 function startDetached(sb, args, { stdin = 'hello', env = {} } = {}) {
   const r = runEngine(sb.dir, [...args, '--detach'], { stdin, env });
   assert.equal(r.status, 0, r.stderr);
@@ -91,6 +103,7 @@ describe('send --detach and runs wait / runs result', { timeout: 600000 }, () =>
     try {
       birth(sb, 'a');
       const id = startDetached(sb, ['send', 'a'], { env: { AT_STUB_SLOW_MS: '6000' } });
+      waitForLock(sb, 'a', 'main');
       const second = runEngine(sb.dir, ['send', 'a', '--detach'], { stdin: 'again' });
       assert.equal(second.status, 7, second.stderr);
       assert.match(second.stderr, /busy/);

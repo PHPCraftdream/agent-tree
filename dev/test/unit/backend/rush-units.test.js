@@ -351,3 +351,40 @@ test('registry contract: a malformed policyEnforced is a load-time error naming 
   await discoverBackends('send', '', deps);
   assert.throws(() => resolveBackendModule('bad-enforced'), (e) => e.message.includes('exports policyEnforced that is not an array'));
 });
+
+test('a "%" in an argument is refused on Windows (cmd.exe expands it), before anything is spawned', () => {
+  const pct = { ...BASE, systemPrompt: 'budget 100% of it' };
+  assert.throws(() => rush.call(pct, { findExecutable: () => null, platform: 'win32' }), /contains "%", which cmd\.exe expands/);
+  const out = rush.call(pct, { findExecutable: () => null, platform: 'linux' });
+  assert.equal(out.launchFailed, true, 'the same prompt is allowed off Windows');
+});
+
+test('an envelope without exit_reason or final_text is an error that keeps the raw envelope', () => {
+  const out = mapEnvelope({ session_id: 'sess-9' }, 'sess-9');
+  assert.equal(out.isError, true);
+  assert.match(out.result, /returned an envelope without exit_reason or final_text:\n\{"session_id":"sess-9"\}/);
+  assert.equal(out.costAvailable, false);
+  assert.equal(out.cacheReadTokens, 0);
+});
+
+test('fork: a source that rush cannot fork is refused before any turn is sent', () => {
+  const h = harness([{ status: 1, signal: null, stdout: '', stderr: 'no such session' }]);
+  assert.throws(() => rush.call({ ...BASE, resumeSessionId: 'sess-missing', fork: true }, h.inject),
+    /could not fork session "sess-missing".*no such session.*Nothing was sent/);
+  assert.deepEqual(turns(h).map((c) => c.cmd.includes('fork')), [true], 'only the fork probe ran, no turn');
+});
+
+test('no injected lookup: the default rush lookup runs, and an empty PATH is a launch failure with nothing spawned', () => {
+  const savedPath = process.env.PATH;
+  const savedPathUpper = process.env.Path;
+  try {
+    process.env.PATH = '';
+    if (savedPathUpper !== undefined) process.env.Path = '';
+    const out = rush.call(BASE, { runViaWorker: () => { throw new Error('nothing may be spawned'); } });
+    assert.equal(out.launchFailed, true);
+    assert.match(out.result, /rush binary not found on PATH/);
+  } finally {
+    process.env.PATH = savedPath;
+    if (savedPathUpper !== undefined) process.env.Path = savedPathUpper;
+  }
+});

@@ -106,10 +106,3 @@ export function runViaWorker(cmd, { cwd, input, timeout, maxBuffer, env, label =
     try { unlinkSync(outPath); } catch { /* best effort */ }
   }
 }
-
-// Test seam (round 15) — see runViaWorker's inject doc. The installed-file
-// contract is unchanged: the engine imports only call/name/permissionModel/
-// validateOpts/timeoutMs.
-export function runViaWorkerForTests(cmd, opts, inject) {
-  return runViaWorker(cmd, opts, inject);
-}
