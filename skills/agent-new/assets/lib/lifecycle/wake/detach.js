@@ -134,7 +134,7 @@ function awaitDispatch(runId) {
 
 // Child side (`--run-detached <run-id>`, internal). `onAnswer(out, meta)` is the reply handling the
 // foreground send does after the call (ASK lines); it lives in the dispatcher.
-export function runDetachedChild(runId, { address, onAnswer }) {
+export function runDetachedChild(runId, { address, onAnswer, awaitGo = awaitDispatch }) { // awaitGo: a test seam (default: poll the descriptor)
   const desc = validRunId(runId) ? readRunDescriptor(runId) : null;
   if (process.env[DETACHED_MARKER] !== runId || !desc || desc.state !== 'starting' || desc.address !== address) {
     die(`Refused: run "${runId}" is not waiting to start on "${address}". --run-detached is internal to send --detach.`, 1);
@@ -148,7 +148,7 @@ export function runDetachedChild(runId, { address, onAnswer }) {
       const out = cmdSend(address, () => {
         admitted = true;
         updateRunDescriptor(runId, (d) => ({ ...d, state: 'admitted', pid: process.pid }));
-        const go = awaitDispatch(runId);
+        const go = awaitGo(runId);
         setDispatchedBrief(go.brief);
         sent = go.dispatched;
         return sent;

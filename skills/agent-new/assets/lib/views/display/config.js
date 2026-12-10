@@ -26,12 +26,12 @@ import {
 } from '../../work/tasks.js';
 import { sessionNew, sessionClose } from '../../lifecycle/session-lifecycle.js';
 
-export function cmdConfig() {
-  if (sub === 'get') {
+export function cmdConfig(subcommand = sub) { // the subcommand: a seam for tests; the dispatcher passes none
+  if (subcommand === 'get') {
     console.log(JSON.stringify(readConfig(), null, 2));
     return;
   }
-  if (sub === 'set') {
+  if (subcommand === 'set') {
     // A bare positional value (`config set fanout_max 1`, forgetting the
     // `--`) matches none of these four flags and used to fall through
     // to a silent rewrite-unchanged-and-print-success —
@@ -124,8 +124,8 @@ export function cmdRequestLimit() {
 // backend guard rail and system-prompt policy. Router-invoked in
 // practice — a human decides every limit bump.
 
-export function cmdLimits() {
-  if (sub !== 'approve') die('Usage: limits approve <address> --field F --value V', 1);
+export function cmdLimits(subcommand = sub) {
+  if (subcommand !== 'approve') die('Usage: limits approve <address> --field F --value V', 1);
   const address = args._[1]; // args._[0] is the "approve" subcommand token itself
   const field = args.field;
   const value = args.value;

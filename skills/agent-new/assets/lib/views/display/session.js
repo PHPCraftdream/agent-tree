@@ -26,10 +26,10 @@ import {
 } from '../../work/tasks.js';
 import { sessionNew, sessionClose } from '../../lifecycle/session-lifecycle.js';
 
-export function cmdSession() {
-  if (sub === 'list') return sessionList();
-  if (sub === 'new') return sessionNew();
-  if (sub === 'close') return sessionClose();
+export function cmdSession(subcommand = sub) {
+  if (subcommand === 'list') return sessionList();
+  if (subcommand === 'new') return sessionNew();
+  if (subcommand === 'close') return sessionClose();
   die('Usage: session list [address] | session new <address> <name> [--from <existing-session>] [--title "..."] [--backend <name>] [--backend-opt key=value] | session close <address> <name>', 1);
 }
 

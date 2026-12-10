@@ -60,9 +60,7 @@ export function refuseAgentAck(caller, backendName) {
   if (!caller?.agent) return;
   const enforced = resolveBackendModule(backendName).policyEnforced ?? [];
   const keys = POLICY_KEYS.filter((key) => !enforced.includes(key));
-  const what = keys.length
-    ? `the restrictive keys ${keys.join(', ')} that ${backendName} cannot enforce`
-    : `${backendName} enforces every restrictive key`;
-  die(`Refused: "${caller.agent}" is an agent, and --backend-opt ${ACK_OPT}=ack is the tree owner's decision (it accepts ${what}). `
+  const what = keys.join(', ') || `(none: ${backendName} enforces every restrictive key)`;
+  die(`Refused: "${caller.agent}" is an agent, and --backend-opt ${ACK_OPT}=ack is the tree owner's decision (it accepts the restrictive keys ${what} that ${backendName} cannot enforce). `
     + 'Ask the owner to approve, or refuse the request.', 1);
 }

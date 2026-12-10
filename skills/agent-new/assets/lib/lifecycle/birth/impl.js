@@ -40,7 +40,8 @@ let birthSleep = sleepMs;
 let birthMarkerWrite = writeFileSync;
 let birthMarkerRead = readFileSync;
 let birthMarkerUnlink = unlinkSync;
-export function setBirthDeps({ backendCall, postCall, settle, acquire, sleep, write, read, unlink } = {}) {
+let birthReserve = reserveChildSlot; // the slot reservation (default: the real one); a test may refuse it
+export function setBirthDeps({ backendCall, postCall, settle, acquire, sleep, write, read, unlink, reserve } = {}) {
   birthBackendCall = backendCall || callBackend;
   birthPostCall = postCall || postCallCellRetry;
   birthSettle = settle || journalSettleFromOut;
@@ -49,6 +50,7 @@ export function setBirthDeps({ backendCall, postCall, settle, acquire, sleep, wr
   birthMarkerWrite = write || writeFileSync;
   birthMarkerRead = read || readFileSync;
   birthMarkerUnlink = unlink || unlinkSync;
+  birthReserve = reserve || reserveChildSlot;
 }
 
 // Create the marker for `address` under `parent`, serialized against
@@ -238,7 +240,7 @@ export function birthNode(spec) {
   const birthMarkerToken = parent
     ? createBirthInFlightMarker(parent, address, birthTimeoutMs)
     : null;
-  const reservation = reserveChildSlot(address, parent, config, birthTimeoutMs);
+  const reservation = birthReserve(address, parent, config, birthTimeoutMs);
   if (!reservation.ok) {
     if (birthMarkerToken != null) releaseTokenChecked(birthInFlightPath(parent, address), birthMarkerToken);
     if (reservation.reason === 'dup') die(`Agent "${address}" already exists, or is being created by another process right now.`, 1);
