@@ -13,3 +13,9 @@ Wanted (observable acceptance):
 Scope: engine files of `runs cancel`, the `runs` ledger write, `backend-call/prompt.js` and their tests and docs. Nothing else. The tree format does not change (no bump); say in the report if you think otherwise.
 
 Report back: files changed, what the ledger shows for a cancelled run before and after, the exact new sentence of the prompt, what you did not verify, the runs you made. If something needs a decision of the owner, say it as a short numbered list in plain language with context, options and your recommendation.
+
+---
+
+## Report (2026-12-10 11:25)
+
+Closed by the parent. Merged into main (feature/cancel-followups, 0c0d5fd). Owner decisions: (1) keep the ledger truthful, exit 0; (2) accept writing under the session lock. Note: the drive-letter paths in tree-kill.test.js had left main red on check:artifacts; gates must run after new files are staged, or untracked files escape the check.
