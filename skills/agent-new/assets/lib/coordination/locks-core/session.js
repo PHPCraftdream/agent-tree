@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync, unlinkSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { die, META_ROOT, metaDir, lockPath, sleepMs, writeJsonAtomic, backendReturnedMalformed, backendMalformedRaw } from '../../foundation/state.js';
+import { die, META_ROOT, metaDir, lockPath, sleepMs, writeJsonAtomic, backendReturnedMalformed, backendMalformedRaw, engineHint } from '../../foundation/state.js';
 import { lockStaleMs, newLockToken, tokenOwnerAlive, claimReclaimedPath, releaseTokenChecked } from './process.js';
 
 export const sessionDeps = { mkdirSync, readFileSync, writeFileSync, unlinkSync, existsSync, writeJsonAtomic, claimReclaimedPath };
@@ -89,7 +89,7 @@ export function acquireLock(address, session, call, timeoutMs = null) {
 // same reasoning that gives busy (7), retired (6) and a pending limit ask
 // (5) their own codes instead of overloading exit 1.
 export function dieNoSession(address, session) {
-  die(`Agent "${address}" has no session "${session}" — see: node agent-tree.js session list ${address}`, 8);
+  die(`Agent "${address}" has no session "${session}" — see: ${engineHint(`session list ${address}`)}`, 8);
 }
 
 // Exit 7 is neither 2 nor 6 on purpose: 2 is a LIMIT refusal (answered with
@@ -110,7 +110,7 @@ export function suspectedOrphanDie(address, session, lock) {
   let startedMs = NaN;
   try { startedMs = Date.parse(lock.started_at); } catch { /* torn */ }
   const mins = Number.isNaN(startedMs) ? '?' : Math.max(0, Math.floor((Date.now() - startedMs) / 60000));
-  die(`Session "${session}" of "${address}" is flagged suspected-orphan (its last call, started ${mins}m ago, was killed by the backend call timeout) — the underlying process may still be running against this session, so the engine will not hand it out again automatically. If you have confirmed the orphaned process is really gone, release it manually: node agent-tree.js locks release ${address} ${session} --force`, 7);
+  die(`Session "${session}" of "${address}" is flagged suspected-orphan (its last call, started ${mins}m ago, was killed by the backend call timeout) — the underlying process may still be running against this session, so the engine will not hand it out again automatically. If you have confirmed the orphaned process is really gone, release it manually: ${engineHint(`locks release ${address} ${session} --force`)}`, 7);
 }
 
 export function releaseLock(address, session, token) {

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { sandbox, useAgentsRoot } from '../../helpers/lifecycle/fixture.js';
 
 const birthSandbox = sandbox();
@@ -51,6 +52,40 @@ test('birth admission validates usage, parents, limits, and backend names before
     else state.args.backend = oldBackend;
     if (oldFrom === undefined) delete state.args.from;
     else state.args.from = oldFrom;
+  }
+});
+
+test('birth with --policy: the override is stored, handed to the birth call, and a bad key dies before billing', async () => {
+  const address = 'birth-policy';
+  const format = await import('../../../../skills/agent-new/assets/lib/coordination/format.js');
+  const oldArgv = process.argv;
+  const oldArgs = { _: state.args._, role: state.args.role, backend: state.args.backend };
+  const seen = [];
+  try {
+    meta.writeConfig({ ...meta.readConfig(), format_version: format.ENGINE_FORMAT_VERSION }); // a policy needs the engine's format
+    birth.setBirthDeps({ backendCall: (_meta, _message, opts) => {
+      seen.push(opts.policy);
+      return { isError: false, result: 'born', sessionId: 'policy-session', costUsd: 0, costAvailable: true };
+    } });
+    state.args._ = [address];
+    state.args.role = 'policy';
+    state.args.backend = 'claude';
+    process.argv = [...oldArgv, '--policy', 'agent_engine=allow', '--policy', 'initiative=free'];
+    birth.cmdNew();
+    assert.deepEqual(seen[0], { agent_engine: 'allow', agent_push: 'deny', initiative: 'free' });
+    assert.deepEqual(meta.readMeta(address).policy, { agent_engine: 'allow', initiative: 'free' });
+    process.argv = [...oldArgv, '--policy', 'bogus=allow'];
+    state.args._ = [address + '/bad'];
+    assert.throws(() => birth.cmdNew(), (e) => e instanceof state.EngineDie && e.code === 1 && /Unknown policy key "bogus"/.test(e.message));
+    assert.equal(seen.length, 1, 'the refused birth never reached the backend');
+    assert.equal(meta.readMeta(address + '/bad'), null);
+  } finally {
+    birth.setBirthDeps();
+    process.argv = oldArgv;
+    state.args._ = oldArgs._;
+    state.args.role = oldArgs.role;
+    if (oldArgs.backend === undefined) delete state.args.backend;
+    else state.args.backend = oldArgs.backend;
   }
 });
 
@@ -251,4 +286,82 @@ test('birth forks an existing blank source and tolerates parent mirror degradati
     if (oldFrom === undefined) delete state.args.from;
     else state.args.from = oldFrom;
   }
+});
+
+// Format stamp of the first birth. These run last: each case empties _meta.
+const format = await import('../../../../skills/agent-new/assets/lib/coordination/format.js');
+const metaRoot = join(birthSandbox, '_meta');
+const configFile = join(metaRoot, 'config.json');
+
+function emptyTree() { rmSync(metaRoot, { recursive: true, force: true }); }
+function storedFormat() {
+  return existsSync(configFile) ? JSON.parse(readFileSync(configFile, 'utf8')).format_version : undefined;
+}
+function rootBirth(address, sessionId) {
+  const saved = { _: state.args._, role: state.args.role, backend: state.args.backend };
+  state.args._ = [address];
+  state.args.role = 'stamp';
+  state.args.backend = 'claude';
+  birth.setBirthDeps({ backendCall: () => ({ isError: false, result: 'born', sessionId, costUsd: 0, costAvailable: true }) });
+  try {
+    birth.cmdNew();
+  } finally {
+    birth.setBirthDeps();
+    state.args._ = saved._;
+    state.args.role = saved.role;
+    if (saved.backend === undefined) delete state.args.backend;
+    else state.args.backend = saved.backend;
+  }
+}
+function capturedErrors(fn) {
+  const lines = [];
+  const original = console.error;
+  console.error = (line) => lines.push(String(line));
+  try { fn(); } finally { console.error = original; }
+  return lines;
+}
+
+test('the first birth into an empty tree stamps the engine format', () => {
+  emptyTree();
+  rootBirth('stamp-first', 'stamp-session-1');
+  assert.equal(storedFormat(), format.ENGINE_FORMAT_VERSION);
+  assert.equal(format.readTreeFormat(), format.ENGINE_FORMAT_VERSION);
+});
+
+test('a birth into a tree that already has nodes does not stamp it', () => {
+  emptyTree();
+  meta.writeMeta('stamp-legacy', {
+    address: 'stamp-legacy', role: 'old', parent: null, children: [], contacts: [],
+    ledger: {}, sessions: { main: { id: 'old-id', state: 'open', calls: 0, cost_usd: 0 } },
+  });
+  rootBirth('stamp-after-legacy', 'stamp-session-2');
+  assert.equal(storedFormat(), undefined);
+  assert.equal(format.readTreeFormat(), 0);
+});
+
+test('later births keep an already stamped tree at the engine format', () => {
+  emptyTree();
+  rootBirth('stamp-again-a', 'stamp-session-3');
+  rootBirth('stamp-again-b', 'stamp-session-4');
+  assert.equal(storedFormat(), format.ENGINE_FORMAT_VERSION);
+});
+
+test('a failed stamp is reported on stderr and never thrown', () => {
+  emptyTree();
+  mkdirSync(configFile, { recursive: true }); // config.json as a directory: unreadable as a file
+  const lines = capturedErrors(() => format.stampFirstBirth('stamp-direct'));
+  rmSync(configFile, { recursive: true, force: true });
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /could not stamp the tree format after the first birth on stamp-direct/);
+});
+
+test('an empty project prints nothing from the gate; a config alone is not empty', () => {
+  emptyTree();
+  const lines = [];
+  format.checkTreeFormat('tree', { writeError: (line) => lines.push(line) });
+  assert.deepEqual(lines, []);
+  meta.writeConfig({ depth_max: 4, fanout_max: 6, budget_usd: null });
+  format.checkTreeFormat('tree', { writeError: (line) => lines.push(line) });
+  assert.equal(lines.length, 1);
+  emptyTree();
 });

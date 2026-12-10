@@ -1,5 +1,4 @@
 node_modules/
-.agents/
 .claude/
 coverage/
 *.tgz
@@ -10,3 +9,17 @@ coverage/
 .rush/
 # local session checkpoints (checkpoint-watch); kept out of the 7-entry root
 /docs/
+
+# agent-tree: cell bookkeeping (auto-maintained — do not hand-edit below)
+.agents/_meta/
+.agents/**/.git/
+.agents/_meta/**/locks/
+.agents/**/*.tmp-*
+.agents/_meta/**/.git-suspected-orphan
+.rush/
+.crush/
+.codex/
+.gemini/
+.opencode/
+.dsh/
+.agents/_meta/**/legacy-cell.git/

@@ -31,7 +31,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeSandbox, runEngine } from '../../helpers/backend-harness.js';
 import { trackPid, probePid, stopTrackedPid } from '../../helpers/process-cleanup.js';
-import { WORKER_SRC } from '../../../../skills/agent-new/assets/backends/claude/worker-src.js';
+import { WORKER_SRC } from '../../../../skills/agent-new/assets/backends/shared/worker-src.js';
 
 const claude = await import(new URL('../../../../skills/agent-new/assets/backends/claude.js', import.meta.url));
 
@@ -152,7 +152,7 @@ describe('agent-tree round 19 P2-2: loader-derived system directory resolves tas
   });
 
   it('git supervisor: with the last-resort literal sabotaged, the slow filter still dies and the kill reads CONFIRMED (loader-derived resolution)', { skip: process.platform !== 'win32' }, async () => {
-    const sb = makeSandbox();
+    const sb = makeSandbox({ gitRepo: true });
     let filterPid = null;
     let filterRef = null;
     const pidfile = join(sb.dir, 'filter-pid.txt');

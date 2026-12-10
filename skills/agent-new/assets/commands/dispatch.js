@@ -4,18 +4,28 @@ import {
   EngineDie, die, command as processCommand, sub as processSub, args as processArgs,
   COMMAND_FLAGS, GLOBAL_FLAGS, parseTaskVars,
   isSafeShortName, assertValidName, requireFlagValue, resolveSessionFlag,
-  tasksDir, tasksDoneDir,
+  tasksDir, tasksDoneDir, resolveCaller, refuseAgentOwnerCommand,
+  reachOf, refuseOutOfReach, refuseOnOwnChain, engineHint,
 } from '../lib/foundation/state.js';
 import { readMeta, appendDialog } from '../lib/coordination/meta.js';
+import { checkTreeFormat, refuseWakeOnOldTree } from '../lib/coordination/format.js';
+import { treePath } from '../lib/work/prompts/chain.js';
+import { cmdMigrate } from '../lib/views/migrate.js';
 import {
   TaskBriefCollision, TaskMutexBusy, withTaskMutex,
   writeTaskBrief, composeBrief, appendTaskFollowup, resolveTaskFile, assertNoOpenSlugClash,
 } from '../lib/work/tasks.js';
-import { setDispatchedBrief, cmdSend, preflightSend, printSendResult, cmdUp, cmdRelay } from '../lib/lifecycle/wake.js';
+import { setDispatchedBrief, cmdSend, preflightSend, printSendResult, cmdUp, cmdRelay, setOutcomeSink } from '../lib/lifecycle/wake.js';
+import { startDetachedRun, runDetachedChild, detachRequested } from '../lib/lifecycle/wake/detach.js';
+import { cmdRunsWait, cmdRunsResult, timeoutFromFlag } from '../lib/lifecycle/wake/runs-wait.js';
+import { jsonRequested, runSendJson, parseAsks } from '../lib/views/json.js';
 import { cmdNew } from '../lib/lifecycle/birth.js';
+import { cmdDelegateArea } from '../lib/lifecycle/area/request.js';
+import { cmdArea } from '../lib/lifecycle/area/decide.js';
+import { cmdAreaList } from '../lib/lifecycle/area/list.js';
 import { cmdRetire, cmdCompact } from '../lib/lifecycle/session-lifecycle.js';
 import {
-  cmdTree, cmdStatus, cmdLog, cmdCost, cmdCostAcknowledge, cmdCostUnresolved,
+  cmdTree, cmdSubtree, cmdStatus, cmdLog, cmdCost, cmdCostAcknowledge, cmdCostUnresolved,
   cmdConfig, cmdRequestLimit, cmdLimits, cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns,
 } from '../lib/views/display.js';
 
@@ -23,10 +33,10 @@ const readStdin = () => readFileSync(0, 'utf8').trim();
 
 export const defaultDispatchDeps = Object.freeze({
   readStdin, readMeta, appendDialog, setDispatchedBrief, cmdSend, preflightSend,
-  printSendResult, cmdNew, cmdUp, cmdRelay, cmdTree, cmdStatus, cmdLog, cmdCost,
+  printSendResult, cmdNew, cmdDelegateArea, cmdArea, cmdAreaList, cmdUp, cmdRelay, cmdTree, cmdSubtree, cmdStatus, cmdLog, cmdCost,
   cmdCostAcknowledge, cmdCostUnresolved, cmdConfig, cmdRequestLimit, cmdLimits,
-  cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns, cmdRetire, cmdCompact,
-  writeError: console.error,
+  cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns, cmdRetire, cmdCompact, cmdMigrate,
+  writeError: (...parts) => console.error(...parts),
   assertValidName, requireFlagValue, resolveSessionFlag, parseTaskVars,
   isSafeShortName, tasksDir, tasksDoneDir, withTaskMutex, writeTaskBrief,
   composeBrief, appendTaskFollowup, resolveTaskFile, assertNoOpenSlugClash,
@@ -72,24 +82,25 @@ export function validateCommandFlags(commandName, subName, parsedArgs, {
 }
 
 export function dispatchAskReplies(result, address, meta, deps = defaultDispatchDeps) {
-  for (const match of result.matchAll(/^ASK(?:_SIBLING)?\(([^)]+)\):\s*(.+)$/gm)) {
-    const name = match[1].trim();
-    const question = match[2].trim();
+  for (const { name, question } of parseAsks(result)) {
     if (name === 'parent') {
-      deps.writeError(`[${address} wants to ask its parent: "${question}" — run: node agent-tree.js up ${address}]`);
+      deps.writeError(`[${address} wants to ask its parent: "${question}" — run: ${engineHint(`up ${address}`)}]`);
     } else if (!deps.isSafeShortName(name)) {
       deps.writeError(`[${address} addressed "${name}" via ASK, which isn't a valid child/contact name — nothing to run]`);
     } else if (meta.children.includes(name) || deps.readMeta(`${address}/${name}`)) {
-      deps.writeError(`[${address} wants to ask its child "${name}": "${question}" — run: node agent-tree.js relay ${address} --to ${name}]`);
+      deps.writeError(`[${address} wants to ask its child "${name}": "${question}" — run: ${engineHint(`relay ${address} --to ${name}`)}]`);
     } else if ((meta.contacts || []).some((contact) => contact.name === name)) {
-      deps.writeError(`[${address} wants to ask its contact "${name}": "${question}" — run: node agent-tree.js relay ${address} --to ${name}]`);
+      deps.writeError(`[${address} wants to ask its contact "${name}": "${question}" — run: ${engineHint(`relay ${address} --to ${name}`)}]`);
     } else {
       deps.writeError(`[${address} addressed "${name}" via ASK, but "${name}" is neither its child, its contact, nor "parent" — nothing to run]`);
     }
   }
 }
 
-function taskDispatch(address, parsedArgs, argv, deps) {
+// `delegation` ({ by, chain }) is set by `delegate task`: the brief names the delegator and the
+// chain, and the prompt record says so. Without it the path is exactly `send --task`.
+// `detach`: the same pre-checks and brief writing, but the call runs in a detached child (wake/detach.js).
+function taskDispatch(address, parsedArgs, argv, deps, caller = null, delegation = null, detach = false) {
   let message = deps.readStdin();
   const session = deps.resolveSessionFlag();
   deps.assertValidName(session);
@@ -104,6 +115,7 @@ function taskDispatch(address, parsedArgs, argv, deps) {
 
   let dispatch = message;
   let dispatchedMessage = null;
+  let briefName = null; // brief file name of this dispatch, read by the prompt journal
   if (taskFile) {
     deps.preflightSend(address, session);
     if (message) die('--task-file sends the brief file itself — do not also pipe a message on stdin.\n'
@@ -131,13 +143,17 @@ function taskDispatch(address, parsedArgs, argv, deps) {
         throw error;
       }
       deps.setDispatchedBrief(name);
+      briefName = name;
       dispatchedMessage = `${briefBody}\n\n---\n(Durable copy of this brief: ${rel} — in your own working directory. Reread it whenever you need the original wording; it outlives this conversation.)`;
       return dispatchedMessage;
     };
   } else if (taskSlug) {
     deps.preflightSend(address, session);
     deps.assertNoOpenSlugClash(address, taskSlug);
-    const body = deps.composeBrief(address, message, deps.parseTaskVars(argv));
+    const briefMessage = delegation
+      ? `Delegated by ${delegation.by} (chain: ${delegation.chain.join(' -> ')}).\n\n${message}`
+      : message;
+    const body = deps.composeBrief(address, briefMessage, deps.parseTaskVars(argv));
     dispatch = () => {
       let rel;
       try { rel = deps.writeTaskBrief(address, taskSlug, body); }
@@ -147,6 +163,7 @@ function taskDispatch(address, parsedArgs, argv, deps) {
         throw error;
       }
       deps.setDispatchedBrief(rel.slice('tasks/'.length));
+      briefName = rel.slice('tasks/'.length);
       dispatchedMessage = `${body}\n\n---\n(Durable copy of this brief: ${rel} — in your own working directory. Reread it whenever you need the original wording; it outlives this conversation.)`;
       return dispatchedMessage;
     };
@@ -166,50 +183,147 @@ function taskDispatch(address, parsedArgs, argv, deps) {
         throw error;
       }
       deps.setDispatchedBrief(name);
+      briefName = name;
       dispatchedMessage = `${roundBody}\n\n---\n(Follow-up ${round} on ${rel} — the whole task, including this round, is in that one file in your own working directory.)`;
       return dispatchedMessage;
     };
   }
-  const out = deps.cmdSend(address, dispatch, 'send', session);
+  const prompt = {
+    kind: delegation ? 'delegate' : 'send', from: caller?.agent ?? null, caller, brief: () => briefName,
+    ...(delegation ? { delegatedBy: delegation.by } : {}),
+  };
+  if (detach) {
+    return startDetachedRun({
+      address, session, dispatch, prompt, parsedArgs, caller, preflight: deps.preflightSend,
+      call: delegation ? 'delegate' : 'send',
+      extra: delegation ? { delegated_by: delegation.by, chain: delegation.chain } : null,
+    });
+  }
+  const out = deps.cmdSend(address, dispatch, 'send', session, prompt);
   const meta = deps.readMeta(address);
   deps.appendDialog(address, 'router', address, dispatchedMessage !== null ? dispatchedMessage : dispatch, out.result);
   deps.printSendResult(out, address, meta, session);
   dispatchAskReplies(out.result, address, meta, deps);
+  return { ...out, session };
 }
 
+// send / up / relay / delegate: with --json the command's result becomes one document (views/json.js).
+// `address` is the node the document names (delegate's node is not the first operand); `extra` adds fields.
+function sendLike(parsedArgs, run, { address = parsedArgs._[0] ?? null, extra = null } = {}) {
+  if (!jsonRequested(parsedArgs)) return run();
+  return runSendJson({ address, flags: parsedArgs, run, setOutcomeSink, extra });
+}
+
+// Who delegates: the caller's node, or the owner ("user"). The chain is the tree path from the
+// delegator down to the addressee, both ends included: the nodes that carry the prompt copies.
+function delegationOf(caller, address) {
+  const by = caller?.agent ?? null;
+  return { by: by ?? 'user', chain: address ? treePath(by, address) : [] };
+}
+
+// `delegate task <address> --task <slug>`: send --task with provenance. The reach rule is applied
+// by dispatchCommand (refuseOutOfReach); the chain guard and the slug requirement are here.
+function delegateDispatch(parsedArgs, argv, deps, caller, detach = false) {
+  const address = parsedArgs._[1];
+  if (!address) die('Usage: delegate task <address> --task <slug>   (brief body comes from stdin)', 1);
+  if (!deps.requireFlagValue('task', '--task requires a slug: delegate task <address> --task <slug>')) {
+    die('delegate task needs --task <slug>: the brief is written under that slug.', 1);
+  }
+  refuseOnOwnChain(caller, address);
+  return taskDispatch(address, parsedArgs, argv, deps, caller, delegationOf(caller, address), detach);
+}
+
+// The detached child of `send --detach` / `delegate task --detach` (internal `--run-detached <run-id>`).
+// Only the process that started the run sets its marker in the child's environment, so a bare
+// invocation (an agent's shell included) is refused; see wake/detach.js.
+function runChildOf(address, parsedArgs, deps) {
+  return runDetachedChild(parsedArgs['run-detached'], {
+    address,
+    onAnswer: (out, meta) => dispatchAskReplies(out.result, address, meta, deps),
+    awaitGo: deps.awaitGo, // undefined in production: the default poll applies
+  });
+}
+
+// relay reaches a child (always below the asking node, so in reach) or a contact, which may sit
+// anywhere in the tree: an agent's contact outside its reach is refused here.
+function refuseRelayContact(caller, parsedArgs, deps) {
+  const address = parsedArgs._[0];
+  if (!caller?.agent || !address || typeof parsedArgs.to !== 'string') return;
+  const contact = ((deps.readMeta(address) || {}).contacts || []).find((c) => c.name === parsedArgs.to);
+  if (contact) refuseOutOfReach(caller, { verb: 'relay', address: contact.address, mode: 'strict' });
+}
+
+// `caller` is resolved once per invocation (state/caller.js): an invalid
+// AGENT_TREE_CALLER dies here for every command, and an agent is refused owner-only commands.
 export function dispatchCommand(commandName, subName, parsedArgs, {
-  argv = process.argv, deps: overrides = {}, validate = validateCommandFlags,
+  argv = process.argv, deps: overrides = {}, validate = validateCommandFlags, caller = resolveCaller(),
 } = {}) {
   const deps = { ...defaultDispatchDeps, ...overrides };
   validate(commandName, subName, parsedArgs, { readAgent: deps.readMeta });
+  refuseAgentOwnerCommand(commandName, subName, parsedArgs, caller);
+  const reach = reachOf(commandName, subName, parsedArgs);
+  refuseOutOfReach(caller, reach);
+  if (commandName === 'relay') refuseRelayContact(caller, parsedArgs, deps);
+  // An agent's read without a node covers its own subtree: the command gets that scope.
+  // The owner's call stays argument-free, as before.
+  const scoped = caller?.agent && reach?.mode === 'read' && !reach.address ? [{ scope: caller.agent }] : [];
   switch (commandName) {
     case 'new': return deps.cmdNew();
-    case 'send': return taskDispatch(parsedArgs._[0], parsedArgs, argv, deps);
-    case 'up': return deps.cmdUp();
-    case 'relay': return deps.cmdRelay();
-    case 'tree': return deps.cmdTree();
+    case 'send': {
+      if (parsedArgs['run-detached'] !== undefined) return runChildOf(parsedArgs._[0], parsedArgs, deps);
+      if (detachRequested(parsedArgs)) {
+        if (!parsedArgs._[0]) die('Usage: send <address> --detach   (message comes from stdin)', 1);
+        return taskDispatch(parsedArgs._[0], parsedArgs, argv, deps, caller, null, true);
+      }
+      return sendLike(parsedArgs, () => taskDispatch(parsedArgs._[0], parsedArgs, argv, deps, caller));
+    }
+    case 'delegate': {
+      if (subName === 'area') return deps.cmdDelegateArea({ caller });
+      const delegation = delegationOf(caller, parsedArgs._[1]);
+      if (parsedArgs['run-detached'] !== undefined) return runChildOf(parsedArgs._[1], parsedArgs, deps);
+      if (detachRequested(parsedArgs)) return delegateDispatch(parsedArgs, argv, deps, caller, true);
+      return sendLike(parsedArgs, () => delegateDispatch(parsedArgs, argv, deps, caller),
+        { address: parsedArgs._[1] ?? null, extra: { delegated_by: delegation.by, chain: delegation.chain } });
+    }
+    case 'up': return sendLike(parsedArgs, () => deps.cmdUp());
+    case 'relay': return sendLike(parsedArgs, () => deps.cmdRelay());
+    case 'tree': return deps.cmdTree(...scoped);
+    case 'subtree': return deps.cmdSubtree({ caller });
     case 'status': return deps.cmdStatus();
     case 'log': return deps.cmdLog();
-    case 'cost': return subName === 'acknowledge' ? deps.cmdCostAcknowledge() : subName === 'unresolved' ? deps.cmdCostUnresolved() : deps.cmdCost();
+    case 'cost': return subName === 'acknowledge' ? deps.cmdCostAcknowledge()
+      : subName === 'unresolved' ? deps.cmdCostUnresolved(...scoped) : deps.cmdCost(...scoped);
     case 'config': return deps.cmdConfig();
-    case 'contacts': return deps.cmdContacts();
+    case 'contacts': return deps.cmdContacts(...scoped);
     case 'request-limit': return deps.cmdRequestLimit();
     case 'limits': return deps.cmdLimits();
-    case 'locks': return deps.cmdLocks();
+    case 'area': return subName === 'list' ? deps.cmdAreaList({ caller }) : deps.cmdArea({ caller });
+    case 'locks': return deps.cmdLocks(...scoped);
     case 'retire': return deps.cmdRetire();
     case 'compact': return deps.cmdCompact();
     case 'session': return deps.cmdSession();
     case 'task': return deps.cmdTask();
-    case 'runs': return deps.cmdRuns();
-    default: return die('Commands: new, send, up, relay, tree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs', 1);
+    case 'runs': {
+      if (subName === 'wait') {
+        return cmdRunsWait({ runId: parsedArgs._[1], timeoutS: timeoutFromFlag(parsedArgs.timeout), json: jsonRequested(parsedArgs), caller });
+      }
+      if (subName === 'result') return cmdRunsResult({ runId: parsedArgs._[1], json: jsonRequested(parsedArgs), caller });
+      if (parsedArgs.timeout !== undefined) die('--timeout applies to "runs wait" only.', 1);
+      return deps.cmdRuns(...scoped);
+    }
+    case 'migrate': return deps.cmdMigrate();
+    default: return die('Commands: new, send, up, relay, delegate, area, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, migrate', 1);
   }
 }
 
 export function dispatch({ commandName = processCommand, subName = processSub, parsedArgs = processArgs, argv = process.argv, deps = {} } = {}) {
+  (deps.checkTreeFormat ?? checkTreeFormat)(commandName);
+  (deps.refuseWakeOnOldTree ?? refuseWakeOnOldTree)(commandName, subName);
   return dispatchCommand(commandName, subName, parsedArgs, { argv, deps });
 }
 
-export function handleCliError(error, { errorWriter = console.error, exit = (code) => process.exit(code) } = {}) {
+// The stdout flush before exit matters: a --json document written just before a failure exit must not be cut off on pipes.
+export function handleCliError(error, { errorWriter = console.error, exit = (code) => process.stdout.write('', () => process.exit(code)) } = {}) {
   if (!(error instanceof EngineDie)) throw error;
   if (error.message) errorWriter(error.message);
   exit(error.code);

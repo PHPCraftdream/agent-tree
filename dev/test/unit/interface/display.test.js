@@ -12,7 +12,7 @@ test('display facade exposes every read-only command', () => {
   assert.deepEqual(Object.keys(display).sort(), [
     'cmdConfig', 'cmdContacts', 'cmdCost', 'cmdCostAcknowledge',
     'cmdCostUnresolved', 'cmdLimits', 'cmdLocks', 'cmdLog', 'cmdRequestLimit',
-    'cmdRuns', 'cmdSession', 'cmdStatus', 'cmdTask', 'cmdTree',
+    'cmdRuns', 'cmdSession', 'cmdStatus', 'cmdSubtree', 'cmdTask', 'cmdTree',
   ]);
 });
 

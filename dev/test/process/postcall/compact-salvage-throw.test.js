@@ -25,7 +25,7 @@ const lockPath = (sb, addr, sess) => join(sb.agentsRoot, '_meta', addr, 'locks',
 const STUB = `// <sandbox>/assets/backends/claude.js — STUB. Never calls the real claude CLI, never networks.
 import { appendFileSync } from 'node:fs';
 export const name = 'claude';
-export const permissionModel = 'path-scoped';
+export const permissionModel = 'path-scoped'; export const policyEnforced = ['agent_engine', 'agent_push'];
 export function call({ message }) {
   message = String(message ?? '');
   const log = process.env.AT_STUB_LOG;

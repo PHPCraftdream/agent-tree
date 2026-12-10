@@ -26,10 +26,10 @@ import {
 } from '../../work/tasks.js';
 import { sessionNew, sessionClose } from '../../lifecycle/session-lifecycle.js';
 
-export function cmdSession() {
-  if (sub === 'list') return sessionList();
-  if (sub === 'new') return sessionNew();
-  if (sub === 'close') return sessionClose();
+export function cmdSession(subcommand = sub) {
+  if (subcommand === 'list') return sessionList();
+  if (subcommand === 'new') return sessionNew();
+  if (subcommand === 'close') return sessionClose();
   die('Usage: session list [address] | session new <address> <name> [--from <existing-session>] [--title "..."] [--backend <name>] [--backend-opt key=value] | session close <address> <name>', 1);
 }
 
@@ -51,6 +51,7 @@ function sessionList() {
         title: s.title || '',
         state: s.state || 'open',
         backend: s.backend || 'claude',
+        backend_opts: s.backendOpts && Object.keys(s.backendOpts).length ? s.backendOpts : null,
         calls: s.calls || 0,
         cost_usd: s.cost_usd || 0,
         last_used: s.last_used || '',
@@ -75,6 +76,7 @@ function sessionList() {
         calls: r.calls, cost_usd: r.cost_usd, last_used: r.last_used,
       };
       if (r.forked_from) o.forked_from = r.forked_from;
+      if (r.backend_opts) o.backend_opts = r.backend_opts;
       o.lock = r.lock;
       return o;
     }), null, 2));
@@ -84,7 +86,7 @@ function sessionList() {
   const fmtLastUsed = (iso) => (iso ? iso.replace('T', ' ').slice(0, 16) : '(never)');
   const head = ['agent', 'session', 'state', 'backend', 'calls', 'cost', 'last used'];
   const cells = rows.map((r) => [
-    r.agent, r.session, r.state, r.backend, String(r.calls), `$${r.cost_usd.toFixed(4)}`, fmtLastUsed(r.last_used),
+    r.agent, r.session, r.state, r.backend + (r.backend_opts ? ' ' + Object.entries(r.backend_opts).map(([k, v]) => k + '=' + v).join(' ') : ''), String(r.calls), `$${r.cost_usd.toFixed(4)}`, fmtLastUsed(r.last_used),
   ]);
   const w = head.map((h, i) => Math.max(h.length, ...cells.map((c) => c[i].length)));
   console.log(head.map((h, i) => h.padEnd(w[i])).join('  '));

@@ -19,20 +19,51 @@ is backend-independent; the backend is chosen per SESSION, so one address can ru
 
 ## The contract
 
-Three required exports, plus two optional ones:
+Three required exports, plus optional ones:
 
 - `name: string` — what `--backend <name>` selects.
 - `permissionModel: string` — a declarative label for the write containment
   the backend's own implementation claims: `path-scoped` (file patterns inside
   the working directory — can allow charter.md while denying dialog.md beside
-  it), `sandbox` (whole-directory at best), or `tool-scoped` (gates tool
-  NAMES, not where they reach).
+  it), `sandbox` (whole-directory at best: codex's workspace-write, task #44), `tool-scoped` (gates tool
+  NAMES, not where they reach), or `none`. `none` means plainly that the
+  adapter can enforce NO restriction at all: no write containment, no tool
+  gating, no path rule (rush, task #43). Pick `none` rather than a label that
+  overstates what is enforced.
   **Self-reported, not certified.** The engine's only use of the string is a
   load-time check that it names one of the three values — nothing reads it at
   call time, and no enforcement is built from it. What the engine itself
   provides is the directory boundary anchored at `cwd` (below); beyond that,
   containment is whatever this backend's implementation actually does. A wrong
   claim is a silent hole — hence checklist item 2.
+- `policyKeys?: string[]` — the tree policy keys this backend HONORS, each one of
+  `agent_engine`, `agent_push`, `initiative` (`lib/foundation/state/policy.js`).
+  The engine refuses a call, before anything is billed, when the resolved policy
+  carries a non-default value for a key not listed here: a backend never ignores a
+  relaxed setting silently. Omitted means none listed. Anything that is not an array
+  of those names fails the load-time contract check. Defaults: `deny`, `deny`,
+  `reactive`. `policyKeys` means the adapter can REALIZE a relaxed value; it does
+  not mean the restrictive value is enforced. `initiative` is ADVISORY (a sentence
+  in the engine's system prompt that no tool applies); every backend can realize it.
+- `policyEnforced?: string[]` — the RULE keys (`agent_engine`, `agent_push`) whose
+  RESTRICTIVE value (the default) the backend can ENFORCE as a rule its tool applies
+  (Claude: both, through its argv denies). An ADVISORY key (`initiative`) listed here
+  is a load-time contract error: advisory keys are never enforced rules. For a
+  restrictive rule key not listed here, `new` and `session new` refuse before anything
+  is billed or created, naming those keys, and say the restriction would exist only as
+  prompt text. Advisory keys never need the ack. The
+  operator accepts that with `--backend-opt policy-unenforced=ack`. The ack is an
+  engine-level option: it is validated by the engine (only `ack`), stored with the
+  session (`session list` shows it), and never passed to the backend's
+  `validateOpts` or `call`. Omitted means none enforced. Malformed values fail the
+  load-time contract check.
+- `envKeys?: string[]` — the environment variables the backend PASSES to the process
+  it spawns, each one of `AGENT_TREE_ENGINE`, `AGENT_TREE_PROJECT`,
+  `AGENT_TREE_ADDRESS`, `AGENT_TREE_CALLER` (`lib/foundation/state/policy.js`). A
+  backend that cannot pass environment omits it. The engine needs all four for
+  `agent_engine=allow` and refuses that policy before anything is billed otherwise,
+  because the agent is told to run `$AGENT_TREE_ENGINE`. Anything that is not an array
+  of those names fails the load-time contract check.
 - `call(opts)` — one turn, synchronous (the engine already runs the whole CLI as
   a blocking background job). Returns:
 
@@ -144,6 +175,18 @@ Optional, and worth implementing if the backend takes options at all:
 - `backendOpts` — the `key=value` bag from repeatable `--backend-opt`, stored on
   the session entry and passed through untouched. Opaque to the engine:
   interpreting AND validating it is the backend's job.
+- `policy` — the resolved tree policy for this call: `agent_engine` (`deny` or
+  `allow`: may an agent run the engine), `agent_push` (`deny` or `allow`) and
+  `initiative` (`reactive` or `free`, advisory). Each key resolves from the node's own
+  `new --policy` override, else the nearest ancestor's, else the tree default.
+  The engine already builds `systemPrompt` from `initiative`; a backend maps the
+  other two onto its own permissions. Omitted means the defaults.
+- `env?` — present ONLY when `policy.agent_engine` is `allow`: the four
+  `AGENT_TREE_*` variables (see `envKeys`). `AGENT_TREE_ENGINE` is the absolute path of
+  the running engine entry, `AGENT_TREE_PROJECT` the project directory,
+  `AGENT_TREE_ADDRESS` and `AGENT_TREE_CALLER` the node's own address. Merge them over
+  the environment of the spawned process. Absent means the child inherits the
+  environment exactly as before; the engine never sends an empty object.
 
 ## Due-diligence checklist — verify empirically
 
@@ -171,6 +214,8 @@ again after tool updates — all of it can change silently.
    from "free" or "not computed". Test with real calls under production billing.
    A backend that can report `0` must not feed `budget_usd` accounting (the cap
    would never trip); use a token-count limit and say so loudly in the header.
+   Lesson (rush): a zero reported by an unpriced model is not a real zero. Book
+   the cost only when it is positive; otherwise `costAvailable: false`.
 
 4. **Hard timeout: "never started" vs "killed mid-work".** Force both. The first
    has nothing to salvage (`launchFailed: true`). The second may have written
@@ -188,6 +233,37 @@ again after tool updates — all of it can change silently.
 
 This applies to `claude.js` too: it satisfies every item, which is not the same
 as being exempt.
+
+### Lessons from the rush adapter (apply to any backend)
+
+- Continuity is keyed to a store, not to the id alone. A session id is findable
+  only in the store that wrote it; the same id under another working directory
+  was a silently NEW session with exit 0 (item 1). Pin the store explicitly and
+  probe that the id exists before the turn: a missing id must throw, not resume.
+- Cost fields: book a cost only when it is positive; a zero from an unpriced
+  model is `costAvailable: false` (item 3).
+- Model override: check which slot or default an override really replaces
+  (item 5). Record the model the call used, not the one requested.
+- Declare only what is verified. `envKeys` for rush was declared once a live
+  probe showed the variables reach the agent's shell. A restrictive value the
+  backend cannot enforce is not silent: it lands in `policyEnforced`'s
+  complement and needs the operator's ack at birth.
+
+### Lessons from the codex adapter (task #44)
+
+- A CLI that parses `-c key=value` values as TOML treats a raw prompt as a
+  literal only when it does not parse. Through `cmd.exe` on Windows, an odd
+  count of double quotes or a `%` breaks the argument. Refuse such a prompt
+  before the spawn; do not try to repair it.
+- Help text is not a live check. A flag can say "workspace-write" and still
+  not hold in practice; until a boundary is observed live, leave
+  `policyEnforced` empty and say so in `permissionModel`'s knowledge notes.
+- A CLI that reports tokens and no price makes `costAvailable: false` on every
+  completed turn. Under a budget cap the engine then permits one such call,
+  not an unlimited run. State that to the operator.
+- Declare `envKeys` only after a live probe shows the variables reach the
+  agent's shell tool. A CLI may filter the shell environment by default; a
+  per-run override that re-enables it must not weaken the sandbox.
 
 ## Registering a new backend
 

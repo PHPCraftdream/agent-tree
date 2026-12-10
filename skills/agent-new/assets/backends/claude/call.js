@@ -1,7 +1,7 @@
 import { validateOpts, timeoutMs, TIMEOUT_DEFAULT_MS } from './opts.js';
 import { findClaudeExecutable } from './resolve-exe.js';
-import { quoteArg, assertSingleLineArgs, sleepSync } from './argv.js';
-import { runViaWorker } from './run-via-worker.js';
+import { quoteArg, assertSingleLineArgs, sleepSync } from '../shared/argv.js';
+import { runViaWorker } from '../shared/run-via-worker.js';
 
 // Round 15: the engine-facing shape for "the turn RAN but we could not confirm
 // its death". isError (it must NOT be treated as never-having-run) plus the
@@ -21,7 +21,11 @@ function orphanPossibleTurn(res) {
 // `inject` (round 18): test-only seam, forwarded verbatim to runViaWorker (see
 // runViaWorkerForTests). Production callers always invoke call() with a single
 // argument, so every default below is the real implementation.
-export function call({ cwd, addDir, agentsRootAbs, model, effort, systemPrompt, resumeSessionId, fork, message, backendOpts = {} }, inject = {}) {
+// policy (the resolved tree policy, see lib/foundation/state/policy.js) decides only
+// which accident guard rails below are dropped; a missing key keeps the default.
+// env (agent_engine=allow only) is merged over process.env for the spawned process;
+// absent means the child inherits the environment exactly as before.
+export function call({ cwd, addDir, agentsRootAbs, model, effort, systemPrompt, resumeSessionId, fork, message, backendOpts = {}, policy = {}, env }, inject = {}) {
   const {
     runViaWorker: runWorker = runViaWorker,
     sleep = sleepSync,
@@ -50,6 +54,12 @@ export function call({ cwd, addDir, agentsRootAbs, model, effort, systemPrompt, 
     };
   }
   const metaGlob = `${agentsRootAbs}/_meta/**`;
+  // Engine invocation and `git push` are denied by default: an agent never wakes
+  // another agent, and may commit in its own cell but never publish. Textual
+  // matching of a free-form command line is best-effort, so these are accident
+  // guard rails, not a boundary; the authoritative rules are system-prompt policy.
+  const engineDenies = policy.agent_engine === 'allow' ? [] : ['Bash(node agent-tree.js:*)', 'Bash(*agent-tree.js*)'];
+  const pushDenies = policy.agent_push === 'allow' ? [] : ['Bash(git push)', 'Bash(git push:*)'];
   const claudeArgs = [
     '-p', '--output-format', 'json',
     '--model', model, '--effort', effort,
@@ -62,13 +72,7 @@ export function call({ cwd, addDir, agentsRootAbs, model, effort, systemPrompt, 
     'Write(charter.md)', 'Edit(charter.md)',
     'Write(notes/**)', 'Edit(notes/**)',
     '--disallowedTools', `Read(${metaGlob})`, `Glob(${metaGlob})`, `Grep(${metaGlob})`,
-    // Engine invocation and `git push` stay the router's: an agent never wakes
-    // another agent, spends on its own initiative, or grants itself reach — and
-    // may commit in its own cell but never publish. Textual matching of a
-    // free-form command line is best-effort, so these are accident guard rails,
-    // not a boundary; the authoritative rules are system-prompt policy.
-    'Bash(node agent-tree.js:*)', 'Bash(*agent-tree.js*)',
-    'Bash(git push)', 'Bash(git push:*)',
+    ...engineDenies, ...pushDenies,
   ];
   if (resumeSessionId) {
     claudeArgs.push('--resume', resumeSessionId);
@@ -87,7 +91,9 @@ export function call({ cwd, addDir, agentsRootAbs, model, effort, systemPrompt, 
     console.error('DEBUG cwd=' + cwd);
     console.error('DEBUG cmd=' + cmd);
   }
-  let res = runWorker(cmd, { cwd, input: message, timeout, maxBuffer: 64 * 1024 * 1024 }, inject);
+  const spawnOpts = { cwd, input: message, timeout, maxBuffer: 64 * 1024 * 1024, label: 'claude backend' };
+  if (env) spawnOpts.env = { ...process.env, ...env };
+  let res = runWorker(cmd, spawnOpts, inject);
   // Round 15 (Findings 1/3): a lost spawn worker or unconfirmed tree kill comes
   // back as a typed orphanPossible result, not a throw — a throw would book a
   // clean rejected and release the lock while the child may still run, and the
@@ -105,7 +111,7 @@ export function call({ cwd, addDir, agentsRootAbs, model, effort, systemPrompt, 
     retry++
   ) {
     sleep(500 * 2 ** (retry - 1));
-    res = runWorker(cmd, { cwd, input: message, timeout, maxBuffer: 64 * 1024 * 1024 }, inject);
+    res = runWorker(cmd, spawnOpts, inject);
     if (res.orphanPossible) return orphanPossibleTurn(res); // never retried either — see above
   }
   if (res.error) {

@@ -1,11 +1,12 @@
 import { mkdirSync } from 'node:fs';
-import { resolveBackendModule, cellDir, projectDir, AGENTS_ROOT_GLOB, die, setBackendMalformed, clearBackendMalformed } from '../state.js';
+import { resolveBackendModule, cellDir, projectDir, AGENTS_ROOT_GLOB, die, setBackendMalformed, clearBackendMalformed, POLICY_DEFAULTS, backendOptsForBackend } from '../state.js';
 import { runEnd } from '../../coordination/meta.js';
 import { systemPrompt } from './prompt.js';
+import { agentEnv } from './agent-env.js';
 
 export const callBackendDeps = { resolveBackendModule, mkdirSync, runEnd };
 
-export function callBackend(meta, message, { resumeSessionId, fork = false, backendName = 'claude', backendOpts = {}, runId = null } = {}) {
+export function callBackend(meta, message, { resumeSessionId, fork = false, backendName = 'claude', backendOpts = {}, runId = null, policy = POLICY_DEFAULTS } = {}) {
   const backend = callBackendDeps.resolveBackendModule(backendName);
   clearBackendMalformed(); // the flags name THIS call's outcome only
   callBackendDeps.mkdirSync(cellDir(meta.address), { recursive: true });
@@ -17,6 +18,9 @@ export function callBackend(meta, message, { resumeSessionId, fork = false, back
   // A throw is ALWAYS classified pre-call — so a backend that has already
   // spawned a process must return isError + orphanPossible:true instead of
   // throwing (round 15, backends/claude.js watchdog).
+  // Only an agent allowed to run the engine gets the AGENT_TREE_* variables; under the
+  // default policy the call carries no env at all, so the spawned process is unchanged.
+  const env = policy.agent_engine === 'allow' ? agentEnv(meta.address) : undefined;
   let out;
   try {
     out = backend.call({
@@ -25,11 +29,13 @@ export function callBackend(meta, message, { resumeSessionId, fork = false, back
       agentsRootAbs: AGENTS_ROOT_GLOB,
       model: meta.model,
       effort: meta.effort,
-      systemPrompt: systemPrompt(meta),
+      systemPrompt: systemPrompt(meta, policy),
       resumeSessionId,
       fork,
       message,
-      backendOpts,
+      backendOpts: backendOptsForBackend(backendOpts),
+      policy,
+      ...(env ? { env } : {}),
     });
   } catch (e) {
     // Book the run TERMINAL before dying, or runs.jsonl keeps a start with no

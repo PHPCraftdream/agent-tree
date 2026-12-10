@@ -13,7 +13,7 @@ accounting, and post-call bookkeeping.
 | `accounting/` | cost display, settlement, liveness cost, the cleanup helper itself |
 | `cost/` | cost and budget scenarios |
 | `postcall/` | post-call bookkeeping, compact, relay partial results |
-| `misc/` | backend import scope, cheap token, `.gitignore` handling, fresh session ids |
+| `misc/` | backend import scope, cheap token, `.gitignore` handling, fresh session ids, detached calls (`--detach`, `runs wait`, lost runs) |
 
 Run one file with `node --test <file>`; on Windows use the capped wrapper
 sequentially as `capc 10 node --test <file>` (never run these files in parallel).

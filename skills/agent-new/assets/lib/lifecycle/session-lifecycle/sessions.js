@@ -2,11 +2,11 @@
 import { readFileSync, existsSync, appendFileSync } from 'node:fs';
 import {
   die, assertValidName, resolveSessionFlag, requireFlagValue, resolveBackendModule,
-  parseBackendOpts, validateBackendOpts, caseInsensitiveNameClash, backendTimeoutMs,
+  parseBackendOpts, validateBackendOpts, assertRestrictionsEnforced, caseInsensitiveNameClash, backendTimeoutMs,
   charterPath, dialogPath, args,
 } from '../../foundation/state.js';
 import {
-  readMeta, updateMeta, readConfig, resolveLimit, recomputeLedger,
+  readMeta, updateMeta, readConfig, resolveLimit, admitCallPolicy, recomputeLedger,
   postCallCellRetry, appendDialog, runStart, runEnd,
 } from '../../coordination/meta.js';
 import {
@@ -65,6 +65,8 @@ export function sessionNew() {
   resolveBackendModule(backendName);
   const backendOpts = parseBackendOpts(process.argv.slice(3));
   validateBackendOpts(backendName, backendOpts);
+  const policy = admitCallPolicy(backendName, address, readConfig()); // before any lock or billed work
+  assertRestrictionsEnforced(backendName, policy, backendOpts);
 
   let from = null;
   let src = null;
@@ -134,7 +136,7 @@ export function sessionNew() {
     const runId = runStart(address, { call: 'session-new', session: name });
     try {
 
-      out = sessionBackendCall(meta, message, { resumeSessionId: from ? freshSrc.id : undefined, fork: !!from, backendName, backendOpts, runId });
+      out = sessionBackendCall(meta, message, { resumeSessionId: from ? freshSrc.id : undefined, fork: !!from, backendName, backendOpts, runId, policy });
     } finally {
 
       if (isOrphanSuspectResult(out)) {

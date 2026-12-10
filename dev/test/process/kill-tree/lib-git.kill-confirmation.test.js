@@ -53,7 +53,7 @@
 //    still refused via the fallback.
 //
 // Test-only injection mechanism (replaces the removed AT_TASKKILL_OVERRIDE_PATH
-// env seam): makeSandbox() already copies the whole assets/ tree (including
+// env seam): makeSandbox({ gitRepo: true }) already copies the whole assets/ tree (including
 // lib/foundation/git/runner.js) into a throwaway sandbox directory per test,
 // and the engine subprocess always reads ITS OWN sandboxed copy from disk.
 // patchGitJsResolveTaskkillPath() does a targeted text replacement of the
@@ -174,7 +174,7 @@ function patchGitJsResolveTaskkillPath(sb, absolutePath, { disableLoaderResoluti
 
 describe('agent-tree lib/git.js: taskkill resolution + kill-confirmation pipeline', { timeout: 900000 }, () => {
   it('bug 1 (P1): a no-op taskkill.exe planted on PATH is never invoked — the real system binary is resolved and genuinely kills the hung filter', { skip: process.platform !== 'win32' }, async () => {
-    const sb = makeSandbox();
+    const sb = makeSandbox({ gitRepo: true });
     let filterPid = null;
     let filterRef = null;
     const pidfile = join(sb.dir, 'filter-pid.txt');
@@ -228,7 +228,7 @@ describe('agent-tree lib/git.js: taskkill resolution + kill-confirmation pipelin
   });
 
   it('bug 2 (P1): an unconfirmed tree-kill flags the cell git-suspected-orphan, halts the pipeline immediately, and blocks the next attempt', { skip: process.platform !== 'win32' }, async () => {
-    const sb = makeSandbox();
+    const sb = makeSandbox({ gitRepo: true });
     let filterPid = null;
     let filterRef = null;
     const pidfile = join(sb.dir, 'filter-pid.txt');
@@ -305,7 +305,7 @@ describe('agent-tree lib/git.js: taskkill resolution + kill-confirmation pipelin
   });
 
   it('bug 3 (P1, round 18): a no-op absolute executable that exits status 0 (rundll32.exe) is never trusted as a confirmed kill — the result is independently re-verified, not taken on the resolved binary\'s exit status alone', { skip: process.platform !== 'win32' }, async () => {
-    const sb = makeSandbox();
+    const sb = makeSandbox({ gitRepo: true });
     let filterPid = null;
     let filterRef = null;
     const pidfile = join(sb.dir, 'filter-pid.txt');

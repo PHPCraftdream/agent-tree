@@ -31,8 +31,11 @@ run it through the host's terminal tool, and interpret its result.
    the skills are installed. Do not use the skill directory as the project.
    `--agents-root` is a testing override, not the normal project-selection flag.
 
+For the full model (cells, `_meta`, exit codes, reach rules, backends, budgets, migrations) read the [integration guide](references/integration.md).
+
 Node.js must be available. The selected backend CLI is needed only for commands
-that invoke an agent. For example, the default backend runs `claude` from PATH.
+that invoke an agent. For example, the default backend runs `claude` from PATH; a node
+created with `--backend rush` runs `rush` from PATH; one created with `--backend codex` runs `codex` from PATH.
 
 ## Translate the invocation into a command
 
@@ -67,18 +70,26 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 
 | Command | Purpose / input |
 | --- | --- |
-| `tree [address]` | Show the whole tree or one subtree. |
-| `status <address>` | Show passport, sessions and recent dialog. |
-| `log <address> [--n N]` | Read exchanges; `--n 0` means all. |
-| `runs [address] [--n N] [--json]` | Inspect recorded backend calls and their outcomes. |
-| `cost [address]` | Show recorded cost and unknown-cost warnings. |
-| `cost unresolved [address] [--json]` | Inspect unresolved cost records before reconciling them. |
-| `send <address> [--session <name>]` | Send stdin to that node; session defaults to `main`. |
-| `up <address> [--session <name>]` | Forward stdin to its parent; a root forwards to the user without a backend call. |
-| `relay <address> --to <child-or-contact> [--session <name>]` | Ask the peer using stdin, then feed its answer back through the caller. |
-| `contacts list [address] [--json]` | Inspect directional contact aliases. |
-| `contacts add <address> --name <alias> --peer <peer-address>` | Add an existing peer. |
-| `contacts remove <address> --name <alias>` | Remove an alias. |
+| `tree [address] [--json]` | Show the whole tree or one subtree. An agent gets its own subtree (no address) or any node inside it. |
+| `subtree [address] [--depth N] [--knowledge] [--lines N] [--json]` | Read-only: structure, state, busy, cost and open briefs of a node and its descendants; `--knowledge` adds each cell's charter head (default 40 lines), notes digest and open brief paths. An agent may ask only for itself and its descendants; the owner for any node. |
+| `status <address> [--json]` | Show passport, sessions and recent dialog. An agent may name only itself or a node below it. |
+| `log <address> [--n N] [--json]` | Read exchanges; `--n 0` means all. Same agent rule as `status`. |
+| `runs [address] [--n N] [--json]` | Inspect recorded backend calls and their outcomes. An agent without an address gets its own subtree. |
+| `cost [address] [--json]` | Show recorded cost and unknown-cost warnings. An agent without an address gets its own subtree total. |
+| `cost unresolved [address] [--json]` | Inspect unresolved cost records before reconciling them. Same agent rule as `cost`. |
+| `send <address> [--session <name>] [--json] [--detach]` | Send stdin to that node; session defaults to `main`. `--detach` starts the call in the background and returns at once with `run <id>` (see "Waiting, routing and accepting results"). |
+| `runs wait <run-id> [--timeout <seconds>] [--json]` | Wait for a detached call to end (default 90 s, at most 600). Prints what the foreground call would have printed and exits with its code; exit 10 = still running, wait again; nothing is stopped. An agent may wait for runs it started and for runs on its strict descendants. |
+| `runs result <run-id> [--json]` | Read a detached call that has ended, without waiting: its result and exit code; exit 10 = not finished yet. Same reach as `runs wait`. |
+| `up <address> [--session <name>] [--json]` | Forward stdin to its parent; a root forwards to the user without a backend call. An agent may name only its own address (it forwards its own message to its parent). |
+| `relay <address> --to <child-or-contact> [--session <name>] [--json]` | Ask the peer using stdin, then feed its answer back through the caller. |
+| `delegate task <address> --task <slug> [--task-var key=value ...] [--session <name>] [--json] [--detach]` | Hand a brief to a node below the caller (brief body on stdin). Same as `send --task`, plus provenance: the brief and the prompt record name the delegator and the chain of nodes; `--json` adds `delegated_by` and `chain`. An agent may name only a strict descendant; the owner any node. |
+| `delegate area <address> --role "..." [--model <name>] [--effort <level>] [--from <address>] [--backend <name>] [--backend-opt key=value ...] [--reason "..."] [--json]` | An agent asks for a NEW node directly below itself. Nothing is created: the request is recorded in the caller's passport and journaled, and the exit code is 5 (pending); `--json` prints the pending request as one document. Backend and options default to the caller's `main` session (the owner's `policy-unenforced=ack` is never inherited); a Claude id is the default model, another backend needs its own `--model`. The same refusals as `new` are checked now, so an impossible backend is refused with nothing recorded. `--from` must lie in the requester's own subtree (the requester and the nodes below it), so a charter is never taken from outside it. The owner creates nodes with `new`. |
+| `area list [address] [--json]` | Pending area requests, with the backend each one asks for. An agent sees its own and its direct children's (no address = its own view); the owner sees all, or the requests of `<address>` and its direct children. `--json`: schema 1. |
+| `area approve <address> [--model <name>] [--effort <level>] [--backend <name>] [--backend-opt key=value ...]` | The senior creates the requested node (same checks as `new`, all re-checked now) and removes the request. `--backend` / `--backend-opt` override the requested ones. Only the owner may pass `policy-unenforced=ack` (it accepts a restrictive policy the backend cannot enforce); an agent decider is refused and the message names the keys. The owner may always decide; an agent only as the requester's direct parent, never its own request. A failed birth keeps the request pending. |
+| `area refuse <address> --reason "..."` | The senior removes the request; no node is created. Same decider rule as `area approve`. The requester is told in its own prompt journal. |
+| `contacts list [address] [--json]` | Inspect directional contact aliases. An agent gets its own subtree (no address) or any node inside it. |
+| `contacts add <address> --name <alias> --peer <peer-address>` | Add an existing peer. Owner only. |
+| `contacts remove <address> --name <alias>` | Remove an alias. Owner only. |
 | `task list [address] [--json]` | Inspect open and closed briefs. |
 | `task resolve <address> <slug-or-name>` | Resolve one open brief unambiguously. |
 | `session list [address] [--json]` | Inspect session names, backend and state. |
@@ -86,17 +97,56 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 | `session close <address> <name>` | Close a session while preserving history. |
 | `compact <address> [--session <name>] [--backend-opt key=value]` | Condense the charter and create a fresh backend session; normally two calls. |
 | `retire <address>` | Make a node unwakeable; retain memory and history. |
-| `locks list [address] [--json]` | Inspect busy, stale and suspected-orphan state, including incomplete births. |
-| `config get` | Read tree-wide default limits. |
-| `config set [--depth-max N] [--fanout-max N] [--budget N\|off] [--hand-worker <alias>]` | Change authorized defaults. |
-| `request-limit <address> --field <field> --value <value> --reason "..."` | Record a request; it does not raise the limit. |
+| `locks list [address] [--json]` | Inspect busy, stale and suspected-orphan state, including incomplete births. An agent gets its own subtree (no address) or any node inside it. |
+| `config get` | Read tree-wide default limits and the tree policy. |
+| `config set [--depth-max N] [--fanout-max N] [--budget N\|off] [--hand-worker <alias>] [--policy key=value] [--prompt-journal on\|off] [--cell-commits current\|off]` | Change authorized defaults. `--prompt-journal` switches the prompt journal (see Prompt journal); `--cell-commits off` stops the engine's git commits of cells. `--policy` is repeatable: `agent_engine=deny\|allow` (may an agent run the engine), `agent_push=deny\|allow`, `initiative=reactive\|free`. Owner decision only. Refused on a tree below format 2 (run `migrate`). |
+| `request-limit <address> --field <field> --value <value> --reason "..."` | Record a request; it does not raise the limit. An agent may name only its own address. |
 | `limits approve <address> --field <field> --value <value>` | Apply an authorized limit change. Fields: `depth_max`, `fanout_max`, `budget_usd`. |
+| `migrate --check` | Read-only: print the tree format and the engine format. Exit 1 when a migration is needed or the tree is newer than the engine. |
+| `migrate` | Upgrade the tree to the engine's format. Refused with exit 7 while any node lock is live; a no-op when the tree is current. |
 
 Inspection commands make no backend calls, although some reconcile journals or
 lock bookkeeping. Answer from them when possible. `send`, `up`, `relay`,
-`session new` and `compact` can incur cost. Honor the user's selected node,
+`delegate task`, `area approve` (it births a node), `session new` and `compact` can incur cost. Honor the user's selected node,
 session and spending authorization; do not create extra agents or raise limits
 to get around a refusal. New nodes use [agent-new](../agent-new/SKILL.md).
+
+Who may run what. The engine decides the caller (`lib/foundation/state/caller.js`):
+`AGENT_TREE_CALLER` in the environment if set, else a working directory inside an
+existing cell, else the owner (the user or the harness). Under tree policy
+`agent_engine=allow` an agent is told to run the engine itself, with
+`AGENT_TREE_ENGINE`, `AGENT_TREE_PROJECT`, `AGENT_TREE_ADDRESS` and
+`AGENT_TREE_CALLER` set. An agent is refused with exit 1: `new` (an agent asks for a
+node with `delegate area` instead; this covers the `--budget`, `--depth-max` and
+`--fanout-max` flags too), `config set`,
+`limits approve`, `migrate` (not `migrate --check`), `locks release`,
+`locks clear-git-orphan`, `cost acknowledge`, `contacts add`, `contacts remove`, and any `--policy`.
+
+Node reach: an agent is refused with exit 1, before the node is read, when it names a
+node outside its reach (the message names the rule). The owner is never restricted.
+- Strict descendants only, never its own node: `send`, `relay` (the asked node, and
+  the contact if `--to` names one), `delegate task`, `delegate area` (a direct child only),
+  `area approve`, `area refuse` (the caller must also be the requester's direct parent),
+  `task open`, `task done`, `task resolve`, `task list`, `retire`. `task done` on its
+  own brief stays refused: the delegator verifies the work and closes the brief.
+- Its own node or a descendant: `session new`, `session close`, `session list`, `compact`.
+- Its own node only: `up`, `request-limit`, and `area list` (no address: its own requests
+  and its direct children's). An agent forwards its own message to its parent and asks
+  for its own limits.
+- A detached run (`runs wait`, `runs result`): the run's starter may read it, and so may
+  an agent above a strict descendant the run ran on; the owner any run. The refusal is the usual reach message.
+- Its own node or a descendant, refused with the `subtree` message ("is outside your
+  subtree"): `status`, `log`, `runs`, `cost`, `cost unresolved`, `tree`, `locks list`,
+  `contacts list`. Without an address, `tree`, `runs`, `cost`, `cost unresolved`,
+  `locks list` and `contacts list` cover the agent's own subtree.
+- `task list` and `session list` need an address for an agent.
+
+`subtree` has the same rule. Not confined: `config get` (tree-wide defaults, no node)
+and `migrate --check` (format only).
+
+This is a guard rail against accidents, not a security boundary: an agent with a
+shell can still edit files, and leaving its cell with `cd` makes the engine see
+the owner.
 
 ## Durable tasks
 
@@ -124,12 +174,34 @@ mutually exclusive. An existing open slug requires resume, not another creation.
 Closing moves the brief into `tasks/done/` and records the report; include what
 the agent delivered and what you verified. Do not mark it done solely on the
 agent's claim. Task writes/closure and agent turns can create commits in the
-agent's own cell repository; they do not merge changes into the user's branch.
+project repository, limited to the agent's own folder (`config set --cell-commits off` stops them); they do not merge changes into the user's branch.
 
 New briefs can render `{{variables}}` from `.agents/<address>/preamble.md`, falling
 back to `.agents/_meta/preamble.md`. Pass repeatable `--task-var key=value` only
-with `send --task` or `task open`. Missing and unused variables are refused.
+with `send --task`, `delegate task` or `task open`. Missing and unused variables are refused.
+
+`delegate task` is for handing work down the tree: the brief names the delegator
+(`user` for the owner, else the caller's node) and the chain of nodes it passes
+through, and the prompt journal copies it into each node of that chain. It waits for
+nothing and creates no node: a busy target answers with exit 7.
 `--task-file` and `--task-resume` use already-rendered rules and reject this flag.
+
+## Prompt journal
+
+Every prompt sent to a node through `send`, `up`, `relay` or `delegate task`, every
+area request and decision (`delegate area`, `area approve`, `area refuse`; kinds
+`area_request` and `area_decision`), and every ASK_SIBLING question the engine routes
+through `up`, is written to disk before the backend runs. A decision is written into
+the requester's copies, so the requester learns the outcome from its own cell.
+Each node on the tree path from sender to recipient gets its own copy at
+`.agents/<address>/prompts/YYYY-MM/DD/HH-MM-SS-<from>-to-<to>-<slug>.md` (local
+time; `.` for `/`; `user` for the owner). The header gives kind, sender, chain,
+session, time with UTC offset, caller and, for a task brief, the brief file. Answers
+are not journaled. A copy that cannot be written is a stderr warning; the message
+still goes.
+
+Prompts are tracked by the project repository and are public if that repository is.
+`config set --prompt-journal off` stops new copies; existing copies stay.
 
 ## Waiting, routing and accepting results
 
@@ -142,6 +214,8 @@ with `send --task` or `task open`. Missing and unused variables are refused.
 - Read stdout, stderr and the exit code. Preserve the actual answer and identify
   its node/session. A zero exit code can still carry `PARTIAL` or bookkeeping
   warnings; report them and verify the requested work before accepting it.
+- With `--json` (after the address) the commands print one document with the
+  same facts as data: exit, answer, cost, asks, partial and warnings. See [json-output.md](references/json-output.md).
 - Under `send`, `ASK(name)` or `ASK_SIBLING(name)` only prints a suggested next
   command. Under `up`, one valid `ASK_SIBLING(name)` can automatically consult a
   sibling and feed its answer back. Under `relay`, a name matching both a child
@@ -149,6 +223,13 @@ with `send --task` or `task open`. Missing and unused variables are refused.
   `--session` selects the caller/parent session.
 - If a consultation is partial, keep the already-paid answer. Repeating the
   same `up`/`relay` calls the peer again; it does not deliver the saved answer. See [partial-results.md](references/partial-results.md).
+- Detached calls (`send --detach`, `delegate task --detach`) keep running after the
+  command returns, so a long call does not die with the shell tool's timeout. The
+  command prints `run <id> started on <address>` (with `--json`: `run_id`, `status`
+  `"started"`). Collect it with `runs wait <id>` (repeat while it exits 10) or
+  `runs result <id>`. The run is one `runs <address>` line like any other call. Refusals
+  (unknown or busy target, budget, policy) come back at once, before anything is written.
+  The engine has no cancel command: a detached call is stopped only by the owner, by hand.
 - After uncertain completion, inspect `runs`, `log`, `status` and `locks list`
   before resubmitting. `UNKNOWN` means no terminal record, not proof of failure.
   A failed birth may have runs and cost records without a visible node in `tree`.
@@ -157,15 +238,16 @@ with `send --task` or `task open`. Missing and unused variables are refused.
 
 | Exit | Interpretation and next action |
 | --- | --- |
-| `1` | Usage, conflict or other error: read stderr and correct the stated cause. |
+| `1` | Usage, conflict or other error: read stderr and correct the stated cause. A tree newer than the engine also exits `1` on every command: upgrade the engine, do not work around it. |
 | `2` | Limit/budget refusal or task conflict: resolve it without speculative retries. |
 | `3` | Requested agent not found: check the project and address. |
-| `4` | Backend failure: files may have changed; inspect the recorded outcome. |
-| `5` | Limit request recorded and pending; relay it for a decision. |
+| `4` | Backend failure: files may have changed; inspect the recorded outcome. For `runs wait` / `runs result`: the run is `lost` (its process is gone with no end record). Absence of a terminal record is not proof of failure: inspect `runs`, `log` and `locks list` before resubmitting; nothing is resubmitted automatically. |
+| `5` | Limit or area request recorded and pending; relay it for a decision. The decision comes later, through a later command; nothing waits. |
 | `6` | Retired node or closed session; do not silently recreate it. |
 | `7` | Busy mutex/session or suspected orphan; inspect locks and wait for the known owner. |
 | `8` | Session not found: inspect `session list`; create one only if requested. |
 | `9` | Paid work completed with degraded bookkeeping: keep its answer and reconcile state. |
+| `10` | Only from `runs wait` and `runs result`: the detached run is still running. Nothing was stopped; wait again later. |
 
 Do not equate a timeout with proof that all descendants stopped. The current
 Claude adapter can leave process termination uncertain. Do not blindly repeat

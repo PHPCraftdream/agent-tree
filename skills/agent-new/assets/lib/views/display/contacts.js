@@ -13,6 +13,7 @@ import {
 import { withConfigMutex, tokenPid, withCellMutex } from '../../coordination/locks-core.js';
 import { lockEntries, rootLockGuardEntries, busyLabel, sessionBusyLabel } from '../locks-display.js';
 import { readMeta, updateMeta, readConfig, writeConfig, segCount, walkMeta, stamp, runsPath, readRuns, foldFailedBirthCost } from '../../coordination/meta.js';
+import { inSubtree, engineHint } from '../../foundation/state.js';
 import {
   journalEntryTaints, withJournalMutex, journalEntries, warnJournalCorruption, journalCorruption,
   nodeOrphanUnknownCount, rootOrphanUnknownCount, failedBirthKnownCost, replayPendingSettlements,
@@ -34,10 +35,11 @@ export function setContactsDisplayDepsForTests({ updateMeta: update = updateMeta
   return () => { updateMetaImpl = previous; };
 }
 
-export function cmdContacts() {
+// `scope` (an agent's own node): lists only that subtree when no address is given.
+export function cmdContacts({ scope = null } = {}) {
   if (sub === 'add') return contactsAdd();
   if (sub === 'remove') return contactsRemove();
-  if (sub === 'list') return contactsList();
+  if (sub === 'list') return contactsList(scope);
   die('Usage: contacts add <address> --name <alias> --peer <peerAddress> | contacts remove <address> --name <alias> | contacts list [address] [--json]', 1);
 }
 
@@ -97,7 +99,7 @@ function contactsRemove() {
   // Preflight on the snapshot; the die stays outside the cell mutex on
   // purpose (see updateMeta). The delta itself lands on a fresh passport.
   if (!(meta.contacts || []).some((c) => c.name === name)) {
-    die(`Agent "${address}" has no contact "${name}" — see: node agent-tree.js contacts list ${address}`, 3);
+    die(`Agent "${address}" has no contact "${name}" — see: ${engineHint(`contacts list ${address}`)}`, 3);
   }
   updateMetaImpl(address, (m) => {
     m.contacts = (m.contacts || []).filter((c) => c.name !== name);
@@ -107,9 +109,9 @@ function contactsRemove() {
 
 // COLD read — zero backend calls, zero writes (readMeta's migration is
 // read-only). Same table/column-width computation pattern as sessionList.
-function contactsList() {
+function contactsList(scope = null) {
   const addressArg = args._[1];
-  const targets = addressArg ? [addressArg] : walkMeta();
+  const targets = addressArg ? [addressArg] : walkMeta().filter((a) => !scope || inSubtree(scope, a));
   const rows = [];
   for (const addr of targets) {
     const meta = readMeta(addr);

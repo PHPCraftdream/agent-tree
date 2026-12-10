@@ -76,7 +76,7 @@ test('dispatch routes every command and nested display command', () => {
 });
 
 test('flag validation accepts bare cost addresses and rejects malformed routes', () => {
-  assert.deepEqual(validateCommandFlags('cost', undefined, { _: [] }), { scope: 'cost', ownFlags: [] });
+  assert.deepEqual(validateCommandFlags('cost', undefined, { _: [] }), { scope: 'cost', ownFlags: ['json'] });
   assert.throws(() => validateCommandFlags('config', 'bogus', { _: [] }), (error) => error.code === 1 && /Unknown subcommand/.test(error.message));
   assert.throws(() => validateCommandFlags('tree', undefined, { _: [], typo: true }), (error) => error.code === 1 && /Unknown flag/.test(error.message));
   assert.throws(() => dispatchCommand('missing', undefined, { _: [] }), (error) => error.code === 1 && /Commands:/.test(error.message));
@@ -161,6 +161,6 @@ test('CLI error handler exits only deliberate EngineDie failures', () => {
 
 test('dispatch wrapper accepts explicit command context for embedders', () => {
   let called = 0;
-  dispatch({ commandName: 'tree', parsedArgs: { _: [] }, deps: fakeDeps({ cmdTree: () => { called++; } }).deps });
+  dispatch({ commandName: 'tree', parsedArgs: { _: [] }, deps: { ...fakeDeps({ cmdTree: () => { called++; } }).deps, checkTreeFormat: () => {} } });
   assert.equal(called, 1);
 });

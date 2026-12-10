@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 const root = mkdtempSync(join(tmpdir(), 'agent-tree-git-'));
 process.argv = ['node', 'git-runner', 'status', '--agents-root', root];
-const { gitCell, gitCellDeps, readGitSupervisorResult, repositoryDeps, gitCellChecked, initCellGit, commitCell, ensureProjectGitignore, clearCellGitOrphanSuspected } = await import('../../../../../skills/agent-new/assets/lib/foundation/git.js');
+const {
+  gitCell, gitCellDeps, readGitSupervisorResult, repositoryDeps, gitCellChecked, initCellGit, commitCell,
+  ensureProjectGitignore, clearCellGitOrphanSuspected, cellGitOrphanSuspectedPath, resetGitNotes,
+} = await import('../../../../../skills/agent-new/assets/lib/foundation/git.js');
 
 test.after(() => rmSync(root, { recursive: true, force: true }));
 
@@ -24,6 +27,8 @@ test('gitCell translates a supervisor report and pins automatic commits', () => 
     assert.equal(result.status, 0);
     assert.equal(result.killConfirmed, true);
     assert.deepEqual(calls[0].slice(0, 4), ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=']);
+    // The author is the node, passed per invocation: the owner's repo config is never written.
+    assert.deepEqual(calls[0].slice(4, 8), ['-c', 'user.name=a', '-c', 'user.email=a@agent-tree.local']);
   } finally {
     gitCellDeps.spawnSync = oldSpawn;
   }
@@ -59,69 +64,234 @@ test('readGitSupervisorResult accepts errors and handles malformed reports', () 
   assert.match(lost.stderr, /supervisor stderr/);
 });
 
-test('repository facade delegates git bookkeeping through deterministic seams', () => {
-  const cell = 'repo-cell';
-  const cellDir = join(root, cell);
-  mkdirSync(join(cellDir, '.git'), { recursive: true });
-  writeFileSync(join(cellDir, '.gitignore'), 'custom\n');
+test('ensureProjectGitignore writes the engine block once and upgrades it without touching owner rules', () => {
   const old = { ...repositoryDeps };
-  const calls = [];
-  repositoryDeps.withCellMutex = (_address, _what, fn) => fn();
-  repositoryDeps.gitCell = (_address, args) => {
-    calls.push(args);
-    if (args[0] === 'add') return { status: 0, stderr: '', stdout: '' };
-    if (args[0] === 'diff') return { status: 1, stderr: '', stdout: '' };
-    return { status: 0, stderr: '', stdout: '' };
-  };
   try {
     repositoryDeps.projectDir = join(root, 'project');
     mkdirSync(repositoryDeps.projectDir, { recursive: true });
     ensureProjectGitignore();
-    assert.match(readFileSync(join(repositoryDeps.projectDir, '.gitignore'), 'utf8'), /agent-tree: cell bookkeeping/);
+    const block = readFileSync(join(repositoryDeps.projectDir, '.gitignore'), 'utf8');
+    assert.match(block, /agent-tree: cell bookkeeping/);
+    assert.match(block, /_meta\/\*\*\/legacy-cell\.git\//);
+    assert.equal(block.split('\n').filter((line) => line === '.agents/_meta/').length, 1, 'service data is ignored once');
     ensureProjectGitignore();
+    assert.equal(readFileSync(join(repositoryDeps.projectDir, '.gitignore'), 'utf8'), block);
     writeFileSync(join(repositoryDeps.projectDir, '.gitignore'), '# keep custom rules\n# agent-tree: cell bookkeeping (auto-maintained — do not hand-edit below)\n');
     ensureProjectGitignore();
     const upgraded = readFileSync(join(repositoryDeps.projectDir, '.gitignore'), 'utf8');
     assert.ok(upgraded.startsWith('# keep custom rules\n'));
     assert.match(upgraded, /\.rush\//);
     assert.equal(upgraded.match(/# agent-tree: cell bookkeeping/g).length, 1);
-    ensureProjectGitignore();
-    assert.equal(readFileSync(join(repositoryDeps.projectDir, '.gitignore'), 'utf8'), upgraded);
-    repositoryDeps.gitCell = (_address, args) => {
-      calls.push(args);
-      if (args[0] === 'init') mkdirSync(join(root, 'fresh', '.git'), { recursive: true });
-      return { status: 0, stderr: '', stdout: '' };
-    };
-    initCellGit('fresh', { isBirth: true });
-    repositoryDeps.gitCell = () => ({ status: null, killConfirmed: false, stderr: 'uncertain', stdout: '' });
-    initCellGit('init-orphan', { isBirth: true });
-    calls.length = 0;
-    repositoryDeps.gitCell = (_address, args) => {
-      calls.push(args);
-      if (args[0] === 'add') return { status: 0, stderr: '', stdout: '' };
-      if (args[0] === 'diff') return { status: 1, stderr: '', stdout: '' };
-      return { status: 0, stderr: '', stdout: '' };
-    };
-    commitCell(cell, 'unit commit');
-    assert.deepEqual(calls.map((args) => args[0]), ['add', 'diff', 'commit']);
-    assert.match(readFileSync(join(cellDir, '.gitignore'), 'utf8'), /\*\.tmp-\*/);
-    repositoryDeps.gitCell = (_address, args) => args[0] === 'add'
-      ? { status: 1, stderr: 'add failed', stdout: '' }
-      : { status: 0, stderr: '', stdout: '' };
-    commitCell(cell, 'add failure');
-    repositoryDeps.gitCell = (_address, args) => args[0] === 'commit'
-      ? { status: 1, stderr: 'commit failed', stdout: '' }
-      : (args[0] === 'diff' ? { status: 1, stderr: '', stdout: '' } : { status: 0, stderr: '', stdout: '' });
-    commitCell(cell, 'commit failure');
-    repositoryDeps.gitCell = (_address, args) => args[0] === 'commit'
-      ? { status: null, killConfirmed: false, stderr: 'orphan', stdout: '' }
-      : (args[0] === 'diff' ? { status: 1, stderr: '', stdout: '' } : { status: 0, stderr: '', stdout: '' });
-    commitCell(cell, 'orphan commit');
-    clearCellGitOrphanSuspected(cell);
-    repositoryDeps.gitCell = () => ({ status: 1, stderr: 'failed', stdout: '' });
-    const failed = gitCellChecked(cell, ['status'], 'checking');
-    assert.equal(failed.status, 1);
+    assert.equal(upgraded.split('\n').filter((line) => line === '.agents/_meta/').length, 1);
   } finally {
     Object.assign(repositoryDeps, old);
   }
 });
+
+test('ensureProjectGitignore ignores service data once: the block line is added to a block with only the narrower _meta line', () => {
+  const old = { ...repositoryDeps };
+  try {
+    repositoryDeps.projectDir = join(root, 'project-old');
+    mkdirSync(repositoryDeps.projectDir, { recursive: true });
+    const path = join(repositoryDeps.projectDir, '.gitignore');
+    writeFileSync(path, '# agent-tree: cell bookkeeping (auto-maintained — do not hand-edit below)\n.agents/_meta/**/locks/\n');
+    ensureProjectGitignore();
+    const once = readFileSync(path, 'utf8');
+    assert.equal(once.split('\n').filter((line) => line === '.agents/_meta/').length, 1);
+    assert.ok(once.includes('.agents/_meta/**/locks/\n'), 'the narrower line stays');
+    ensureProjectGitignore();
+    assert.equal(readFileSync(path, 'utf8'), once, 'a second start appends nothing');
+  } finally {
+    Object.assign(repositoryDeps, old);
+  }
+});
+
+// --- Shared project repository seams ----------------------------------------
+// Every git call goes through repositoryDeps.gitCell, so each trap is driven by a
+// fake answer per subcommand. Real git behaviour is checked in shared-git.test.js.
+
+const proj = join(root, 'project');
+
+function baseAnswers() {
+  return {
+    'rev-parse --show-toplevel': () => ({ status: 0, stdout: `${proj}\n`, stderr: '' }),
+    'rev-parse --absolute-git-dir': () => ({ status: 0, stdout: `${proj}/.git\n`, stderr: '' }),
+    'check-ignore': () => ({ status: 1, stdout: '', stderr: '' }),
+    'diff --cached': () => ({ status: 1, stdout: '', stderr: '' }),
+  };
+}
+
+// Records every git argv; `answers` maps a subcommand prefix to a result function.
+function fakeGit(answers = {}) {
+  const calls = [];
+  const table = { ...baseAnswers(), ...answers };
+  repositoryDeps.gitCell = (_address, args) => {
+    calls.push(args);
+    const key = Object.keys(table).find((k) => args.join(' ').startsWith(k));
+    return key ? table[key](args) : { status: 0, stdout: '', stderr: '', killConfirmed: true };
+  };
+  return calls;
+}
+
+// Runs fn with a fresh note set, the mutexes as plain calls, and the seams restored after.
+function withSeams(fn) {
+  const old = { ...repositoryDeps };
+  repositoryDeps.withCellMutex = (_address, _what, body) => body();
+  repositoryDeps.withGitMutex = (body) => body();
+  resetGitNotes();
+  try { fn(); } finally { Object.assign(repositoryDeps, old); }
+}
+
+function captureErr(fn) {
+  const lines = [];
+  const oldError = console.error;
+  console.error = (...parts) => lines.push(parts.join(' '));
+  try { fn(); } finally { console.error = oldError; }
+  return lines;
+}
+
+function setupRepo(cell) {
+  mkdirSync(join(proj, '.git'), { recursive: true });
+  repositoryDeps.projectDir = proj;
+  mkdirSync(join(root, cell), { recursive: true });
+}
+
+test('birth without a project repository: no git call, no cell .git, one warning per process', () => withSeams(() => {
+  repositoryDeps.projectDir = join(root, 'plain');
+  mkdirSync(join(root, 'plain'), { recursive: true });
+  mkdirSync(join(root, 'plain-birth'), { recursive: true });
+  const calls = fakeGit();
+  const lines = captureErr(() => {
+    initCellGit('plain-birth', { isBirth: true });
+    commitCell('plain-birth', 'later');
+  });
+  assert.deepEqual(calls, []);
+  assert.equal(existsSync(join(root, 'plain-birth', '.git')), false);
+  assert.equal(existsSync(join(root, 'plain', '.git')), false, 'the engine never creates a repository in the project');
+  assert.equal(lines.filter((l) => /not a git repository/.test(l)).length, 1);
+}));
+
+test('birth in a repository: the cell path is added and committed, and no git init runs', () => withSeams(() => {
+  setupRepo('born');
+  const calls = fakeGit();
+  initCellGit('born', { isBirth: true });
+  assert.equal(calls.some((a) => a[0] === 'init'), false);
+  assert.deepEqual(calls.find((a) => a[0] === 'add'), ['add', '-A', '--', '.']);
+  assert.deepEqual(calls.find((a) => a[0] === 'commit'), ['commit', '--only', '-q', '-m', 'birth: initial charter', '--', '.']);
+  assert.equal(existsSync(join(root, 'born', '.git')), false);
+}));
+
+test('commitCell scopes add and commit to the cell and leaves a child cell to its own history', () => withSeams(() => {
+  setupRepo('scoped');
+  mkdirSync(join(root, 'scoped', 'kid'), { recursive: true });
+  mkdirSync(join(root, '_meta', 'scoped', 'kid'), { recursive: true });
+  writeFileSync(join(root, '_meta', 'scoped', 'kid', 'passport.json'), '{}\n');
+  const calls = fakeGit();
+  commitCell('scoped', 'scoped msg');
+  assert.deepEqual(calls.find((a) => a[0] === 'add'), ['add', '-A', '--', '.', ':(exclude)kid']);
+  assert.deepEqual(calls.find((a) => a[0] === 'commit'), ['commit', '--only', '-q', '-m', 'scoped msg', '--', '.', ':(exclude)kid']);
+}));
+
+test('index.lock held by the owner git: retried with the backoff, then the commit is skipped softly', () => withSeams(() => {
+  setupRepo('locked');
+  const calls = fakeGit({
+    add: () => ({ status: 128, stdout: '', stderr: "fatal: Unable to create '/p/.git/index.lock': File exists." }),
+  });
+  const lines = captureErr(() => commitCell('locked', 'lock msg'));
+  assert.equal(calls.filter((a) => a[0] === 'add').length, 3);
+  assert.equal(calls.some((a) => a[0] === 'commit'), false);
+  assert.match(lines.join('\n'), /git add -A failed/);
+}));
+
+test('a merge in progress, unmerged cell paths and a gitlink each skip the commit before the index is touched', () => withSeams(() => {
+  setupRepo('busy');
+  const gitDir = join(root, 'fake-git-dir');
+  mkdirSync(gitDir, { recursive: true });
+  writeFileSync(join(gitDir, 'MERGE_HEAD'), 'x\n');
+  let calls = fakeGit({ 'rev-parse --absolute-git-dir': () => ({ status: 0, stdout: `${gitDir}\n`, stderr: '' }) });
+  let lines = captureErr(() => { commitCell('busy', 'm'); commitCell('busy', 'm'); });
+  assert.equal(calls.some((a) => ['add', 'diff', 'commit'].includes(a[0])), false);
+  assert.equal(lines.filter((l) => /middle of a merge/.test(l)).length, 1, 'printed once per process');
+
+  calls = fakeGit({ 'ls-files -u': () => ({ status: 0, stdout: 'conflict.md\n', stderr: '' }) });
+  lines = captureErr(() => commitCell('busy', 'm'));
+  assert.equal(calls.some((a) => ['add', 'commit'].includes(a[0])), false);
+  assert.match(lines.join('\n'), /unmerged paths/);
+
+  calls = fakeGit({ 'ls-files -s': () => ({ status: 0, stdout: '160000 0123456789abcdef0123456789abcdef01234567 0\tsub\n', stderr: '' }) });
+  lines = captureErr(() => commitCell('busy', 'm'));
+  assert.equal(calls.some((a) => a[0] === 'add'), false);
+  assert.match(lines.join('\n'), /git rm --cached/);
+}));
+
+test('detached HEAD: the commit goes ahead and the note is printed once', () => withSeams(() => {
+  setupRepo('detached');
+  const calls = fakeGit({ 'symbolic-ref': () => ({ status: 1, stdout: '', stderr: '' }) });
+  const lines = captureErr(() => { commitCell('detached', 'd1'); commitCell('detached', 'd2'); });
+  assert.equal(calls.filter((a) => a[0] === 'commit').length, 2);
+  assert.equal(lines.filter((l) => /detached HEAD/.test(l)).length, 1);
+}));
+
+test('an owner .gitignore hiding a cell file is reported once and never force-added', () => withSeams(() => {
+  setupRepo('hidden');
+  writeFileSync(join(root, 'hidden', 'charter.md'), '# hidden\n');
+  const calls = fakeGit({ 'check-ignore': () => ({ status: 0, stdout: 'charter.md\n', stderr: '' }) });
+  const lines = captureErr(() => { commitCell('hidden', 'h1'); commitCell('hidden', 'h2'); });
+  assert.ok(calls.filter((a) => a[0] === 'add').every((a) => !a.includes('-f') && !a.includes('--force')));
+  assert.equal(lines.filter((l) => /hides charter\.md/.test(l)).length, 1);
+}));
+
+test('cell_commits off: the engine makes no git call at all', () => withSeams(() => {
+  setupRepo('off-cell');
+  mkdirSync(join(root, '_meta'), { recursive: true });
+  writeFileSync(join(root, '_meta', 'config.json'), JSON.stringify({ cell_commits: 'off' }) + '\n');
+  try {
+    const calls = fakeGit();
+    initCellGit('off-cell', { isBirth: true });
+    commitCell('off-cell', 'off');
+    assert.deepEqual(calls, []);
+  } finally {
+    rmSync(join(root, '_meta', 'config.json'), { force: true });
+  }
+}));
+
+test('a cell that still has its own .git is never committed to', () => withSeams(() => {
+  setupRepo('nested-old');
+  mkdirSync(join(root, 'nested-old', '.git'), { recursive: true });
+  const calls = fakeGit();
+  const lines = captureErr(() => commitCell('nested-old', 'n'));
+  assert.deepEqual(calls, []);
+  assert.match(lines.join('\n'), /still has its own \.git/);
+}));
+
+test('a killed git child flags the cell, and no further git runs on it', () => withSeams(() => {
+  setupRepo('killed');
+  const calls = fakeGit({ add: () => ({ status: null, killConfirmed: false, stderr: 'orphan', stdout: '' }) });
+  try {
+    captureErr(() => commitCell('killed', 'k1'));
+    assert.ok(existsSync(cellGitOrphanSuspectedPath('killed')), 'the cell is flagged git-suspected-orphan');
+    const before = calls.length;
+    captureErr(() => commitCell('killed', 'k2'));
+    assert.equal(calls.length, before, 'the flagged cell runs no git at all');
+  } finally {
+    clearCellGitOrphanSuspected('killed');
+  }
+}));
+
+test('the cell mutex is taken first and the project git mutex inside it', () => withSeams(() => {
+  setupRepo('order');
+  const order = [];
+  repositoryDeps.withCellMutex = (_address, _what, body) => { order.push('cell'); return body(); };
+  repositoryDeps.withGitMutex = (body) => { order.push('git'); return body(); };
+  fakeGit();
+  commitCell('order', 'o');
+  assert.deepEqual(order, ['cell', 'git']);
+}));
+
+test('gitCellChecked reports a failing step and returns its result', () => withSeams(() => {
+  repositoryDeps.gitCell = () => ({ status: 1, stderr: 'failed', stdout: '' });
+  const failed = captureErr(() => {
+    assert.equal(gitCellChecked('checked', ['status'], 'checking').status, 1);
+  });
+  assert.match(failed.join('\n'), /git status failed while checking/);
+}));

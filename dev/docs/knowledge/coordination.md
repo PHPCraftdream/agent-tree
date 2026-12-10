@@ -15,11 +15,10 @@ cycles and duplicate shared state. The implementation boundary is documented in 
 [lock-core header][lock-header], not just in the facade.
 
 Lifecycle callers include [birth][birth], [wake/send][wake], session creation in [sessions][sessions],
-retire, close, and [compact][compact]. Paid backend calls run outside the short cell-mutex sections.
-Repository operations also take the cell mutex through [Git coordination][git-repository]. Task-brief
-read/modify/write work uses that same mutex through [work/tasks][tasks]. Lock display and force-release
-commands are separate from lock acquisition: [display classification][display-locks] and
-[command dispatch][lock-commands] live under views.
+retire, close, [compact][compact] and area approval. Paid backend calls run outside the short cell-mutex
+sections. Repository operations take the cell mutex through [Git coordination][git-repository]; task
+briefs use it through [work/tasks][tasks]. Lock display and force-release live under views:
+[display classification][display-locks] and [command dispatch][lock-commands].
 
 `updateMeta` rereads the passport while holding the cell mutex. Mutation callbacks should apply a
 delta to that fresh state, not overwrite it with a snapshot read before the lock. `recomputeLedger`
@@ -45,8 +44,8 @@ Lifecycle mutexes immediately refuse with busy/exit 7 for session create or reti
 holds its lifecycle mutex through its backend call, serializing create/retire for that cell. Birth
 holds the parent lifecycle mutex only while checking the parent and creating a per-child in-flight
 marker; the backend call runs unlocked, so sibling births can remain parallel while retire sees the
-marker and refuses. A separate root/parent mutex protects fanout and address reservation, not the
-birth call ([lifecycle callers][sessions], [birth markers][birth], [birth admission][birth-admission], [mutexes][mutex]).
+marker and refuses. A separate mutex (parent cell mutex, or root mutex for a top-level birth) protects fanout and address reservation, not the
+birth call ([lifecycle callers][sessions], [birth markers][birth], [fanout reservation][fanout-reserve], [mutexes][mutex]).
 
 `withMutexAt` checks its deadline on every loop, including lost-reclaim retries. Its default timeout
 throws `MutexTimeoutError` (exit 7); `failClosed: true` returns `MUTEX_TIMEOUT` so check-then-act
@@ -62,7 +61,7 @@ Identity is tri-state: `alive`, `dead`, or `unknown`. Unknown is treated as aliv
 `ESRCH` proves the PID is absent; `EPERM` and other failures are unknown. A comparable Linux start
 time mismatch proves PID reuse. On Linux, the engine normally reads `/proc/<pid>/stat` field 22 and
 writes a v2 token when that fingerprint is available. If the fingerprint is unavailable, it falls
-back to v1 (`pid-hrtime`). Windows and other platforms also use native v1 because Node has no
+back to v1 (`<pid>-<hrtime>`). Windows and other platforms also use native v1 because Node has no
 dependency-free process-start probe ([process identity][process-identity]).
 
 A native v1 token whose PID is still live reports `alive`: the engine cannot distinguish its owner
@@ -72,9 +71,9 @@ with the numeric `/proc` fingerprint and a mismatch can be classified as dead.
 
 | Case | Native token or probe | Live PID classification |
 | --- | --- | --- |
-| Linux, fingerprint available | v2: `pid-hrtime-start` | `alive` if matched; `dead` if reused/mismatched |
-| Linux, fingerprint unavailable | v1 fallback: `pid-hrtime` | `alive`; PID reuse is indistinguishable |
-| Windows or other platform | native v1: `pid-hrtime` | `alive`; PID reuse is indistinguishable |
+| Linux, fingerprint available | v2: `<pid>-<hrtime>-<start>` | `alive` if matched; `dead` if reused/mismatched |
+| Linux, fingerprint unavailable | v1 fallback: `<pid>-<hrtime>` | `alive`; PID reuse is indistinguishable |
+| Windows or other platform | native v1: `<pid>-<hrtime>` | `alive`; PID reuse is indistinguishable |
 | Imported suffixed token, non-Linux | start fingerprint cannot be checked | `unknown`, treated as alive |
 | Imported suffixed token, Linux | compare with `/proc` | mismatch may mean `dead` |
 
@@ -134,8 +133,8 @@ entries in scope, floored at $0.01; it is an estimate, not a hard billing cap ([
 
 Fixed in `c882d71`: the estimator excludes `ack === 'accepted'` (`--unknown-accepted`) although readers
 clear unknown taint: accepted zero-cost entries no longer dilute the average, while `--cost` overrides
-count. Source: `c882d71:skills/agent-new/assets/lib/coordination/journal/budget.js:46-52`;
-regression coverage: `c882d71:dev/test/unit/core/budget-estimate.test.js:7-17`; [reader override][journal-override]
+count. Source: [budget estimator][budget] (`budgetCallEstimateUsd`, lines 46-52, same lines as at `c882d71`);
+regression coverage: [budget estimate test][budget-estimate-test]; [reader override][journal-override]
 still clears the unknown taint.
 
 Settlement dedupe belongs inside the append mutex; an outbox pre-check is a separate acquisition and
@@ -156,91 +155,74 @@ It does not repair an invalid terminated tail; a later row makes it interior cor
 `readMeta` synthesizes legacy `sessions.main` in memory; writes preserve `session_id` as a mirror.
 Sessions use a null-prototype map. `postCallCellRetry` retries one mutex timeout. `runs.jsonl` records
 what the wrapper observed, so a missing end record does not prove the backend did not finish
-([metadata implementation][meta-impl], [runs ledger][meta-runs]).
+([metadata implementation][meta-impl], [runs ledger][meta-runs]). Machine-readable output: `tree`, `subtree`, `status`, `log`, `cost`, `send`, `up` and `relay` take `--json` (one schema-1 document; [shapes](../../../skills/agent/references/json-output.md), [code](../../../skills/agent-new/assets/lib/views/json.js)). It reports the same journal-derived figures and unknown-cost counts as the text and adds no writes of its own. The send-like documents carry the cost line as `cost_footer`, not in `warnings` (`printCostFooter`, `collectSendRun` in `json.js`).
 
-## Recovered pin proposal and three adjudicated todos
+Tree format: `format_version` in `_meta/config.json` (engine 5; a missing field is format 0). Format 2 is the tree policy; format 3 is the shared project repository (cells have no `.git`, moved aside by `migrate` for 2→3, `lib/foundation/git/legacy.js`); format 4 accepts pending area requests; format 5 adds their `backend` and `backend_opts`, which a format 4 engine would approve as claude, so it refuses the tree. Both are stamp-only steps. `migrate` runs under the config mutex, refuses (exit 7) while a node lock is live or a git-suspected-orphan marker exists, and each step stamps last (`lib/coordination/format.js`, `lib/views/migrate.js`). On a tree below the engine format with a node, the wake commands (`new`, `send`, `up`, `relay`, `delegate`, `compact`, `session new`, `area approve`) refuse with exit 1. A first birth into an empty tree stamps the engine format; a birth into a tree with nodes never stamps.
 
-The historical pin proposal was a held-open, exclusive `.pin` sidecar kernel handle, intended to
-prove owner death by closing on process exit without an OS start-time probe. Its token shape was
-`pid-hrtime-pin`. The historical test header is at
-`b54ae1e^:dev/test/process/locks/runtime.pin-lock.test.js`; this was an unmerged former-home branch,
-not current implementation. The engine today writes native v1/v2 tokens and no `.pin` sidecar
-([current test header][pin-test-header], [process tests README][process-readme]).
+## Prompt journal
 
-Commit `381c78d` restored the recovered expectations as three todos. Commit `b54ae1e` adjudicated
-them, removed the todos, and changed tests rather than product code; the same behavior was already
-present in `bd7721f`. The current process-test inventory has no open todos here. These findings are
-not a new regression ([adjudication][process-readme]).
+`work/prompts` copies each prompt sent through `send`, `up`, `relay` or `delegate task`, each area
+request and decision (kinds `area_request`, `area_decision`), and each ASK_SIBLING routed by `up`, into
+`prompts/YYYY-MM/DD/` of every node on the tree path, before the backend call ([writer][prompt-record],
+[chain rule][prompt-chain]). Copies are atomic, under each cell mutex, never overwritten; a failed copy
+is a warning; `prompt_journal=off` writes nothing. Public if the project repository is ([user guide][skill-journal]).
 
-In `9c6b0f0`, pin fixtures changed from waiting for pid-file existence to waiting for the numeric
-PID via [`readPidFile`][process-cleanup-helper] (`9c6b0f0:dev/test/helpers/process-cleanup.js:170-181`).
-The file is created before content lands; on slow Windows/Node 18, an empty read became `Number('') === 0`
-and `locks list` called the owner reclaimable instead of unknown. Thus the live-pin `unknown` case was
-fixture-race susceptible, not a production liveness regression (`9c6b0f0:dev/test/process/locks/runtime.pin-lock.test.js:143-175`). These commit-qualified references describe those revisions, not this older checkout.
+## Node reach and delegation
 
-1. **Fresh lock format.** The recovered case expected a fresh `-pin` token and a `.pin` sidecar.
-   Current locks use native v1/v2 tokens and create no sidecar.
-2. **Live PID with a legacy `-pin` token and no holder.** The recovered case expected reclaim. On
-   non-Linux, the uncheckable suffix makes liveness `unknown`, so admission returns busy/exit 7,
-   leaves the lock bytes untouched, and makes no backend call. Linux skips this expectation because
-   its numeric `/proc` fingerprint comparison can classify the suffix mismatch as dead. The test
-   now uses an ordinary live process, then kills it and checks reclaim. The two pin-downgrade/hook
-   tests were removed because `AT_PIN_NOT_ENFORCED` does not exist and those tests were vacuous.
-3. **Compact after identity persistence times out twice.** The recovered exit-0 expectation was
-   unsafe. A successful archive retry does not restore the rebirth identity: the old ID is archived
-   but remains current in the passport, while the paid rebirth has a distinct ID. Compact exits 9,
-   keeps a suspected-orphan lock, and the next send is refused with exit 7 and no paid call. The
-   scenario uses a third-deadline schedule, freeing the holder at about T0+91.5 s for the archive
-   retry; CPU load can shift the wall-clock timing ([compact recovery][compact],
-   [compact process test][compact-test], [process-test findings][process-readme]).
+Reach is checked before a node is read: `reachOf` and `refuseOutOfReach` in [caller.js][reach-code]
+(strict descendants; own node or below; own node only for `up`, `request-limit`, `area list`).
+`delegate task` ([dispatch][delegate-code]) is `send --task` with the delegator (`user` for the owner) recorded.
+A nested delegation can be refused by budget: the outer call's reserve counts in the shared scope (untested).
 
-The design plan's older description says Windows/PowerShell and POSIX `ps` provide start-time
-fingerprints. That is historical plan text, not the current dependency-free implementation: current
-`process.js` uses Linux `/proc` only and falls back to v1 elsewhere ([plan discrepancy][plan],
-[current probe][process-identity]).
+## Area requests (`delegate area`, `area list|approve|refuse`)
+
+Code: `lib/lifecycle/area/` (`request.js`, `decide.js`, `backend.js`, `list.js`, `store.js`). A request is recorded
+in the requester's passport (`pending_requests`, kind `area`, with `backend` and `backend_opts`) and exits 5. Backend: the requester's `main` session unless `--backend`/`--backend-opt` name one; explicit options replace the inherited ones, and inherited options apply only to the same backend. The owner's `policy-unenforced=ack` is never inherited or accepted in a request; only the owner passes it at approval (an agent decider is refused, naming the keys). A Claude id is the default model; another backend needs `--model`, unless the requester runs it. A request runs `preflightBirth` (the function `new` uses, [preflight][birth-preflight]) with the ack check deferred, and records nothing when refused. Approval calls `birthNode` ([birth][birth]) with every check re-run; a failed birth keeps the request. The owner decides always; an agent only as the requester's direct parent, never its own request; `--from` stays inside the requester's subtree. The requester learns the outcome from its `area_decision` copy and from `subtree`; nothing wakes it. `delegate area --json` prints the request; `area approve|refuse` have no JSON form.
+
+Hints: every hint that names the engine is built by `engineHint` ([hint.js][hint-code]), decided by the caller: an agent gets `node "$AGENT_TREE_ENGINE" … --cwd "$AGENT_TREE_PROJECT"`, the owner `node "<ENGINE>" … --cwd "<PROJECT>"`. Journal copies use the senior's form.
+
+## Subtree view (read-only)
+
+`subtree` ([command][subtree-command]) lists a node and its descendants: state, busy label, cost, open briefs and, with `--knowledge`, charter head, notes digest and brief paths ([knowledge reader][subtree-knowledge]). It writes nothing and takes no lock-listing deletion ([read-only lock listing][display-locks]). An uncertified journal gives `journal_degraded` ([read-only journal reader][journal-readonly]); it does not drain the settlement outbox. An agent may ask only for itself and its descendants ([scope][subtree-scope]).
 
 ## Verification map (not run for this page)
 
-These are navigation aids, not a claim that the tests were executed now. Unit tests inject dependencies;
-process and end-to-end tests use temporary sandboxes and a local stub backend. They do not run against
-a user's agent tree or a paid backend ([contributor test safety][contributing],
-[process test setup][process-readme]).
+Navigation aids, not a claim that tests ran now. Unit tests inject dependencies; process and end-to-end
+tests use temporary sandboxes and a local stub backend, never a user's agent tree or a paid backend
+([contributor test safety][contributing], [process test setup][process-readme]).
 
 - **Unit:** process identity and token behavior in [identity.test.js][identity-test]; lock acquire,
   orphan classification, mutexes, and reclaim in [locks.test.js][locks-test] and
   [reclaim.test.js][reclaim-test]. Journal, metadata, and helper coverage live in
   [journal-integration.test.js][journal-test], [meta.test.js][meta-test], and
   [core-modules.test.js][core-modules-test]. Budget-estimator regression coverage is in
-  `c882d71:dev/test/unit/core/budget-estimate.test.js:7-17` (that file is not in this checkout).
+  [budget-estimate.test.js][budget-estimate-test] (tests at lines 7-17).
 - **Real-process:** session lock behavior and races in [runtime.locks.test.js][runtime-lock-test],
   admission and retire race files under `dev/test/process/locks/`, accounting files under
   `dev/test/process/accounting/` and `dev/test/process/cost/`, and post-call/compact scenarios under
-  `dev/test/process/postcall/`. The three adjudicated cases are in
-  [runtime.pin-lock.test.js][pin-test] and [postcall-birth-session-compact.test.js][compact-test].
+  `dev/test/process/postcall/`. The three adjudicated cases are in [runtime.pin-lock.test.js][pin-test] and [postcall-birth-session-compact.test.js][compact-test].
   Unit/injected coverage is not evidence that a process race was exercised.
 - **End-to-end:** lifecycle workflows with a local stub in [stub-engine.test.js][stub-e2e-test]; lock
-  display and force-release coverage is in [display-commands.test.js][display-test].
+  display and force-release coverage is in [display-commands.test.js][display-test]. `--json` shapes and the stub-backed send/up/relay documents are in [json-output.test.js (unit)](../../test/unit/interface/json-output.test.js) and [json-output.test.js (e2e)](../../test/e2e/interface/json-output.test.js).
+- **Subtree:** unit tests in [subtree.test.js][subtree-unit] (scope rule, digest and render rules, CLI shape, depth, refusals, read-only snapshot); end-to-end through the real entry in [subtree-cli.test.js][subtree-e2e].
+- **Prompt journal:** [prompt-journal.test.js][prompt-unit] (layout, slugs, chain, header, suffixes) and [prompt-journal-cli.test.js][prompt-e2e] (copies per chain shape, failed call, failed copy, off switch, knowledge).
+- **Delegation and reach:** [delegate.test.js][delegate-unit] (reach table, provenance, busy and unknown targets) and [delegate-cli.test.js][delegate-e2e] (owner call, agent call to a child, refusal outside the subtree).
+- **Area requests:** [area-rules.test.js][area-unit] (in process: decider rules, refusals, records, list visibility, approval and limit re-checks, failed birth, refusal), [area-cli.test.js][area-e2e] (real entry, stub backend, format gate) and [area-backend.test.js][area-backend-e2e] (backend default and override, ack rule, request-time refusal, old requests).
+- **Hints:** [caller-identity.test.js][caller-unit] (`engineHint` both forms; run and birth hints) and the parity baseline ([dispatch ASK][parity]).
 
 The process README lists unrecovered real-process gaps, including outbox drain/bounded replay,
 uncapped-intent refusal, and mutex guard visibility ([process-test gaps][process-readme]).
 
-To run one file (not run for this page), use `node --test <specific-file>`. `npm run test:unit` and
-`npm run test:e2e` select only those respective directories; neither includes process tests. The test
-runner's `--unit` and `--e2e` scopes confirm this ([package scripts][package-tests],
-[test runner scopes][test-runner]). Process files should be run sequentially: the README also
-prescribes the capped Windows wrapper, `capc 10 node --test <file>`, and notes that compact takes
-about 100 seconds and a full file can take about 200 seconds ([process test instructions][process-run]).
+One file (not run for this page): `node --test <file>`. `npm run test:unit` and `npm run test:e2e` exclude
+process tests; process files run sequentially, with `capc 10` on Windows ([process test instructions][process-run]).
 
-Historical evidence only: on Windows / Node 24, commit `b54ae1e` reports pin tests 4/4 and compact
-3/3 in about 204 seconds; Linux was not run. This is not Linux evidence and not a test run for this
-page ([reported history][process-history]). No tests, builds, linters, or runtime checks were run for
-this documentation edit.
+Historical: `b54ae1e` ran pin 4/4 and compact 3/3 under `capc 10` on Windows; no Node version, no Linux run ([reported history][process-history]).
+No tests, builds, linters, or runtime checks were run for this documentation edit.
 
 ## Updating this page
 
 When lock format, platform probes, or timeouts change, update the identity/reclaim table and its tests.
-When admission, migration, or outbox behavior changes, update the money invariants and recovery gaps.
-Refresh changed line references, and record platform and run history separately from source claims.
+When admission, migration, or outbox behavior changes, update the money invariants and recovery gaps. Refresh changed line references; record platform and run history separately from source claims.
 
 [locks]: ../../../skills/agent-new/assets/lib/coordination/locks-core.js#L1-L5
 [journal]: ../../../skills/agent-new/assets/lib/coordination/journal.js#L1-L4
@@ -271,30 +253,48 @@ Refresh changed line references, and record platform and run history separately 
 [budget]: ../../../skills/agent-new/assets/lib/coordination/journal/budget.js#L33-L125
 [outbox]: ../../../skills/agent-new/assets/lib/coordination/journal/outbox.js#L33-L141
 [birth]: ../../../skills/agent-new/assets/lib/lifecycle/birth/impl.js#L52-L191
-[birth-admission]: ../../../skills/agent-new/assets/lib/lifecycle/birth/impl.js#L296-L336
+[fanout-reserve]: ../../../skills/agent-new/assets/lib/lifecycle/birth/impl.js#L165-L191
 [wake]: ../../../skills/agent-new/assets/lib/lifecycle/wake/core.js#L78-L96
 [sessions]: ../../../skills/agent-new/assets/lib/lifecycle/session-lifecycle/sessions.js#L99-L246
 [compact]: ../../../skills/agent-new/assets/lib/lifecycle/session-lifecycle/compact.js#L8-L114
 [git-repository]: ../../../skills/agent-new/assets/lib/foundation/git/repository.js#L1-L8
 [tasks]: ../../../skills/agent-new/assets/lib/work/tasks/impl.js#L1-L14
 [display-locks]: ../../../skills/agent-new/assets/lib/views/locks-display/core.js#L16-L55
-[plan]: ../design/plan-agent-tree.md#L1399-L1410
-[pin-test-header]: ../../test/process/locks/runtime.pin-lock.test.js#L1-L2
 [pin-test]: ../../test/process/locks/runtime.pin-lock.test.js#L61-L205
 [compact-test]: ../../test/process/postcall/postcall-birth-session-compact.test.js#L225-L302
-[process-cleanup-helper]: ../../test/helpers/process-cleanup.js
 [process-readme]: ../../test/process/README.md#L3-L144
 [process-run]: ../../test/process/README.md#L18-L23
 [process-history]: ../../test/process/README.md#L123-L148
-[identity-test]: ../../test/unit/core/process/identity.test.js#L5-L30
+[identity-test]: ../../test/unit/core/process/identity.test.js#L5-L34
 [locks-test]: ../../test/unit/core/process/locks.test.js#L16-L202
 [reclaim-test]: ../../test/unit/core/process/reclaim.test.js#L15-L66
 [journal-test]: ../../test/unit/core/journal-integration.test.js
 [meta-test]: ../../test/unit/lifecycle/meta.test.js
 [core-modules-test]: ../../test/unit/core/core-modules.test.js
-[runtime-lock-test]: ../../test/process/locks/runtime.locks.test.js#L65-L149
+[budget-estimate-test]: ../../test/unit/core/budget-estimate.test.js#L7-L17
+[runtime-lock-test]: ../../test/process/locks/runtime.locks.test.js#L65-L187
 [stub-e2e-test]: ../../test/e2e/lifecycle/stub-engine.test.js#L34-L78
 [display-test]: ../../test/e2e/interface/display-commands.test.js
-[package-tests]: ../../../package.json#L24-L31
-[test-runner]: ../../scripts/tests.js#L6-L17
-[contributing]: ../../../.github/CONTRIBUTING.md#L24-L31
+[birth-preflight]: ../../../skills/agent-new/assets/lib/lifecycle/birth/preflight.js
+[area-unit]: ../../test/e2e/lifecycle/area-rules.test.js
+[area-e2e]: ../../test/e2e/lifecycle/area-cli.test.js
+[area-backend-e2e]: ../../test/e2e/lifecycle/area-backend.test.js
+[hint-code]: ../../../skills/agent-new/assets/lib/foundation/hint.js
+[caller-unit]: ../../test/unit/entry/caller-identity.test.js
+[parity]: ../../test/unit/entry/parity.test.js
+[contributing]: ../../../.github/CONTRIBUTING.md#L29-L36
+[subtree-command]: ../../../skills/agent-new/assets/lib/views/subtree/command.js
+[subtree-scope]: ../../../skills/agent-new/assets/lib/views/subtree/scope.js
+[subtree-knowledge]: ../../../skills/agent-new/assets/lib/views/subtree/knowledge.js
+[journal-readonly]: ../../../skills/agent-new/assets/lib/coordination/journal/readers.js
+[subtree-unit]: ../../test/unit/interface/subtree.test.js
+[subtree-e2e]: ../../test/e2e/interface/subtree-cli.test.js
+[prompt-record]: ../../../skills/agent-new/assets/lib/work/prompts/record.js
+[prompt-chain]: ../../../skills/agent-new/assets/lib/work/prompts/chain.js
+[skill-journal]: ../../../skills/agent/SKILL.md
+[prompt-unit]: ../../test/unit/entry/prompt-journal.test.js
+[prompt-e2e]: ../../test/e2e/interface/prompt-journal-cli.test.js
+[reach-code]: ../../../skills/agent-new/assets/lib/foundation/state/caller.js
+[delegate-code]: ../../../skills/agent-new/assets/commands/dispatch.js
+[delegate-unit]: ../../test/unit/entry/delegate.test.js
+[delegate-e2e]: ../../test/e2e/interface/delegate-cli.test.js

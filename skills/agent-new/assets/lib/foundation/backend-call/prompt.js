@@ -1,7 +1,17 @@
-export function systemPrompt(meta) {
+// agent_engine=allow only: how to call the engine, and what the engine refuses to an agent
+// (state/caller.js ownerOnlyName). Refused by the engine, not by the sandbox. Exported so a test
+// builds its expectation from this text instead of copying it.
+export const ENGINE_CALL_PARAGRAPH = `You may run this engine yourself: node "$AGENT_TREE_ENGINE" <command> --cwd "$AGENT_TREE_PROJECT", with your address in $AGENT_TREE_ADDRESS. Look at your subtree with the subtree command. Delegate a task to a node below you with: delegate task <address> --task <slug> --cwd "$AGENT_TREE_PROJECT" (brief on stdin); the engine records who delegated it and the chain of nodes it passes through. Ask for a new node directly below you with: delegate area <address> --role "..." (optional --model, --effort, --from <address>, --reason "..."); your senior decides it with area approve <address> or area refuse <address> --reason "...", and area list shows the requests you may decide (yours and your direct children's). Ask your parent with up, and ask for limits with request-limit: both for your own node only. Nodes outside your subtree are refused for reads and for every other command that names a node. The engine refuses these to an agent: new (ask with delegate area instead), config set, limits approve, migrate (migrate --check is allowed), locks release, locks clear-git-orphan, cost acknowledge, contacts add, contacts remove, and any command with --policy. To ask for a limit change, use request-limit. A call that may outlast your shell tool's timeout: add --detach to send or delegate task, and the engine returns at once with run <id>; collect it with runs wait <id> (default 90 seconds, at most 600; exit 10 means still running, so wait again) or runs result <id>. Nothing is stopped by waiting.`;
+
+// policy.initiative 'free' swaps only the closing sentence; 'reactive' (default) is the shipped text.
+export function systemPrompt(meta, policy = {}) {
+  const initiative = policy.initiative === 'free'
+    ? "You may keep working on your own when your task needs it, and use the tree's tools when your charter or your brief says so."
+    : 'You do not act on your own initiative: you respond to an incoming message and then stop.';
   const parent = meta.parent ? meta.parent : '(no parent — your "up" is addressed to the user directly)';
   const children = (meta.children || []).length ? meta.children.join(', ') : '(none yet)';
   const contactsLine = (meta.contacts || []).length ? meta.contacts.map((c) => `${c.name} (${c.address})`).join(', ') : '(none)';
+  const engineCall = policy.agent_engine === 'allow' ? `${ENGINE_CALL_PARAGRAPH}\n\n` : '';
   const text = `You are an agent for the layer "${meta.role}". Your address in the tree: ${meta.address}.
 Your memory: charter.md (your contract and children map) and notes/ — both in
 your working directory, both yours to write. Beside them, tasks/ holds dated
@@ -39,8 +49,7 @@ message saying what and why. Not on every trivial edit — the engine commits
 after each of your turns anyway, so nothing is lost if you skip it; your own
 commits exist so the history carries your reasoning, not just timestamps.
 
-You do not act on your own initiative: you respond to an incoming message and
-then stop.`;
+${engineCall}${initiative}`;
   return text.replace(/\s+/g, ' ').trim();
 }
 

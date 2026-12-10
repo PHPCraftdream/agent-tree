@@ -5,8 +5,8 @@ import {
   assertValidName, resolveSessionFlag, isSafeShortName, shortName, args,
 } from '../../foundation/state.js';
 import {
-  readMeta, readConfig, resolveLimit, updateMeta, recomputeLedger,
-  postCallCellRetry, appendDialog, runStart, runEnd, stamp, walkMeta, foldFailedBirthCost,
+  readMeta, readConfig, resolveLimit, admitCallPolicy, updateMeta, recomputeLedger,
+  postCallCellRetry, appendDialog, runStart, runEnd, walkMeta, foldFailedBirthCost,
 } from '../../coordination/meta.js';
 import {
   acquireLock, releaseLock, releaseLockOrMarkSuspectedOrphan, markLockSuspectedOrphan,
@@ -21,11 +21,13 @@ import {
 } from '../../coordination/journal.js';
 import { cellGitOrphanSuspected, commitCell, refuseIfCellGitOrphanSuspected } from '../../foundation/git.js';
 import { callBackend } from '../../foundation/backend-call.js';
+import { recordWakePrompt } from '../../work/prompts/record.js';
+import { localDateTime } from '../../work/prompts/layout.js';
 
 export let dispatchedBrief = null;
 export function setDispatchedBrief(v) { dispatchedBrief = v; }
 
-export function wake(address, meta, messageOrThunk, { resume = true, fork = false, callKind = 'send', session = 'main', externalLock = null, onBackendOutcome = null, backendCall = callBackend, postCall = postCallCellRetry, commit = commitCell, cellGitOrphan = cellGitOrphanSuspected, settle = journalSettleFromOut, markLock = markLockSuspectedOrphan } = {}) {
+export function wake(address, meta, messageOrThunk, { resume = true, fork = false, callKind = 'send', session = 'main', externalLock = null, onBackendOutcome = null, backendCall = callBackend, postCall = postCallCellRetry, commit = commitCell, cellGitOrphan = cellGitOrphanSuspected, settle = journalSettleFromOut, markLock = markLockSuspectedOrphan, prompt = null, presetRunId = null } = {}) {
 
   assertValidName(session);
 
@@ -38,6 +40,8 @@ export function wake(address, meta, messageOrThunk, { resume = true, fork = fals
 
   const config = readConfig();
   const { value: budget, scopeAddress } = resolveLimit(address, 'budget_usd', config);
+  // Admitted before the lock, journal intent or any billed work.
+  const policy = admitCallPolicy(backendName, address, config);
 
 const sessionOpts = sess.backendOpts || {};
 
@@ -84,7 +88,9 @@ try {
     ? reserveBudget(jScope, { scopeAddress, budget, scopeLabel: scopeAddress || '(whole session)', limitHint: address })
     : journalIntent(jScope);
   message = typeof messageOrThunk === 'function' ? messageOrThunk() : messageOrThunk;
-  runId = runStart(address, { call: callKind, session, brief: dispatchedBrief });
+  // Before the backend call: a failed or killed call still leaves its prompt on record.
+  if (prompt) recordWakePrompt(address, prompt, message, { enabled: config.prompt_journal !== 'off', session });
+  runId = runStart(address, { call: callKind, session, brief: dispatchedBrief, id: presetRunId });
 
   if (onBackendOutcome) onBackendOutcome(null);
   out = backendCall(meta, message, {
@@ -93,6 +99,7 @@ try {
     backendName,
     backendOpts: sessionOpts,
     runId,
+    policy,
   });
 
   if (onBackendOutcome) onBackendOutcome(out);
@@ -225,7 +232,7 @@ if (bookkeeping.ok) {
   } else {
     try {
       const commitResult = postCall(address, 'the post-call cell commit', () =>
-        commit(address, `turn ${bookkeeping.value.ledger.calls} [${session}]: ${stamp()}`));
+        commit(address, `turn ${bookkeeping.value.ledger.calls} [${session}]: ${localDateTime(new Date())}`));
       if (!commitResult.ok) bookkeepingCause = commitResult.cause;
     } catch (commitThrew) {
 

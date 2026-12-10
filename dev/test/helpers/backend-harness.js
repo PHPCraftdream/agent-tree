@@ -24,7 +24,7 @@ const STUB_SOURCE = `// <sandbox>/assets/backends/claude.js — STUB. Never call
 import { appendFileSync } from 'node:fs';
 
 export const name = 'claude';
-export const permissionModel = 'path-scoped';
+export const permissionModel = 'path-scoped'; export const policyEnforced = ['agent_engine', 'agent_push'];
 
 function sleepSync(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
 
@@ -51,14 +51,31 @@ export function call({ resumeSessionId, message }) {
 }
 `;
 
-export function makeSandbox() {
+// A detached engine child can still be exiting while its sandbox is removed; Windows then answers EBUSY or
+// EPERM. Retry for up to half a minute instead of failing the test on a race that is not the test's subject.
+function removeSandbox(dir) {
+  const busy = new Set(['EBUSY', 'EPERM', 'ENOTEMPTY']);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (attempt >= 100 || !busy.has(error.code)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+    }
+  }
+}
+
+// gitRepo: the sandbox root becomes a git repository, the project repo the cells
+// commit into (shared git). Off by default: most tests need no commits.
+export function makeSandbox({ gitRepo = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'agent-tree-sandbox-'));
   const sandbox = {
     dir,
     agentsRoot: join(dir, '.agents'),
     engine: join(dir, 'assets', 'agent-tree.js'),
     stubLog: join(dir, 'stub-calls.jsonl'),
-    cleanup: () => rmSync(dir, { recursive: true, force: true }),
+    cleanup: () => removeSandbox(dir),
   };
   try {
     cpSync(ASSETS_SRC, join(dir, 'assets'), { recursive: true });
@@ -75,6 +92,10 @@ export function makeSandbox() {
     }
     if (!existsSync(sandbox.engine)) {
       throw new Error('engine copy missing: ' + sandbox.engine);
+    }
+    if (gitRepo) {
+      const init = spawnSync('git', ['init', '-q'], { cwd: dir, encoding: 'utf8', windowsHide: true });
+      if (init.status !== 0) throw new Error('git init of the sandbox failed: ' + init.stderr);
     }
   } catch (err) {
     sandbox.cleanup();

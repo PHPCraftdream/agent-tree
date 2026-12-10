@@ -14,6 +14,7 @@ import { join, dirname } from 'node:path';
 import {
   die, MutexTimeoutError, PostCallBookkeepingError, CELL_MUTEX_WAIT_MS,
   CONFIG_DEFAULTS, CONFIG_PATH, META_ROOT, metaDir, passportPath, dialogPath, writeJsonAtomic,
+  POLICY_KEYS, POLICY_DEFAULTS, POLICY_FORMAT, assertPolicyObject, parsePolicyArgv, assertPolicyHonored,
 } from '../../foundation/state.js';
 import { withCellMutex, withRootMutex } from '../locks-core.js';
 
@@ -178,17 +179,21 @@ export function foldFailedBirthCost(led, fb) {
 }
 
 export function readConfig() {
-  if (!existsSync(CONFIG_PATH)) return { ...CONFIG_DEFAULTS };
+  let stored = {};
   // Same guard as readMeta, same reason: an unparseable file must name
   // itself rather than surface as a raw SyntaxError from whichever command
   // read it. Atomic writes make this rare, not impossible — the file
   // predates them, and nothing stops a human from hand-editing it.
-  try {
-    return { ...CONFIG_DEFAULTS, ...JSON.parse(readFileSync(CONFIG_PATH, 'utf8')) };
-  } catch (e) {
-    return die(`Config file is corrupt and cannot be parsed: ${CONFIG_PATH}\n  ${e.message}\n`
-      + '  Delete it to fall back to session defaults, or restore it from your project history.', 1);
+  if (existsSync(CONFIG_PATH)) {
+    try {
+      stored = JSON.parse(readFileSync(CONFIG_PATH, 'utf8')) || {};
+    } catch (e) {
+      return die(`Config file is corrupt and cannot be parsed: ${CONFIG_PATH}\n  ${e.message}\n`
+        + '  Delete it to fall back to session defaults, or restore it from your project history.', 1);
+    }
   }
+  // policy merges per key: a file holding only {"initiative":"free"} keeps the other defaults.
+  return { ...CONFIG_DEFAULTS, ...stored, policy: { ...POLICY_DEFAULTS, ...assertPolicyObject(stored.policy, CONFIG_PATH) } };
 }
 
 export function writeConfig(cfg) {
@@ -217,6 +222,56 @@ export function resolveLimit(fromAddress, field, config) {
     cur = parentAddress(cur);
   }
   return { value: config[field], scopeAddress: null };
+}
+
+// Tree policy resolves like limits, per key: `own` (a birth's --policy, before
+// the node's passport exists) or the nearest ancestor passport that sets the key
+// wins; otherwise the tree default in config.policy.
+export function resolvePolicy(fromAddress, config, own = null) {
+  const policy = { ...POLICY_DEFAULTS, ...config.policy };
+  const decided = new Set();
+  const take = (overrides) => {
+    for (const key of POLICY_KEYS) {
+      if (!decided.has(key) && overrides && Object.prototype.hasOwnProperty.call(overrides, key)) {
+        policy[key] = overrides[key];
+        decided.add(key);
+      }
+    }
+  };
+  take(own);
+  for (let cur = fromAddress; cur !== null && decided.size < POLICY_KEYS.length; cur = parentAddress(cur)) {
+    const m = readMeta(cur);
+    if (m && m.policy) take(assertPolicyObject(m.policy, `the passport of "${cur}"`));
+  }
+  return policy;
+}
+
+// Every backend call admits through here, before its lock or journal intent:
+// the resolved policy, refused if the backend does not honor a relaxed key.
+export function admitCallPolicy(backendName, fromAddress, config, own = null) {
+  const policy = resolvePolicy(fromAddress, config, own);
+  assertPolicyHonored(backendName, policy);
+  return policy;
+}
+
+// `new --policy`: the node's own overrides, admitted under its parent's chain.
+export function admitPolicyAtBirth(backendName, parent, config, argv) {
+  const overrides = parsePolicyArgv(argv);
+  if (Object.keys(overrides).length) assertPolicyFormat(config);
+  return { overrides, policy: admitCallPolicy(backendName, parent, config, overrides) };
+}
+
+// A tree below POLICY_FORMAT would let an older engine silently ignore the policy,
+// so refuse. An unstamped config is format 0: fine while the tree has no node
+// (the first birth stamps it), refused once nodes exist.
+export function assertPolicyFormat(config) {
+  const older = config.format_version !== undefined
+    ? config.format_version < POLICY_FORMAT
+    : walkMeta('', 'passport.json').length > 0;
+  if (older) {
+    die(`Refused: the agent tree is format ${config.format_version ?? 0}; tree policy needs format ${POLICY_FORMAT}. `
+      + 'Run "migrate" first — an older engine would silently ignore the policy.', 1);
+  }
 }
 
 // Every address directory under _meta/ holds a passport.json plus a
@@ -328,10 +383,11 @@ export function runsAppend(address, entry) {
   try { appendFileSync(runsPath(address), JSON.stringify(entry) + '\n'); } catch { /* unwritable meta dir */ }
 }
 
-export function runStart(address, { call, session, brief }) {
+// `id`: a detached call's run id, allocated by the process that started it (see wake/detach.js).
+export function runStart(address, { call, session, brief, id: presetId = null }) {
   // pid + start instant: unique, since the engine is one call per process,
   // and readable by a human matching a line against a shell job.
-  const id = `${process.pid}-${Date.now()}`;
+  const id = presetId || `${process.pid}-${Date.now()}`;
   runsAppend(address, { run: id, ev: 'start', t: new Date().toISOString(), call, session, brief: brief || null, pid: process.pid });
   return id;
 }

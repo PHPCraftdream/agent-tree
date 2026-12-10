@@ -16,6 +16,12 @@ import { cellGitOrphanSuspected, cellGitOrphanSuspectedPath, cellGitOrphanActive
 export function lockEntries(address) {
   const legacy = pathJoin(metaDir(address), 'lock.json');
   if (existsSync(legacy)) { try { unlinkSync(legacy); } catch { /* raced gone */ } }
+  return lockEntriesReadOnly(address);
+}
+
+// The same scan with no side effects. Use it wherever a check must leave the
+// tree untouched (migrate's refusal path).
+export function lockEntriesReadOnly(address) {
   const out = [];
   // Round 18 (review P2, half): the cell-level git-suspected-orphan marker
   // (git.js's fail-closed "a git tree-kill could not be confirmed — the
@@ -198,9 +204,10 @@ export function rootLockGuardEntries() {
 // gets the same force-clear-to-recover wording suspectedOrphanDie uses.
 // Round 18: a gitOrphanSuspected row (the cell-level git-suspected-orphan
 // marker) is checked FIRST — its remedy is deleting the marker file, never
-// `locks release --force`, which cannot clear it.
-export function busyLabel(address) {
-  const parts = lockEntries(address).map((e) => e.gitOrphanSuspected
+// `locks release --force`, which cannot clear it. `entries` defaults to the
+// listing that deletes legacy lock.json; read-only callers pass lockEntriesReadOnly().
+export function busyLabel(address, entries = lockEntries(address)) {
+  const parts = entries.map((e) => e.gitOrphanSuspected
     ? `git-suspected-orphan cell: an earlier git supervisor tree-kill could not be confirmed — a process may still be mutating this cell's files, and every send/up/relay/compact/session new on it is refused (active marker${e.paths.length === 1 ? '' : 's'}: ${e.paths.join(', ')}); clear (only after confirming it is really gone): locks clear-git-orphan ${address} --force`
     : e.guard
     ? `stranded reclaim guard on ${e.session} (pid ${e.pid == null ? '?' : e.pid}) — wedges reclaims of this path; clear: locks release ${address} ${e.session} --force`

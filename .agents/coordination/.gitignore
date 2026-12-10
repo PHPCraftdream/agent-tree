@@ -1,0 +1,7 @@
+.rush/
+.crush/
+.codex/
+.gemini/
+.opencode/
+.dsh/
+*.tmp-*

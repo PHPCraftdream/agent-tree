@@ -19,7 +19,12 @@ npm run test:coverage
 npm run check:tests
 npm run check:embedded
 npm run check:structure
+npm run check:artifacts
 ```
+
+`check:artifacts` (also run by `npm test`) checks tracked files for drift: command
+table vs dispatcher, dead links, npm references, machine-specific paths, tree
+format and skill registry. Exceptions are listed in `dev/scripts/artifacts-allowlist.js`.
 
 Tests are discovered recursively under `dev/test/` by the `*.test.js` suffix;
 there is no separate registration list. Put unit tests in `dev/test/unit/`,
@@ -63,8 +68,7 @@ tool-data directories at the repository root.
   contains CLI, scope, bundled source, sentinel/ownership, filesystem, and
   install/inspect/doctor logic.
 - `dev/scripts/` contains test discovery and repository checks; tests live under
-  `dev/test/`. `dev/archive/system-install.zip` and the design notes in
-  `dev/docs/design/` are historical references.
+  `dev/test/`. The design notes in `dev/docs/design/` are historical references.
 - `dev/docs/knowledge/` has one page per area (coordination, backend, tests):
   invariants, traps, decisions, and how to check a change. Read the page before
   changing that area and update it with the change; its README lists the rules.
@@ -104,10 +108,48 @@ has been empirically verified.
   change, and find the mechanism rather than raising a timeout blindly.
 - Run `npm test` and `npm run check:structure`; run `npm run test:coverage` on
   Node 22 or later. Process tests that kill process trees are Windows-specific.
+- On a CPU-capped machine, parallel test files can make deadline-based process tests
+  miss their deadlines (confirmed for two files; see `dev/docs/knowledge/tests.md`).
+  Run the suite one file at a time with `capc 10 npm run test:serial` (Node 20.10 or later).
 - Update the matching page in `dev/docs/knowledge/` when you change an invariant,
   a platform behavior, a timing, or a gate.
 - Do not add dependencies, lockfiles, machine-specific paths, or secrets.
 - Do not bump versions or publish; releases are the maintainer's decision.
 - Contributions are dual licensed under MIT OR Apache-2.0, as stated in the README.
+- Branch names start with `feature/`, `bugfix/` or `dev/`; no other prefix is used.
 - Commit messages follow `type(scope): summary` (for example `fix(budget): ...`).
 - Report suspected vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
+
+## Working from the stable engine copy
+
+The project's own agent tree runs from a frozen copy of the engine: the worktree
+`worktrees/engine-stable` on branch `dev/engine-stable`. Commits on `main` or in feature
+worktrees reach that copy only when it is promoted:
+
+```sh
+npm run promote                        # dry run: runs the checks, prints the plan, changes nothing
+npm run promote -- --apply             # fast-forward dev/engine-stable, verify, tag stable/YYYY-MM-DD-HH-MM-SS
+npm run promote -- --apply --migrate   # also run migrate when the new engine reports one is needed
+npm run promote -- --rollback --apply  # move dev/engine-stable back to the previous stable/* tag
+```
+
+`--to <commit>` promotes a commit other than `main`. Promotion refuses a dirty stable worktree or
+main checkout, a target that is not a fast-forward, live locks (read from the current stable engine
+with `locks list --json`), and a tree newer than the engine. Before anything moves, promotion runs
+`dev/scripts/artifacts.js` (the candidate's own copy) on the candidate; any finding refuses the
+promotion (dry run too) and prints the first ten findings with the count. The check runs in the main
+checkout, so the candidate must be that checkout's HEAD: a target that is not HEAD is refused, which
+includes `main` while the main checkout sits on another branch. `--rollback` skips the artifact check, so a rollback stays
+possible while the tree is red. `--rollback` applies the same live-lock
+refusal, and the same format check against the earlier engine. The tree's data stays in `.agents/`.
+
+Branch prefixes: `feature/` for new behavior, `bugfix/` for fixes, `dev/` for a layer's maintenance
+branch (for example `dev/engine-stable`, the stable engine copy).
+
+## Developing with the agent tree
+
+Maintainers who develop this project with its own agent tree follow the working
+rules in section 8 of the [integration guide](../skills/agent/references/integration.md):
+one worktree and branch per task, a written brief per task, nodes that write only
+in their worktree, a serial suite run under a CPU cap, and a status note after each
+merge.

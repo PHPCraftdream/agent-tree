@@ -1,45 +1,50 @@
 # Tests infrastructure
 
 This page describes the current test runner and its guardrails, not product behavior. Read
-[Contributing](../../../.github/CONTRIBUTING.md#L9-L45) first for repository-wide Node, check, and structure expectations.
+[Contributing](../../../.github/CONTRIBUTING.md#L9-L50) first for repository-wide Node, check, and structure expectations.
 
 Source baseline: `main` at `c882d71`; this worktree was at `07085fc`, so some linked lessons describe later changes.
 
 ## Entry points and discovery
 
-Package scripts map `test`, `test:unit`, `test:e2e`, `test:coverage`, and `check:tests` to
-`dev/scripts/tests.js`; the other checks invoke `check-embedded-src.js` and `structure.js`
-([package.json](../../../package.json#L24-L32)). CI runs full coverage, the test inventory, embedded
-source, and structure checks on pushes to `main`, pull requests, and manual dispatch. Its matrix is
+Package scripts map `test`, `test:unit`, `test:e2e`, `test:coverage`, `test:serial`, and `check:tests`
+to `dev/scripts/tests.js`; the other checks invoke `check-embedded-src.js` and `structure.js`
+([package.json](../../../package.json#L24-L34)). CI runs full coverage, the test inventory, embedded
+source, structure, and artifact checks on pushes to `main`, pull requests, and manual dispatch. Its matrix is
 Ubuntu/Windows × Node 18.17.0/20/22/24, with a 30-minute job timeout
-([CI](../../../.github/workflows/ci.yml#L3-L30)). Configuration is not evidence that a job passed.
+([CI](../../../.github/workflows/ci.yml#L3-L31)). Configuration is not evidence that a job passed.
 
 There is no registration list: discovery recursively sorts files, rejects symlinks, and selects
 paths ending exactly in `.test.js` ([files.js](../../scripts/files.js#L4-L14)). The default runner
 selects all of `dev/test/`; `--unit` and `--e2e` select only their respective subtrees. Thus the
 process tree and top-level `smoke.test.js` are omitted from either scoped run
-([tests.js](../../scripts/tests.js#L6-L18), [smoke](../../test/smoke.test.js#L20-L56)).
+([tests.js](../../scripts/tests.js#L6-L39), [smoke](../../test/smoke.test.js#L20-L56)).
 `--list` prints the inventory without launching the runner. Unknown options, empty scope, and
-combined `--unit` + `--e2e` are errors. The runner launches the current Node executable with
-`--test`, discovered files, inherited stdio/environment, and returns the child's exit code (or 1
-for a null code) ([tests.js](../../scripts/tests.js#L8-L18), [launch](../../scripts/tests.js#L29-L47)).
+combined `--unit` + `--e2e` are errors; so is `--serial` on Node older than 20.10 unless `--list` is
+also given. `--serial` adds `--test-concurrency=1` (one file at a time) and combines with the scope
+and coverage options. The runner launches the current Node executable with `--test`, discovered
+files, inherited stdio/environment, and returns the child's exit code (or 1 for a null code)
+([tests.js](../../scripts/tests.js#L22-L30), [launch](../../scripts/tests.js#L41-L49)).
+`npm run promote` (`dev/scripts/promote.js`) is not a test; it moves the stable engine copy, and first runs the artifact check on the main checkout HEAD (the candidate), refusing with up to ten findings. Rollback skips that check on purpose. See
+[Contributing](../../../.github/CONTRIBUTING.md#working-from-the-stable-engine-copy).
 
-Unit tests are under `dev/test/unit/`, CLI workflow tests under `dev/test/e2e/`, and real-engine
-child-process scenarios under `dev/test/process/`. E2E and process fixtures use local stub
-backends and temporary projects; contributor guidance forbids testing against a user's agent tree
-or invoking a paid backend ([Contributing](../../../.github/CONTRIBUTING.md#L24-L31),
+Unit tests live in `dev/test/unit/`, CLI workflows in `dev/test/e2e/`, real-engine child processes
+in `dev/test/process/`. E2E and process fixtures use stub backends and temporary projects; testing
+against a user's agent tree or a paid backend is forbidden ([Contributing](../../../.github/CONTRIBUTING.md#L29-L36),
 [process README](../../test/process/README.md#L1-L16)).
+
+`npm run check:artifacts` (`dev/scripts/artifacts.js`) checks `git ls-files` for command-table rows against the dispatcher, relative links and `#L` ranges, `npm run` names, drive and home paths, tree migration steps, the skill registry, and that the dispatcher's unknown-command message lists exactly the switch commands. Agent memory under `.agents/` is split rule by rule: task briefs (`.agents/**/tasks/*`, verbatim router messages) skip the prose rules (relative links, `#L` ranges, `npm run` names); charters and notes keep those rules; the drive and home path rule applies to every tracked file, briefs included. `npm test` runs the same functions on the real repository (`dev/test/unit/tooling/artifacts.test.js`); exceptions are in `dev/scripts/artifacts-allowlist.js`.
 
 ## Coverage and static checks
 
 The declared minimum is Node >=18.17.0. Coverage always requests Node's experimental coverage;
 only Node 22+ receives include patterns for `skills/**/*.js`, `dev/scripts/*.js`, and
 `installer/lib/**/*.js`. Only an unscoped full run also applies 100% line and function thresholds
-([package.json](../../../package.json#L43-L45), [tests.js](../../scripts/tests.js#L19-L25)). CI runs
+([package.json](../../../package.json#L44-L46), [tests.js](../../scripts/tests.js#L31-L37)). CI runs
 coverage on each configured Node version, but Node 18/20 do not receive those include patterns or
 thresholds. Branch coverage is reported separately; `installer/bin/` and embedded worker strings
 are outside the documented coverage set ([CI](../../../.github/workflows/ci.yml#L20-L29),
-[Contributing](../../../.github/CONTRIBUTING.md#L33-L39)).
+[Contributing](../../../.github/CONTRIBUTING.md#L38-L44)).
 
 `check:embedded` parses JavaScript stored in string arrays, which ordinary source parsing cannot
 inspect. Both Git supervisor and Claude worker are required targets; missing, malformed, or
@@ -78,12 +83,11 @@ clean CI ([structure.js](../../scripts/structure.js#L6-L32),
 [b289c031](https://github.com/PHPCraftdream/agent-tree/commit/b289c0318190c56694fd5c77865eca3240e4db42),
 [c532e427](https://github.com/PHPCraftdream/agent-tree/commit/c532e427f1c8158f96d6feb7496527e537caacb4)). Only folders and code files
 are counted, so a root-level license or doc file needs no free slot
-([Contributing](../../../.github/CONTRIBUTING.md#L41-L45)).
+([Contributing](../../../.github/CONTRIBUTING.md#L46-L50)).
 
 ## Protection / focused checks
 
-These focused tests protect tooling contracts; this is a map of assertions, not a claim that any
-check was run for this page.
+Focused tests protect tooling contracts; this maps assertions, not runs.
 
 - [runner.test.js](../../test/unit/tooling/runner.test.js#L19-L32) protects discovery/scope and
   invalid-option behavior; [lines 34–64](../../test/unit/tooling/runner.test.js#L34-L64) protect
@@ -93,6 +97,7 @@ check was run for this page.
   cover root-only exclusions, deterministic discovery, symlinks, and command results.
 - [embedded.test.js](../../test/unit/tooling/embedded.test.js#L10-L45) protects parsing failures,
   required production targets, and checking both embedded workers.
+- [promote.test.js](../../test/unit/tooling/promote.test.js) uses a fake git/engine runner (no real repository): every `npm run promote` refusal, lock statuses, format gate before any move, the artifact gate (findings, ten-line cap, `--to` rule, no tag on refusal), rollback target and its live-lock refusal, and the rollback exemption from the artifact check.
 - [cli.test.js](../../test/unit/tooling/cli.test.js#L9-L21) protects that development command
   entrypoints invoke their checked implementations and return expected output.
 - [process-cleanup.test.js](../../test/process/accounting/process-cleanup.test.js#L37-L53) covers
@@ -115,7 +120,7 @@ cases requiring native Windows mechanisms need Windows evidence
 Windows-only guards are per case, not a blanket suite switch. Some assertions depend on Windows
 mechanisms that a POSIX fixture cannot exercise. The Claude hijack case proves actual `cmd.exe`
 cwd-before-PATH lookup of a planted `.cmd`, then proves the PATH-resolved executable wins
-([claude-exe-hijack.test.js](../../test/unit/backend/claude-exe-hijack.test.js#L29-L60)). A POSIX shell
+([claude-exe-hijack.test.js](../../test/unit/backend/claude/claude-exe-hijack.test.js#L29-L60)). A POSIX shell
 or fake resolver cannot establish that Windows `cmd.exe` behavior.
 
 Likewise, Git taskkill cases use native Windows binaries as fixtures: Robocopy as a deliberately
@@ -129,7 +134,7 @@ There is a specific sysdir caveat: its Git supervisor assertion skips off Window
 case is not skipped ([runtime.sysdir-resolution.test.js](../../test/process/kill-tree/runtime.sysdir-resolution.test.js#L74-L90),
 [Git supervisor case](../../test/process/kill-tree/runtime.sysdir-resolution.test.js#L154-L177)). The embedded worker
 branches to `taskkill` on `win32`, but otherwise calls `process.kill(-pid, 'SIGKILL')`
-([worker-src.js](../../../skills/agent-new/assets/backends/claude/worker-src.js#L80-L105)).
+([worker-src.js](../../../skills/agent-new/assets/backends/shared/worker-src.js#L81-L106)).
 So a non-Windows run of that case exercises the portable harness, not Windows loader-derived
 taskkill resolution; the actual Git/taskkill behavior still needs Windows evidence. This is a
 source-level limitation, not a claim about observed CI results.
@@ -209,8 +214,8 @@ bounded/dead process behavior ([commit](https://github.com/PHPCraftdream/agent-t
   `claude.EXE` and missed the lowercase fixture on Linux
   ([839e96f](https://github.com/PHPCraftdream/agent-tree/commit/839e96fe49aa752b55171a7a638b74a8181a148c),
   [executable-fixture fix](https://github.com/PHPCraftdream/agent-tree/commit/869dfb314e4b11bc2cd6f61b5b1c1c8f14485550),
-  [resolver](../../../skills/agent-new/assets/backends/claude/resolve-exe.js#L19-L34),
-  [test](../../test/unit/backend/claude-units.test.js#L100-L116)).
+  [resolver](../../../skills/agent-new/assets/backends/shared/resolve-exe.js#L17-L36),
+  [test](../../test/unit/backend/claude/claude-units.test.js#L100-L116)).
 - **CRLF patch anchors:** with `autocrlf`, an LF multiline anchor matched zero times in sandbox `orphan.js`.
   Normalize CRLF to LF before `patchOnce`
   ([07085fc](https://github.com/PHPCraftdream/agent-tree/commit/07085fccbc365643dd99f189e2454175298e8b7b),
@@ -229,11 +234,11 @@ bounded/dead process behavior ([commit](https://github.com/PHPCraftdream/agent-t
   actual `.agents/_meta/a/locks/main.json`, making “released” assertions vacuous. Negative assertions
   need real expected paths and the preconditions that make them meaningful
   ([commit](https://github.com/PHPCraftdream/agent-tree/commit/fc9e2a71c1f601f014064706a18b493c848fe6ed),
-  [corrected test](../../test/unit/backend/claude-orphan-verdict.test.js#L73-L83)). `b209379` requires
+  [corrected test](../../test/unit/backend/claude/claude-orphan-verdict.test.js#L73-L83)). `b209379` requires
   forgetting/consuming the PID after confirmed death and forbids any later signal, including in
   `finally`, to avoid signaling a reused PID
   ([commit](https://github.com/PHPCraftdream/agent-tree/commit/b209379b8dd607410a05b1c0d076b791c6a86c98),
-  [watchdog test](../../test/unit/backend/claude-watchdog.test.js#L301-L318)).
+  [watchdog test](../../test/unit/backend/claude/claude-watchdog.test.js#L301-L318)).
 - **New discovery changes structure headroom:** [c882d71](https://github.com/PHPCraftdream/agent-tree/commit/c882d71c2fbc75cbf82d6f07d0e791e0164452c6)
   adds a budget-estimate regression test; `dev/test/unit/core/` now has seven immediate children,
   its structure limit. Restructure the existing subtree rather than adding an eighth sibling
@@ -244,12 +249,14 @@ A stale comment remains: the post-call file says “300000ms leaves real headroo
 timeout is 900,000ms ([comment and value](../../test/process/postcall/postcall-birth-session-compact.test.js#L94-L102)).
 Trust the executable timeout until the comment is corrected.
 
-The process README recommends that separate process files never run in parallel, and documents
-`node --test <file>` plus the sequential Windows `capc 10` wrapper
-([README](../../test/process/README.md#L18-L23)). Treat this as a diagnostic/run recommendation,
-not a statement that the default full-suite runner serializes files: `tests.js` invokes Node with
-`--test` and discovered file arguments, with no explicit `--test-concurrency=1`
-([runner](../../scripts/tests.js#L18-L35)).
+The process README recommends that process files never run in parallel and documents the
+sequential `capc 10` wrapper ([README](../../test/process/README.md#L18-L23)). The default `npm test`
+does not serialize files ([runner](../../scripts/tests.js#L6-L39)); `npm run test:serial` adds
+`--test-concurrency=1` ([serial](../../scripts/tests.js#L22-L30)). Recorded `capc 10` runs (not
+repeated here) confirm the parallel-files mechanism for exactly two files: `accounting/process-cleanup`
+passes alone in 1.9 s but takes 22 s and fails in-suite; `kill-tree/runtime.p3-polish` passes alone in
+80 s but takes 628 s and fails in-suite. Every other deadline-based failure is unknown until a serial
+run says otherwise.
 
 ## Historical limits and documented commands
 
@@ -266,7 +273,7 @@ partial cases, so this is an incomplete recovery inventory rather than an exhaus
 
 Documented verification commands (not run for this page) are `npm test`, `npm run test:unit`,
 `npm run test:e2e`, `npm run test:coverage`, `npm run check:tests`, `npm run check:embedded`, and
-`npm run check:structure` ([Contributing](../../../.github/CONTRIBUTING.md#L12-L22)). For slow/load-sensitive
+`npm run check:structure`, `npm run check:artifacts` ([Contributing](../../../.github/CONTRIBUTING.md#L12-L22)). For slow/load-sensitive
 work, run one process file at a time; process files can take about 200 seconds, and compact
 includes roughly 100 seconds of timeout/retry work ([process README](../../test/process/README.md#L18-L23)).
 The commands below are documentation only; do not run them as part of editing this page:
@@ -276,17 +283,17 @@ npm run test:coverage
 node --test dev/test/process/postcall/postcall-birth-session-compact.test.js
 node --test dev/test/process/kill-tree/lib-git.kill-confirmation.test.js
 node --test dev/test/process/kill-tree/runtime.p3-polish.test.js
-# Windows CPU-capped alternative, one file at a time:
+# Windows CPU-capped alternatives, one file at a time:
 capc 10 node --test dev/test/process/postcall/postcall-birth-session-compact.test.js
+capc 10 npm run test:serial
 ```
 
 This page's research did not execute tests, builds, linters, or CI. Configuration and commit
-messages are source/history evidence, not new pass claims ([Contributing](../../../.github/CONTRIBUTING.md#L69-L72),
-[CI](../../../.github/workflows/ci.yml#L12-L30)).
+messages are source/history evidence, not new pass claims ([Contributing](../../../.github/CONTRIBUTING.md#L74-L77),
+[CI](../../../.github/workflows/ci.yml#L12-L31)).
 
 ## Maintenance
 
 When runner behavior, test paths, coverage flags, workflow matrix, cleanup, or timing budgets
-change, update this page with source line links and relevant commit rationale. Recheck scoped
-selection, Windows skip granularity, and history-based statements against current code; keep
-historical design notes labeled non-normative.
+change, update this page with source line links and commit rationale. Recheck scoped selection,
+Windows skip granularity, and history-based statements; keep design notes labeled non-normative.

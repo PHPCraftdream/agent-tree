@@ -10,8 +10,8 @@
 //    miss: `send --task Some-Name` writes `...-some-name.md`, and the
 //    IDENTICAL casing `--task-resume Some-Name` / `task done Some-Name` used
 //    to miss it.
-// 3. COMMAND_FLAGS.cost is per-subcommand (plain `cost` and `cost acknowledge`
-//    refuse --json; `cost unresolved --json` keeps working), and a birth
+// 3. COMMAND_FLAGS.cost is per-subcommand (`cost acknowledge` refuses --json;
+//    plain `cost` and `cost unresolved` accept it), and a birth
 //    under a RETIRED parent refuses up front (exit 6) instead of succeeding
 //    into a child whose every `up` would be refused.
 // 4. gitCell bounds every invocation (AT_GIT_TIMEOUT_MS) and pins its own
@@ -144,13 +144,13 @@ describe('agent-tree runtime: round 16 P3 polish', { timeout: 900000 }, () => {
     }
   });
 
-  it('cost flags are per-subcommand: bare cost and cost acknowledge refuse --json; cost unresolved --json still works', async () => {
+  it('cost flags are per-subcommand: cost and cost unresolved accept --json; cost acknowledge refuses it', async () => {
     const sb = makeSandbox();
     try {
       assert.equal(runEngine(sb.dir, ['new', 'a', '--role', 'r'], { stdin: '' }).status, 0);
       const bare = runEngine(sb.dir, ['cost', '--json'], { stdin: '' });
-      assert.equal(bare.status, 1);
-      assert.match(plain(bare.stderr), /Unknown flag --json for "cost"/);
+      assert.equal(bare.status, 0, bare.stderr);
+      JSON.parse(bare.stdout);
 
       const ack = runEngine(sb.dir, ['cost', 'acknowledge', 'xyz', '--json'], { stdin: '' });
       assert.equal(ack.status, 1);
@@ -188,7 +188,7 @@ describe('agent-tree runtime: round 16 P3 polish', { timeout: 900000 }, () => {
   });
 
   it('gitCell skips a repo-configured pre-commit hook via -c core.hooksPath= (probe proves the hook really fires)', async () => {
-    const sb = makeSandbox();
+    const sb = makeSandbox({ gitRepo: true });
     try {
       const hooksDir = join(sb.dir, 'hooks');
       mkdirSync(hooksDir, { recursive: true });
@@ -215,7 +215,7 @@ describe('agent-tree runtime: round 16 P3 polish', { timeout: 900000 }, () => {
 
       // Vacuity probe: the SAME commit with the hook active fails through the
       // hook — proving the engine's fast commit above really skipped it.
-      const probe = gitIn(sb, ['-C', cell, 'commit', '--allow-empty', '-m', 'hook-probe'], env);
+      const probe = gitIn(sb, ['-C', cell, '-c', 'user.name=probe', '-c', 'user.email=probe@example.invalid', 'commit', '--allow-empty', '-m', 'hook-probe'], env);
       assert.notEqual(probe.status, 0);
       assert.match(probe.stderr, /HOOK-FIRED/);
       assert.ok(!gitIn(sb, ['-C', cell, 'log', '--oneline'], env).stdout.includes('hook-probe'));
@@ -225,7 +225,7 @@ describe('agent-tree runtime: round 16 P3 polish', { timeout: 900000 }, () => {
   });
 
   it('gitCell fails fast past AT_GIT_TIMEOUT_MS on a slow clean filter, and the filter process is CONFIRMED dead before cleanup (no leaked descendant)', async () => {
-    const sb = makeSandbox();
+    const sb = makeSandbox({ gitRepo: true });
     const pidfile = join(sb.dir, 'filter-pid.txt');
     let filterPid = null;
     let filterRef = null;
@@ -261,7 +261,8 @@ describe('agent-tree runtime: round 16 P3 polish', { timeout: 900000 }, () => {
       filterRefs.push(filterRef);
       assert.equal(birth.status, 0, birth.stderr); // bookkeeping failure is loud but NOT fatal
       assert.ok(dt < 80000, `birth took ${dt}ms — git was not bounded`);
-      assert.match(plain(birth.stderr), /git add failed while staging the initial commit/);
+      // The shared-git wording: the add of the cell path, named with its cell, not the old per-cell init step.
+      assert.match(plain(birth.stderr), /commitCell\("a"\): git add -A failed/);
       // Normally CONFIRMED; on a loaded machine taskkill itself can race and
       // report failure even though the target is already gone (runner.js's own
       // comment: "node startup and taskkill latency on a loaded machine").

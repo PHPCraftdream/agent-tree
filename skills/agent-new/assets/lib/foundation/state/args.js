@@ -2,6 +2,7 @@ import { writeFileSync, renameSync } from 'node:fs';
 import { join, resolve as pathResolve } from 'node:path';
 import { discoverBackends } from './registry.js';
 import { EngineDie, die } from './errors.js';
+import { POLICY_DEFAULTS } from './policy.js';
 export { EngineDie, die } from './errors.js';
 
 // command/sub read here, ahead of their COMMAND_FLAGS-adjacent home below,
@@ -46,7 +47,12 @@ export const CELL_MUTEX_STALE_MS = 2 * 60 * 1000;
 // the spend cap is opt-in (`config set --budget N`, or `--budget N` on `new`).
 // null means "no cap" everywhere it's read — never treat as 0 (refuses every
 // call).
-export const CONFIG_DEFAULTS = { depth_max: 4, fanout_max: 6, budget_usd: null, hand_worker: 'hl' };
+// policy: tree-wide agent permissions (state/policy.js). Nodes may override per key at birth.
+// cell_commits: `current` commits each cell to the project repo's checked-out branch; `off` never touches it.
+// prompt_journal: `on` copies every prompt sent through the tree into each chain cell's prompts/ folder; `off` writes none.
+export const CONFIG_DEFAULTS = { depth_max: 4, fanout_max: 6, budget_usd: null, hand_worker: 'hl', policy: { ...POLICY_DEFAULTS }, cell_commits: 'current', prompt_journal: 'on' };
+export const CELL_COMMITS_VALUES = Object.freeze(['current', 'off']);
+export const PROMPT_JOURNAL_VALUES = Object.freeze(['on', 'off']);
 export const LIMIT_FIELDS = ['depth_max', 'fanout_max', 'budget_usd'];
 
 // withMutexAt fail-closed timeout, TYPED: same message/exit code 7 as before
@@ -177,17 +183,29 @@ export const args = parseArgs(process.argv.slice(3));
 // the command is also valid with no subcommand (cost's bare summary form). A
 // new subcommand = one more key; a new plain command = one more flat list.
 export const COMMAND_FLAGS = {
-  new: ['role', 'model', 'effort', 'backend', 'backend-opt', 'from', 'depth-max', 'fanout-max', 'budget'],
-  send: ['task', 'task-resume', 'task-file', 'task-var', 'reason', 'session'],
-  up: ['session'],
-  relay: ['to', 'session'],
-  tree: [],
-  status: [],
-  log: ['n'],
-  cost: { '': [], unresolved: ['json'], acknowledge: ['cost', 'unknown-accepted'] },
+  new: ['role', 'model', 'effort', 'backend', 'backend-opt', 'policy', 'from', 'depth-max', 'fanout-max', 'budget'],
+  // detach / run-detached: `--detach` starts the call in the background (lifecycle/wake/detach.js);
+  // `run-detached` is the child's internal switch, not a user flag.
+  send: ['task', 'task-resume', 'task-file', 'task-var', 'reason', 'session', 'json', 'detach', 'run-detached'],
+  up: ['session', 'json'],
+  relay: ['to', 'session', 'json'],
+  delegate: {
+    task: ['task', 'task-var', 'session', 'json', 'detach', 'run-detached'],
+    area: ['role', 'model', 'effort', 'from', 'reason', 'backend', 'backend-opt', 'json'],
+  },
+  area: {
+    list: ['json'],
+    approve: ['model', 'effort', 'backend', 'backend-opt'],
+    refuse: ['reason'],
+  },
+  tree: ['json'],
+  subtree: ['depth', 'knowledge', 'lines', 'json'],
+  status: ['json'],
+  log: ['n', 'json'],
+  cost: { '': ['json'], unresolved: ['json'], acknowledge: ['cost', 'unknown-accepted'] },
   config: {
     get: [],
-    set: ['depth-max', 'fanout-max', 'budget', 'hand-worker'],
+    set: ['depth-max', 'fanout-max', 'budget', 'hand-worker', 'policy', 'cell-commits', 'prompt-journal'],
   },
   contacts: {
     add: ['name', 'peer'],
@@ -216,7 +234,11 @@ export const COMMAND_FLAGS = {
     resolve: [],
     done: [],
   },
-  runs: ['n', 'json'],
+  // A flat list on purpose: `runs <address>` must still reach a ledger of an address with no
+  // passport (a failed birth), which a nested subcommand table would refuse. `--timeout` belongs to
+  // `runs wait` only and is refused elsewhere by the dispatcher.
+  runs: ['n', 'json', 'timeout'],
+  migrate: ['check'],
 };
 export const GLOBAL_FLAGS = ['cwd', 'agents-root'];
 

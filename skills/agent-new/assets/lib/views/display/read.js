@@ -13,6 +13,7 @@ import {
 import { withConfigMutex, tokenPid, withCellMutex } from '../../coordination/locks-core.js';
 import { lockEntries, rootLockGuardEntries, busyLabel, sessionBusyLabel } from '../locks-display.js';
 import { readMeta, updateMeta, readConfig, writeConfig, segCount, walkMeta, stamp, runsPath, readRuns, foldFailedBirthCost } from '../../coordination/meta.js';
+import { inSubtree } from '../../foundation/state.js';
 import {
   journalEntryTaints, withJournalMutex, journalEntries, warnJournalCorruption, journalCorruption,
   nodeOrphanUnknownCount, rootOrphanUnknownCount, failedBirthKnownCost, replayPendingSettlements,
@@ -25,6 +26,7 @@ import {
   writeTaskBriefLocked, composeBrief, listTaskBriefs, resolveTaskFile, assertNoOpenSlugClash,
 } from '../../work/tasks.js';
 import { sessionNew, sessionClose } from '../../lifecycle/session-lifecycle.js';
+import { jsonRequested, emitJson, exchangeRecord } from '../json.js';
 
 let journalEntriesForDisplay = journalEntries;
 
@@ -34,7 +36,10 @@ export function setReadDisplayDepsForTests({ journalEntries: readJournal = journ
   return () => { journalEntriesForDisplay = previous; };
 }
 
-export function cmdTree() {
+// `scope` (an agent's own node): lists that subtree when no address is given (dispatcher sets it).
+export function cmdTree({ scope = null } = {}) {
+  const json = jsonRequested(args);
+  const say = json ? () => {} : (line) => console.log(line);
   // Drain the settlement outbox before the journal read below (round 16):
   // the figures this command prints are journal-derived, so a stranded
   // settlement must land first — in an unbudgeted tree nothing else
@@ -42,8 +47,11 @@ export function cmdTree() {
   // sidecar for the next replay point and the read below still degrades
   // safely under a live mutex.
   replayPendingSettlements();
-  const root = args._[0] || null;
+  const root = scope || args._[0] || null;
   const all = walkMeta().filter((a) => !root || a === root || a.startsWith(root + '/'));
+  let rootFb = { calls: 0, cost: 0 };
+  let rootOrphans = 0;
+  let degraded = false;
   if (all.length === 0) {
     // Round 19 (review P2-4): a root-level failed birth is exactly the
     // scenario with NO passport — so an empty tree is when it is MOST
@@ -64,21 +72,25 @@ export function cmdTree() {
         // Same degrade posture as the non-empty path below: the journal
         // mutex is held by a concurrent section — show nothing journal-
         // derived rather than failing the whole cold `tree`.
+        degraded = true;
       }
       if (journal) {
         const liveAddresses = new Set(walkMeta());
-        const rootFb = failedBirthKnownCost(null, journal, liveAddresses);
+        rootFb = failedBirthKnownCost(null, journal, liveAddresses);
         if (rootFb.calls > 0) {
-          console.log(`(+${rootFb.calls} root-level failed birth${rootFb.calls === 1 ? '' : 's'} priced in the journal at $${rootFb.cost.toFixed(4)} — no passport exists to attach them to)`);
+          say(`(+${rootFb.calls} root-level failed birth${rootFb.calls === 1 ? '' : 's'} priced in the journal at $${rootFb.cost.toFixed(4)} — no passport exists to attach them to)`);
         }
-        const rootOrphans = rootOrphanUnknownCount(journal);
+        rootOrphans = rootOrphanUnknownCount(journal);
         if (rootOrphans > 0) {
-          console.log(`(root-level failed births with unknown cost: ${rootOrphans} — tree-wide budget caps can no longer be trusted)`);
+          say(`(root-level failed births with unknown cost: ${rootOrphans} — tree-wide budget caps can no longer be trusted)`);
         }
-        if (rootFb.calls > 0 || rootOrphans > 0) return;
       }
     }
-    console.log('(no agents yet)');
+    if (json) {
+      emitJson({ root, nodes: [], root_failed_births: { calls: rootFb.calls, cost_usd: rootFb.cost }, root_unknown_orphans: rootOrphans, journal_degraded: degraded });
+    } else if (rootFb.calls === 0 && rootOrphans === 0) {
+      console.log('(no agents yet)');
+    }
     return;
   }
   // Display-only journal read (same reasoning as printSendResult): under
@@ -90,6 +102,7 @@ export function cmdTree() {
     journal = journalEntriesForDisplay(); // one read for every node's figures + orphan flags + the root line
   } catch (e) {
     if (!(e instanceof MutexTimeoutError)) throw e;
+    degraded = true;
     console.error("[agent-tree] couldn't read the cost journal (the journal mutex is still held by a concurrent section) — showing passport-mirror ledgers only; the per-node figures and orphan flags are temporarily journal-unavailable. The tree itself is unaffected.");
   }
   if (journalCorruption) warnJournalCorruption();
@@ -99,6 +112,7 @@ export function cmdTree() {
   // sibling outside a `tree <root>` scope must never be mistaken for a
   // failed birth of that root.
   const liveAddressesAll = new Set(walkMeta());
+  const nodes = [];
   for (const addr of all) {
     const meta = readMeta(addr);
     const depth = segCount(addr) - (root ? segCount(root) : 0);
@@ -129,27 +143,65 @@ export function cmdTree() {
     const orphanCount = journal ? nodeOrphanUnknownCount(addr, journal) : 0;
     const orphanFlag = orphanCount > 0 ? `+orphan(${orphanCount})` : '';
     const birthFlag = folded.failedBirthCalls > 0 ? `+birth(${folded.failedBirthCalls}:$${folded.failedBirthCost.toFixed(4)})` : '';
-    console.log(`${indent}${addr}  [${meta.state}, $${folded.cost.toFixed(4)}${unknownFlag}${orphanFlag}${birthFlag}, ${folded.calls} calls]${busyLabel(addr)}`);
+    const busy = busyLabel(addr);
+    say(`${indent}${addr}  [${meta.state}, $${folded.cost.toFixed(4)}${unknownFlag}${orphanFlag}${birthFlag}, ${folded.calls} calls]${busy}`);
+    nodes.push({
+      address: addr,
+      parent: meta.parent ?? null,
+      children: (meta.children || []).map((child) => `${addr}/${child}`),
+      role: meta.role ?? null,
+      state: meta.state === 'retired' ? 'retired' : 'active',
+      busy: busy !== '',
+      cost_usd: folded.cost,
+      calls: folded.calls,
+      unknown_cost_calls: folded.unknown,
+      orphan_unknown_cost_calls: orphanCount,
+      failed_birth_calls: folded.failedBirthCalls,
+      failed_birth_cost_usd: folded.failedBirthCost,
+    });
   }
   // Round 19 (review P2-4): the non-empty tree already reported UNKNOWN-cost
   // root failed births (round 18) but silently dropped KNOWN-cost ones —
   // cmdCost reports both buckets. Same line cmdTree's empty-tree branch
   // above prints.
-  const rootFb = journal ? failedBirthKnownCost(null, journal, liveAddressesAll) : { cost: 0, calls: 0 };
+  rootFb = journal ? failedBirthKnownCost(null, journal, liveAddressesAll) : { cost: 0, calls: 0 };
   if (rootFb.calls > 0) {
-    console.log(`(+${rootFb.calls} root-level failed birth${rootFb.calls === 1 ? '' : 's'} priced in the journal at $${rootFb.cost.toFixed(4)} — no passport exists to attach them to)`);
+    say(`(+${rootFb.calls} root-level failed birth${rootFb.calls === 1 ? '' : 's'} priced in the journal at $${rootFb.cost.toFixed(4)} — no passport exists to attach them to)`);
   }
-  const rootOrphans = journal ? rootOrphanUnknownCount(journal) : 0;
+  rootOrphans = journal ? rootOrphanUnknownCount(journal) : 0;
   if (rootOrphans > 0) {
-    console.log(`(root-level failed births with unknown cost: ${rootOrphans} — tree-wide budget caps can no longer be trusted)`);
+    say(`(root-level failed births with unknown cost: ${rootOrphans} — tree-wide budget caps can no longer be trusted)`);
+  }
+  if (json) {
+    emitJson({ root, nodes, root_failed_births: { calls: rootFb.calls, cost_usd: rootFb.cost }, root_unknown_orphans: rootOrphans, journal_degraded: degraded });
   }
 }
 
+// Last `count` dialog.md exchanges as records (0 = all); `index` is the position in the whole dialog.
+function dialogRecords(address, count) {
+  if (!existsSync(dialogPath(address))) return [];
+  const entries = readFileSync(dialogPath(address), 'utf8').split(/\n---\n/).filter(Boolean);
+  const shown = count === 0 ? entries : entries.slice(-count);
+  const offset = entries.length - shown.length;
+  return shown.map((raw, i) => exchangeRecord(raw, offset + i));
+}
+
+const STATUS_EXCHANGES = 5;
+
 export function cmdStatus() {
+  const json = jsonRequested(args);
   const address = args._[0];
   if (!address) die('Usage: status <address>', 1);
   const meta = readMeta(address);
   if (!meta) die(`Agent "${address}" not found.`, 3);
+  if (json) {
+    const busy = busyLabel(address);
+    emitJson({
+      address, busy: busy !== '', liveness: busy.trim() || null,
+      passport: meta, exchanges: dialogRecords(address, STATUS_EXCHANGES),
+    });
+    return;
+  }
   console.log(JSON.stringify(meta, null, 2));
   const busy = busyLabel(address);
   if (busy) console.log('liveness:' + busy.trim());
@@ -171,22 +223,24 @@ function tailCount(fallback = 20) {
 }
 
 export function cmdLog() {
+  const json = jsonRequested(args);
   const address = args._[0];
   if (!address) die('Usage: log <address> [--n N]', 1);
   if (!existsSync(dialogPath(address))) die(`"${address}" has no dialog.md yet.`, 3);
   const n = tailCount();
+  if (json) { emitJson({ address, exchanges: dialogRecords(address, n) }); return; }
   const entries = readFileSync(dialogPath(address), 'utf8').split(/\n---\n/).filter(Boolean);
   console.log(n === 0 ? entries.join('\n---\n') : entries.slice(-n).join('\n---\n'));
 }
 
-export function cmdRuns() {
+export function cmdRuns({ scope = null } = {}) {
   const addressArg = args._[0];
   // Keyed on runs.jsonl, NOT on the passport: a failed birth dies
   // before the passport is written, leaving a ledger for an address
   // that no longer appears in the tree. That's the one call class
   // where money was spent and no node exists — the most worth reading,
   // and previously unreachable by either form of this command.
-  const targets = addressArg ? [addressArg] : walkMeta('', 'runs.jsonl');
+  const targets = addressArg ? [addressArg] : walkMeta('', 'runs.jsonl').filter((a) => !scope || inSubtree(scope, a));
   const rows = [];
   for (const addr of targets) {
     const hasNode = !!readMeta(addr);

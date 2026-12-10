@@ -8,7 +8,7 @@
 //   3. (static) all .gitignore writes go through the atomic helper.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, isAbsolute, relative as pathRelative, resolve as pathResolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -23,7 +23,7 @@ const RECORDER_STUB = `// test recorder stub: logs the addDir / agentsRootAbs th
 import { appendFileSync } from 'node:fs';
 
 export const name = 'claude';
-export const permissionModel = 'path-scoped';
+export const permissionModel = 'path-scoped'; export const policyEnforced = ['agent_engine', 'agent_push'];
 
 export function call(opts) {
   const log = process.env.AT_STUB_LOG;
@@ -71,6 +71,9 @@ describe('agent-tree runtime: --cwd resolution, gitignore, reserved root names',
 
       // End-to-end: git itself must ignore the nested cell repo via the pattern.
       assert.equal(spawnSync('git', ['init'], { cwd: sb.dir, windowsHide: true }).status, 0);
+      // The pattern ends in '/' (directory only): git can only match it against a path that is a directory.
+      // The cell has no .git of its own now, so create the directory the pattern is meant for.
+      mkdirSync(join(sb.dir, '.agents', 'a', '.git'), { recursive: true });
       const chk = spawnSync('git', ['check-ignore', '.agents/a/.git'], { cwd: sb.dir, encoding: 'utf8', windowsHide: true });
       assert.equal(chk.status, 0, `git check-ignore .agents/a/.git failed: ${chk.stderr}`);
     } finally {
@@ -118,8 +121,8 @@ describe('agent-tree runtime: --cwd resolution, gitignore, reserved root names',
       return src.slice(i, Math.min(...candidates));
     };
     const ensure = fnSrc('function ensureProjectGitignore');
-    const init = fnSrc('function initCellGit');
-    for (const [name, fnSrcText] of [['ensureProjectGitignore', ensure], ['initCellGit', init]]) {
+    const cellIgnore = fnSrc('function ensureCellGitignore');
+    for (const [name, fnSrcText] of [['ensureProjectGitignore', ensure], ['ensureCellGitignore', cellIgnore]]) {
       assert.ok(!fnSrcText.includes('writeFileSync('), `${name} must not use plain writeFileSync`);
       assert.ok(fnSrcText.includes('writeJsonAtomic('), `${name} must write via writeJsonAtomic`);
     }

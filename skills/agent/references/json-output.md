@@ -1,0 +1,243 @@
+# Machine-readable output (`--json`)
+
+When this applies: a harness or an agent reads engine results as data instead of parsing the human text.
+
+## Contract
+
+- `--json` is a bare switch and goes after the address: `tree <address> --json`. Written before the address (`tree --json root`) it is refused with exit 1, because the parser would take the address as the flag's value.
+- With `--json`, stdout is exactly one JSON document (two-space indented, trailing newline). Nothing else is written to stdout.
+- Every document has `"schema": 1`. Keys are snake_case and stable. Adding a key is not a schema change; removing or renaming one is.
+- stderr is unchanged in both modes. Human warnings, footers and hints stay on stderr; the send-like `warnings` array repeats the stderr lines the command wrote, except the cost footer, which is in `cost_footer`.
+- Exit codes are unchanged. A failure before any backend call (usage, refusal, not found) writes no document: stdout is empty and the human message is on stderr.
+- Without `--json` every command prints what it printed before.
+- Money fields: `cost_usd` is a number, or `null` when the figure is unknown. Unknown is never reported as `0`.
+
+## tree
+
+`tree [address] --json`:
+
+```json
+{
+  "schema": 1,
+  "root": null,
+  "nodes": [
+    {
+      "address": "backend", "parent": null, "children": ["backend/db"],
+      "role": "backend lead", "state": "active", "busy": false,
+      "cost_usd": 0.25, "calls": 2, "unknown_cost_calls": 0,
+      "orphan_unknown_cost_calls": 0, "failed_birth_calls": 0, "failed_birth_cost_usd": 0
+    }
+  ],
+  "root_failed_births": { "calls": 0, "cost_usd": 0 },
+  "root_unknown_orphans": 0,
+  "journal_degraded": false
+}
+```
+
+- `nodes` are in the order the text tree prints them. Build the structure from `parent` and `children`; `children` holds full addresses.
+- `state` is `"retired"` when the passport says so, otherwise `"active"`.
+- `busy` is true when the node has any lock or marker (the text form's `[busy: ...]` tail).
+- `cost_usd`, `calls` and `unknown_cost_calls` are the figures the text line shows. `failed_birth_*` are the priced failed child births folded into `cost_usd`.
+- `root_failed_births` and `root_unknown_orphans` are the root-level figures the text prints under the tree.
+- `journal_degraded` is true when the cost journal was busy and the figures come from passport mirrors.
+- An empty tree gives `"nodes": []`.
+
+## subtree
+
+`subtree [address] [--depth N] [--knowledge] [--lines N] --json`:
+
+```json
+{
+  "schema": 1,
+  "start": "backend",
+  "depth_max": null,
+  "knowledge": false,
+  "lines": null,
+  "journal_degraded": false,
+  "nodes": [
+    {
+      "address": "backend/db", "parent": "backend", "children": [], "role": "db", "state": "active",
+      "depth": 1, "busy": false, "busy_label": null, "sessions": 1, "last_used": "2026-12-09T10:00:00.000Z",
+      "calls": 2, "cost_usd": 0.25, "unknown_cost_calls": 0, "open_briefs": 1, "pending_limit_requests": 0, "pending_area_requests": 0
+    }
+  ]
+}
+```
+
+With `--knowledge`, `lines` is the charter cap and every node also has:
+
+- `charter`: `{ "path", "total_lines", "shown_lines", "truncated", "lines": [...] }`, or `null` when the cell has no `charter.md`.
+- `notes`: one `{ "path", "size", "summary" }` per regular file in `notes/`, by name. `summary` is the first heading, else the first sentence of the first text line; at most 120 characters.
+- `open_tasks`: `{ "briefs": [...] }`, the open brief paths at the top of `tasks/` (closed briefs under `done/` are not listed).
+- `prompts`: `{ "count": 7, "last": [...] }`, the prompt copies in the cell's `prompts/` folder and the last five, oldest first, as project-relative paths.
+
+- `start` is the node the listing starts at: the address given, or the caller's own address for an agent. `null` means the whole tree (the owner, no address).
+- `depth` is relative to `start`: 0 is `start` itself; for the whole tree, the top-level nodes are 0. `--depth N` keeps depths up to N.
+- `nodes` are depth-first: a parent comes before its children, siblings by name. `children` holds full addresses, whatever the depth limit.
+- An agent caller may ask only for itself and its descendants; anything else exits 1 with no document. An unknown address in scope exits 3.
+- Paths (`charter.path`, `notes[].path`, `open_tasks.briefs`) are relative to the project root, with forward slashes.
+- `busy_label` is the text form's busy tail without its leading space, or `null`.
+- `journal_degraded` is true when the figures come from passport mirrors: the journal mutex was busy, or the journal still needs its one-time migration (the command does not write it).
+- The command reads only. It does not drain the settlement outbox, so a stranded settlement shows up in `cost` and `tree` only after they run.
+
+## status
+
+`status <address> --json`:
+
+```json
+{
+  "schema": 1,
+  "address": "backend",
+  "busy": false,
+  "liveness": null,
+  "passport": { "address": "backend", "role": "backend lead", "sessions": { "main": { "...": "..." } }, "ledger": { "...": "..." } },
+  "exchanges": [ { "index": 3, "t": "2026-12-09 10:00:00", "from": "router", "to": "backend", "text": "..." } ]
+}
+```
+
+- `passport` is the passport as stored (the same object the text form prints first). Its keys are the passport's own; `ledger`, `limits`, `pending_requests` and per-session figures are there.
+- `liveness` is the text `liveness:` line without its prefix, or `null`.
+- `exchanges` are the last 5 entries of `dialog.md` (see Exchange below).
+
+## log
+
+`log <address> [--n N] --json`:
+
+```json
+{ "schema": 1, "address": "backend", "exchanges": [ { "index": 0, "t": null, "from": null, "to": null, "text": "..." } ] }
+```
+
+`--n` has the text form's meaning: default 20, `0` means all.
+
+### Exchange
+
+One entry of `dialog.md`:
+
+- `index`: position among all entries of the dialog, from 0.
+- `t`, `from`, `to`: parsed from the entry's first header line. `to` is `null` for single-party entries (for example `system`). All three are `null` when the header does not parse.
+- `text`: the entry verbatim, trimmed. It holds both the message and the reply.
+
+## cost
+
+`cost [address] --json`:
+
+```json
+{
+  "schema": 1,
+  "root": null,
+  "nodes": [
+    { "address": "backend", "cost_usd": 0.25, "calls": 2, "unknown_cost_calls": 0,
+      "orphan_unknown_cost_calls": 0, "failed_birth_calls": 0, "failed_birth_cost_usd": 0 }
+  ],
+  "total": { "cost_usd": 0.25, "calls": 2 },
+  "unknown_cost_calls": 0,
+  "orphan_unknown_cost_calls": 0,
+  "root_unknown_orphans": 0,
+  "root_failed_births": { "calls": 0, "cost_usd": 0 },
+  "journal_degraded": false
+}
+```
+
+- `total` includes priced failed births and, for the unscoped form, root-level priced failed births.
+- The text form's "this total is a floor" warning is true when any of `unknown_cost_calls`, `orphan_unknown_cost_calls` or `root_unknown_orphans` is above 0.
+- `root_failed_births` is only filled by the unscoped form; a scoped `cost <address>` reports zeros.
+
+## send, up, relay, delegate task
+
+`send <address>`, `up <address>`, `relay <address> --to <name>` and `delegate task <address> --task <slug>` with `--json` and stdin as usual:
+
+```json
+{
+  "schema": 1,
+  "address": "backend/db",
+  "session": "main",
+  "answer": "stub resumed",
+  "cost_usd": 0.01,
+  "exit": 0,
+  "asks": [ { "kind": "ASK_SIBLING", "name": "frontend", "question": "which API version?" } ],
+  "partial": false,
+  "warnings": [],
+  "cost_footer": "[backend/db | session: s1 | cost: $0.0100 | total for this node: $0.0100]",
+  "error": null
+}
+```
+
+- `address` is the argument the command was run with: the target of `send`, the sender named in `up`, the relaying node of `relay`.
+- `session` is the session name (default `main`). It is `null` for `up` on a root, which has no parent and makes no backend call.
+- `answer` is the reply the text form prints on stdout. For a failed command it is the last call's reply when that call succeeded, else `null`. A root `up` has no backend call: `answer` is the message the user receives.
+- `cost_usd` is the sum over the backend calls this command made (`0` when it made none). It is `null` when any of those calls reported no cost.
+- `exit` is the exit code the command ends with: `0` on success, including partial results, otherwise the error's code.
+- `asks` lists the `ASK(name)` and `ASK_SIBLING(name)` lines of `answer`. For `up` and `relay` a consulted `ASK_SIBLING` has already been acted on by the engine; the list shows what the final answer still asks.
+- `partial` is true when a consult answer was produced and billed but could not be fed back. `exit` is `0` in that case and `answer` is the consulted peer's reply.
+- `warnings` holds every other stderr line the command wrote, in order, without leading or trailing newlines.
+- `cost_footer` is the cost line the text form prints on stderr (`[<address> | session: <id> | cost: $X | total for this node: $Y]`, without its leading newline), or `null`. It is information, not a warning, so it is not repeated in `warnings`. It is `null` for `up` and `relay`, which print no cost line, and whenever the command failed before printing it.
+- `error` is `null` on success and the failure message otherwise. The same message is on stderr.
+- `delegate task` adds two fields to the document, and no other command has them: `delegated_by` is the delegating node's address, or `"user"` for the owner; `chain` is the list of addresses from the delegator down to the addressee, both ends included (the nodes that carry the prompt copies). For `delegate task`, `address` is the addressee. Example: `"delegated_by": "root/child", "chain": ["root/child", "root/child/leaf"]`.
+
+A failure gets a document only when at least one backend call was made (the call "got far enough" to have a result). Then `exit` is nonzero, `answer` and `cost_usd` describe what the calls produced, and stderr still carries the human text. Refusals before the first call (budget, busy session, unknown agent) print no document.
+
+Why `cost_usd` can be `null` on a success: the backend did not report a price for that call. The total is then a floor and `cost unresolved` may list the entry. See [cost-and-limits.md](cost-and-limits.md).
+
+### Detached calls: `send --detach`, `delegate task --detach`
+
+With `--detach` the command starts the call in the background and returns at once:
+
+```json
+{ "schema": 1, "run_id": "41237-1765301234567", "address": "backend/db", "session": "main", "status": "started" }
+```
+
+`status` is always `"started"`. A refusal (unknown or busy target, budget, policy) is not a run: the command exits with the refusal's code and prints no document. Text form: `run <run-id> started on <address>`.
+
+`runs wait <run-id> --json` and `runs result <run-id> --json` print, once the run has ended, the same document the foreground call would have printed (the `send, up, relay, delegate task` shape above, with the same `exit`). A run that failed before any backend call has no document: its error is on stderr and the exit code is the call's. While the run is still going, `runs wait` exits `10` with one line on stderr and no stdout. A lost run exits `4` with no document.
+
+## area list
+
+`area list [address] --json` lists pending area requests (`delegate area`). An agent gets its own requests and its direct children's; the owner gets all of them, or with an address that node's and its direct children's.
+
+```json
+{
+  "schema": 1,
+  "scope": "root/child",
+  "requests": [
+    { "address": "root/child/leaf", "requester": "root/child", "senior": "root", "role": "review the parser", "model": "sonnet", "effort": "medium", "source": null, "reason": "load", "time": "2026-12-09T18:00:00.000Z", "may_decide": false }
+  ]
+}
+```
+
+- `scope` is the address the view is for, or `null` for the owner's whole tree.
+- `senior` is the requester's direct parent, or `"user"` for a top-level requester.
+- `may_decide` is true when the caller may run `area approve` or `area refuse` on the request.
+- `area approve|refuse` have no `--json` form: their outcome is the exit code, the text line and the journal record.
+
+## delegate area --json
+
+`delegate area <address> --role "..." --json` records a pending request (no backend call). On success the document has the same fields as `send, up, relay, delegate task`, with the request's values:
+
+```json
+{
+  "schema": 1,
+  "address": "root/child/leaf",
+  "session": null,
+  "answer": null,
+  "cost_usd": 0,
+  "exit": 5,
+  "asks": [],
+  "partial": false,
+  "warnings": [],
+  "cost_footer": null,
+  "error": null,
+  "delegated_by": "root/child",
+  "chain": ["root/child", "root"],
+  "pending_request": { "kind": "area", "address": "root/child/leaf", "role": "review the parser", "model": "sonnet", "effort": "medium", "source": null, "reason": "load", "time": "2026-12-09T18:00:00.000Z", "requester": "root/child" }
+}
+```
+
+- `address` is the requested node, which does not exist yet. `exit` is `5`: pending, not failed; `error` is `null`.
+- `delegated_by` is the requester (the caller). `chain` is the path the request message takes, from the requester to its senior, or `["root/child"]` for a top-level requester whose senior is the user.
+- `pending_request` is the entry stored in the requester's passport.
+- A refused request (not a direct child, a refusal `new` also gives, the owner calling it) prints no document; the exit code and stderr say why.
+
+## Reading the output
+
+- Take the outcome from `exit`, `partial` and `error`, not from `warnings` text. When stdout is empty, use the process exit code and read stderr.
+- For `partial: true`, keep the answer; do not re-run the call to fetch it again. See [partial-results.md](partial-results.md).
