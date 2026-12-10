@@ -213,6 +213,8 @@ test('timeout kills the whole tree: the grandchild is gone and the kill is confi
     assert.match(out.result, /Killed by the call timeout \(--backend-opt timeout=3s\)/);
     assert.equal(out.orphanPossible, false, 'a confirmed tree kill is the explicit verdict');
     assert.equal(out.launchFailed, undefined);
+    // A killed process stays visible to signal 0 until its parent or init reaps it: wait for that.
+    for (let i = 0; i < 100 && probePid(ref).alive; i++) await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(probePid(ref).alive, false, 'the grandchild did not survive the tree kill');
   } finally {
     // Owned grandchild only: a no-op when the kill worked, the cleanup if it did not.
