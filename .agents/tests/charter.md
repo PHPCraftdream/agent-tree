@@ -14,6 +14,7 @@ Address: `tests`. Parent: none; "up" is addressed to the user directly. Children
 - Keep every code file within the structure gate: 500 physical lines per file, 7 folders and code files per directory.
 - Commit messages and PR text end with the attribution lines given by the harness, when present.
 - Stash stack is shared with other sessions: never bare `git stash` / `git stash pop`.
+- Local checks allowed without asking: a single test file under `capc 10 node --test <file>`, and `capc 10 npm run check:artifacts|check:structure|check:embedded`. Never the whole suite, never `npm test`, never a real `npm run promote`.
 
 ## Promises outward
 
@@ -22,7 +23,8 @@ Address: `tests`. Parent: none; "up" is addressed to the user directly. Children
 - `npm run check:artifacts` (`dev/scripts/artifacts.js`) fails on drift between tracked skills, docs, installer and engine. Its rules are in `notes/check-artifacts.md`. It runs in CI after `check:structure`.
 - Agent memory under `.agents/` is checked by the same rules with one split: task briefs (`.agents/**/tasks/*`) skip the prose rules (npm names, relative links, `#L` ranges); charters and notes keep them; the machine-path rule applies to all tracked files.
 - Exceptions to artifact rules are only in `dev/scripts/artifacts-allowlist.js`, each with a reason.
-- `npm run promote` (`dev/scripts/promote.js`) moves the stable engine copy (worktree `worktrees/engine-stable`, branch `dev/engine-stable`). Default is a dry run; `--apply` fast-forwards, verifies with the new engine's `migrate --check` (`--migrate` runs the migration when needed), and tags `stable/YYYY-MM-DD-HH-MM-SS`. `--rollback` moves the stable branch back to the previous `stable/*` tag. Both directions refuse while any lock is live. Forward refuses a dirty stable worktree or main checkout, a non-fast-forward target, a tree newer than the target engine, and a tag name clash; rollback refuses a tree newer than the earlier engine. Never writes inside `.agents/`, never touches `~/.claude`, never pushes. How to run it: `notes/promote.md`.
+- `npm run promote` (`dev/scripts/promote.js`) moves the stable engine copy (worktree `worktrees/engine-stable`, branch `dev/engine-stable`). Default is a dry run; `--apply` fast-forwards, verifies with the new engine's `migrate --check` (`--migrate` runs the migration when needed), and tags `stable/YYYY-MM-DD-HH-MM-SS`. `--rollback` moves the stable branch back to the previous `stable/*` tag. Both directions refuse while any lock is live. Forward refuses a dirty stable worktree or main checkout, a non-fast-forward target, a tree newer than the target engine, a tag name clash, and a candidate that fails the artifact check; rollback refuses a tree newer than the earlier engine and does NOT run the artifact check (a rollback must stay possible while the tree is red). Never writes inside `.agents/`, never touches `~/.claude`, never pushes. How to run it: `notes/promote.md`.
+- Artifact gate in promote (task #53): before anything moves, dry run and `--apply` run `dev/scripts/artifacts.js` in the main checkout as a child process, so the candidate's own code is used. The candidate must equal the main checkout HEAD; any other target is refused. Findings refuse with at most ten lines plus the count; nothing moves, no tag.
 - `dev/docs/knowledge/tests.md` (300-line limit) describes the runner, gates, CI matrix and timing risks; claims are either verified against source or labelled unknown.
 
 ## Children
@@ -42,14 +44,16 @@ None.
 - No open engine drift handed to the parent.
 - No version bumps, no dependencies, no network.
 - Promote design: the stable worktree is found by branch, not path; the lock check fails closed (only `reclaimable`, `reclaim-guard-stranded`, `mutex-reclaim-guard-stranded` do not block); the format gate reads the target's `ENGINE_FORMAT_VERSION` via git before anything moves; the project root is the first entry of `git worktree list`; post-fast-forward failures leave the branch moved without a tag and say so. `locks list` and `migrate` are called with `--cwd` set to the project root.
+- Artifact gate `--to` rule (task #53): no temporary worktree. Reason: it would write git metadata even in a dry run and needs cleanup code; refusing a non-HEAD target is exact and simpler. Consequence: default `main` is refused while the main checkout sits on another branch.
 - Branch names: `feature/`, `bugfix/` or `dev/` prefixes only.
 - Tree format is 3 (shared project repository; `migrate` upgrades to it). The artifact check reads `ENGINE_FORMAT_VERSION` and the changelog `format_version` entries against it.
 - Known side effect not owned by promote: the engine's `locks list` unlinks legacy `_meta/<address>/lock.json` files.
 
 ## Open items
 
-- Task #52 (bugfix, agent-memory split in `check:artifacts`): done in worktree `worktrees/artifacts-scope`, branch `bugfix/artifacts-agent-briefs`; not committed; parent's run of the suite and `check:artifacts` pending. Files: `dev/scripts/artifacts.js`, `dev/test/unit/tooling/artifacts.test.js`, `dev/docs/knowledge/tests.md` (exactly 300 lines), `dev/docs/CHANGELOG.md`.
+- Task #53 (tests part: promote refuses a candidate failing the artifact check): done in worktree `worktrees/cleanup-tests`, branch `bugfix/cleanup-tests`; not committed. Files: `dev/scripts/promote.js`, `dev/test/unit/tooling/promote.test.js` (51 of 51 pass under `capc 10 node --test`), `dev/docs/knowledge/tests.md` (299 lines), `.github/CONTRIBUTING.md`, `dev/docs/CHANGELOG.md`. `check:artifacts`, `check:structure`, `check:embedded` pass. Not verified: a real `npm run promote` dry run or apply; full suite; CI. Waiting for parent to commit/merge. After merge: update `notes/promote.md` (parent will say).
+- Task #52 (bugfix, agent-memory split in `check:artifacts`): done in worktree `worktrees/artifacts-scope`, branch `bugfix/artifacts-agent-briefs`; not committed; parent's run of the suite and `check:artifacts` pending. Files: `dev/scripts/artifacts.js`, `dev/test/unit/tooling/artifacts.test.js`, `dev/docs/knowledge/tests.md`, `dev/docs/CHANGELOG.md`.
 - Process-test timing: resolved by serial mode in local runs (main: 585 tests, 583 pass, 2 skipped, 0 fail, about 20 minutes under `wnice -c 10`). CI does not use serial mode; whether CI runners hit the same deadlines: unknown.
-- `dev/docs/CHANGELOG.md` Unreleased one-line entries for `--serial`, `check:artifacts`, `npm run promote`: present state not re-checked since the parent's last request; verify on next task.
+- `dev/docs/CHANGELOG.md` Unreleased entries for `--serial`, `check:artifacts`, `npm run promote` (now with the artifact gate sentence): verify on next task.
 - New artifact files must be tracked (`git add`) before `git ls-files`-based checks see them.
 - Done and merged: task #48 (`check:artifacts`, main 706b263) and task #49 (`promote`, main 7eb534b); their worktrees and branches are removed. `promote` has been run live by the parent.
