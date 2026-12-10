@@ -5,7 +5,7 @@ import { withCellMutex, withGitMutex } from '../../coordination/locks-core.js';
 import { gitCell } from './runner.js';
 import { refuseIfCellGitOrphanSuspected, haltIfKillUnconfirmed, GitTreeKillUnconfirmedError } from './orphan.js';
 
-export const repositoryDeps = { gitCell, withCellMutex, withGitMutex, projectDir };
+export const repositoryDeps = { gitCell, withCellMutex, withGitMutex, projectDir, realpath: (p) => realpathSync.native(p) };
 
 const PROJECT_GITIGNORE_MARKER = '# agent-tree: cell bookkeeping (auto-maintained — do not hand-edit below)';
 
@@ -175,7 +175,7 @@ function samePath(a, b) {
 }
 
 function realProjectDir() {
-  try { return realpathSync.native(repositoryDeps.projectDir); } catch { return repositoryDeps.projectDir; }
+  try { return repositoryDeps.realpath(repositoryDeps.projectDir); } catch { return repositoryDeps.projectDir; }
 }
 
 function errText(res) { return (res.stderr || '').trim(); }

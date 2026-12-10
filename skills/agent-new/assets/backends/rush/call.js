@@ -31,7 +31,7 @@ export function providerOfEffortsOutput(stdout) {
 
 // Everything that can be refused before anything is spawned or billed. A throw here
 // is booked as `rejected` (cost 0) by the engine.
-function checkRequest({ model, effort, message, systemPrompt, resumeSessionId }) {
+function checkRequest({ model, effort, message, systemPrompt, resumeSessionId }, platform) {
   if (typeof model !== 'string' || !model.trim()) {
     throw new Error(`${LABEL}: the node has no model. Create it with a rush model: new <address> --backend rush --model <rush model> (rush models list). Nothing was sent.`);
   }
@@ -43,7 +43,7 @@ function checkRequest({ model, effort, message, systemPrompt, resumeSessionId })
   for (const a of argv) {
     if (typeof a !== 'string') continue;
     if (a.includes('\n')) throw new Error(`${LABEL}: an argument contains a newline (it would break argv). Nothing was sent. Arg: ${JSON.stringify(a)}`);
-    if (process.platform === 'win32' && a.includes('%')) {
+    if (platform === 'win32' && a.includes('%')) {
       throw new Error(`${LABEL}: an argument contains "%", which cmd.exe expands even inside quotes. Nothing was sent. Arg: ${JSON.stringify(a)}`);
     }
   }
@@ -114,7 +114,7 @@ export function call({ cwd, model, effort, systemPrompt, resumeSessionId, fork =
   validateOpts(backendOpts);
   const timeout = timeoutMs(backendOpts);
   const timeoutRaw = backendOpts.timeout === undefined ? `${TIMEOUT_DEFAULT_MS / 60000}m` : String(backendOpts.timeout);
-  checkRequest({ model, effort, message, systemPrompt, resumeSessionId });
+  checkRequest({ model, effort, message, systemPrompt, resumeSessionId }, inject.platform || process.platform);
 
   const find = inject.findExecutable || ((name) => findExecutable(name));
   const exe = find('rush');

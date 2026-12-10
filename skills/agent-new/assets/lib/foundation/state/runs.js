@@ -39,10 +39,13 @@ export function removeRunDescriptor(id) {
   if (existsSync(p)) unlinkSync(p);
 }
 
-// kill(pid, 0) sends no signal. EPERM means the process exists but is not ours to signal.
+// Test seam: the signal sender (kill(pid, 0) sends none).
+export const runsDeps = { kill: (pid, signal) => process.kill(pid, signal) };
+
+// EPERM means the process exists but is not ours to signal.
 export function processAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+  try { runsDeps.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
 
 // Effective state: 'done' | 'failed' | 'refused' from the child's terminal write; otherwise 'running'

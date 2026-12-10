@@ -23,6 +23,8 @@ import { setDispatchedBrief } from './core.js';
 // assets/agent-tree.js: the engine entry of the installation that runs this code (as agentEnv does).
 const ENGINE_ENTRY = fileURLToPath(new URL('../../../agent-tree.js', import.meta.url));
 const POLL_MS = 100;
+// Test seams: the child spawner and the poll sleep (the shipped values are the real ones).
+export const detachDeps = { spawn, sleep: sleepMs };
 // Set by the starter in the child's environment to the run id. The child refuses `--run-detached`
 // without it, so the switch is not a command anyone can drive by hand (guard rail, not a lock).
 export const DETACHED_MARKER = 'AGENT_TREE_DETACHED_RUN';
@@ -51,7 +53,7 @@ function waitForDescriptor(runId, ready, budgetMs) {
     const d = readRunDescriptor(runId);
     if (d && ready(d)) return d;
     if (Date.now() >= deadline) return null;
-    sleepMs(POLL_MS);
+    detachDeps.sleep(POLL_MS);
   }
 }
 
@@ -76,7 +78,7 @@ export function startDetachedRun({
     state: 'starting', pid: null, started_at: new Date().toISOString(), ended_at: null, exit: null,
     brief: null, dispatched: null, extra, result: null, document: null, warnings: [], error: null,
   });
-  const child = spawn(process.execPath, [ENGINE_ENTRY, ...childArgv(runId)], {
+  const child = detachDeps.spawn(process.execPath, [ENGINE_ENTRY, ...childArgv(runId)], {
     cwd: process.cwd(), env: { ...process.env, [DETACHED_MARKER]: runId }, detached: true, stdio: 'ignore', windowsHide: true,
   });
   child.unref();
@@ -126,7 +128,7 @@ function awaitDispatch(runId) {
     if (!d || Date.now() >= deadline) {
       throw new EngineDie(`Refused: no brief arrived for detached run ${runId}; its starter went away first. Nothing was sent.`, 1);
     }
-    sleepMs(POLL_MS);
+    detachDeps.sleep(POLL_MS);
   }
 }
 
