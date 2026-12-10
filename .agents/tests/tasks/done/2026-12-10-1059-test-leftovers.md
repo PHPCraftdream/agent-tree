@@ -14,3 +14,9 @@ Wanted (observable acceptance):
 Scope boundaries: other nodes work at the same time in `worktrees/runs-cancel` (`backend`: `runs cancel`, new process tests for it) and `worktrees/json-lists` (`coordination`: `--json` shape of list commands, many tests updated). Edit the shared test helpers compatibly (same exports, same signatures) so their branches merge cleanly; do not rewrite tests that belong to those tasks.
 
 Report back: files changed (with each call site), what the shared helpers look like now, what you did not verify, the runs you made. If something needs a decision of the owner, say it as a short numbered list in plain language with context, options and your recommendation.
+
+---
+
+## Report (2026-12-10 11:11)
+
+Closed by the parent. Merged into main (bugfix/test-leftovers): retrying removal and 10 s waits through shared helpers, samePath takes an injected platform. Items C and D of the report stay open by decision (low risk; needs a coverage check per file).
