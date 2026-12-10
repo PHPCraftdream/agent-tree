@@ -50,3 +50,15 @@ Do, in this order:
 4. `lib/lifecycle/birth/impl.js` lines 243-247 (refusal branches of the slot reservation) and `lib/work/prompts/record.js` lines 44-46 and 103-104: you say they need a race or a failure injection. A small dependency seam (like `repositoryDeps`, `runsDeps` that the backend node added in the same task: a default-valued object of functions the module calls, which a test replaces) is the accepted way: add the seam with its default equal to today's behavior, change nothing else, and test the branch. For `impl.js` check first that the file stays within 500 lines (move code out if needed, it is at the limit). If a branch is truly impossible to reach by design, say why and delete it instead.
 
 Report back on task #45 (coordination, round 2): the union table for every file of your list with the exact command pattern, files added or changed, seams added, dead code removed, and anything still below 100 percent with the reason.
+
+---
+
+## Follow-up 2 (2026-12-10 06:46) — round 3: the last function in dispatch.js
+
+Task #45 (coordination part), round 3, small. Round 2 is committed on `bugfix/coverage-coordination`; same worktree, do not commit. Accepted: every table row, the seams, and the `.gitignore` incident handling (good that you noticed and restored it; keep every test that touches birth on a sandbox `--cwd`).
+
+One function is left: `onAnswer` inside `runChildOf` in `skills/agent-new/assets/commands/dispatch.js` (functions 96.97 percent). It runs only in the detached child (`--run-detached`). Cover it in process: call `dispatchCommand` (or the exported function that reaches `runChildOf`) with the internal switch and the environment marker that `detach.js` expects, substituted dependencies and a fake backend registered the way `dev/test/unit/lifecycle/wake/detach.test.js` does (read that file first: it already drives the child part in process, with a real descriptor in a temp tree; reuse its helpers, do not duplicate them), so that the answer callback fires. If `runChildOf` can only be reached through `process.exit` or process-global state, add the smallest seam (a default-valued dependency, as you did for the others) and test through it.
+
+After that, measure `commands/dispatch.js` once more with the union of every in-process test file that imports it (same command pattern as in round 2) and report the numbers. Also run the full list of YOUR new and changed test files once more together, to confirm they pass in one run: `capc 10 node --test <files>`.
+
+Report back on task #45 (coordination, round 3): the union result for `dispatch.js`, the seam if you added one, and the combined run result. Short.
