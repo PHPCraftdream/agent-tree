@@ -32,8 +32,9 @@ skill.
    an imported module is missing, report the exact path and stop. This skill
    does not install or repair the bundle automatically.
 
-## Perform the requested birth
+After review, `profile restore --apply --confirm-root <absolute-tree> --agents-root <absolute-tree>` creates only missing local passport records. Imported portable `retired` state remains retired forever. A portable `active` identity is represented as an active local passport but has no sessions or imported executor, session, policy, limits or budget. Before its first session, the owner must choose local activation explicitly (after `migrate` when required): `node "<ENGINE>" profile configure <address> --backend claude --model claude-haiku-4-5 --depth-max 2 --fanout-max 3 --budget 5 --cwd "<PROJECT>"`. Replace backend and numeric limits with intentional local choices. This writes only local activation, model and limits and sets the safe default effort (`low`), validates the backend, makes no backend call, and is owner-only. Then `node "<ENGINE>" session new <address> main --cwd "<PROJECT>"` makes the first backend call; it uses the configured backend and refuses a conflicting `--backend`. Without configuration it refuses before session/backend work. Clones without profiles gain no guessed identity.
 
+## Perform the requested birth
 1. Use the address, parent, model and limits requested by the user. Creating a
    node invokes a backend and may cost money. An explicit request to create it
    supplies authorization; do not ask for the same permission again. Do not

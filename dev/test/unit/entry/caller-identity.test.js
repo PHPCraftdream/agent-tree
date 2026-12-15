@@ -76,6 +76,7 @@ test('a forged AGENT_TREE_CALLER stops every command in the dispatcher before it
 });
 
 test('owner-only commands are named for an agent; the rest, request-limit included, stay open', () => {
+  assert.equal(ownerOnlyName('profile', 'restore', { apply: true }), 'profile restore --apply');
   assert.equal(ownerOnlyName('profile', 'export', { apply: true }), 'profile export --apply');
   assert.equal(ownerOnlyName('profile', 'export', {}), null);
   const owner = [

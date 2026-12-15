@@ -52,7 +52,7 @@ if (!freshPre) {
   if (!externalLock) releaseLock(address, session, sessionLockToken);
   die(`Agent "${address}" disappeared while preparing the call.`, 1);
 }
-if (freshPre.state === 'retired') {
+if (freshPre.state === 'retired' || (freshPre.restored_from_profile === true && freshPre.restored_portable_state === 'retired')) {
   if (!externalLock) releaseLock(address, session, sessionLockToken);
   die(`Agent "${address}" is retired — cannot be woken.`, 6);
 }

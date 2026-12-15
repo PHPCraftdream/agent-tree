@@ -106,6 +106,8 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 | `migrate --check` | Read-only: print the tree format and the engine format, and report any pre-existing node address colliding with a reserved root name, service path, or parent cell's reserved path (including nested paths) without renaming or changing anything. Exit 1 when a migration is needed, the tree is newer than the engine, or a collision exists. |
 | `migrate` | Upgrade the tree to the engine's format. Refused with exit 7 while any node lock is live; a no-op when the tree is current. |
 | `profile export --agents-root <tree> [--dry-run]` | Inspect format-5/6 passports and propose minimal portable `node.json` files without model calls. Dry-run is default; writes require `--apply --confirm-root <exact-root>`. Unknown schemas, conflicts or links stop export; missing role/state requires owner-supplied confirmation. |
+| `profile restore --check --agents-root <tree>` | Read-only validation; owner-only `--apply --confirm-root <exact-root>` creates missing local passports from stable ID, role and state. Portable retired remains retired; active has no sessions or imported executor, policy, limits or budget. |
+| `profile configure <address> --backend <name> --model <name> --depth-max N --fanout-max N --budget N` | Owner-only local activation for an active restored profile; no backend call. After any required `migrate`, run this before `session new`; it stores the local model and safe default effort (`low`), then pins both backend and model for its first explicit session and rejects conflicting overrides. |
 
 Inspection commands make no backend calls, although some reconcile journals or
 lock bookkeeping. Answer from them when possible. `send`, `up`, `relay`,

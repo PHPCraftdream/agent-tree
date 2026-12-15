@@ -45,6 +45,20 @@ export function preflightBirth({ address, backendName, backendOpts, forkFrom = n
   if (parentMeta && parentMeta.state === 'retired') {
     die(`Refused: parent "${parent}" is retired — cannot be woken, so a child born under it could never reach it ("up" from "${address}" would always be refused). Create "${address}" under a live parent.`, 6);
   }
+  // An imported restored parent may only pay for a child after the owner
+  // selected backend/model/limits locally (profile configure). Refused here —
+  // before any backend invocation — so a restored node can never spend money
+  // on a birth it was never locally admitted for.
+  if (parentMeta && parentMeta.restored_from_profile === true && parentMeta.restored_portable_state !== 'retired') {
+    const activation = parentMeta.local_activation;
+    const complete = activation && typeof activation.backend === 'string' && activation.backend
+      && typeof activation.model === 'string' && activation.model && parentMeta.model === activation.model
+      && Number.isInteger(activation.depth_max) && Number.isInteger(activation.fanout_max)
+      && typeof activation.budget_usd === 'number' && Number.isFinite(activation.budget_usd) && activation.budget_usd >= 0;
+    if (!complete) {
+      die(`Refused: parent "${parent}" is an imported restored profile with no local activation — a restored node cannot pay for a child until backend, model and limits are selected. Run "profile configure ${parent} --backend <name> --model <name> --depth-max N --fanout-max N --budget N" first.`, 6);
+    }
+  }
   const config = readConfig();
   // depth: relative to the nearest ancestor (or session root) that pinned depth_max.
   const { value: depthMax, scopeAddress: depthScope } = resolveLimit(parent, 'depth_max', config);

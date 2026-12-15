@@ -12,6 +12,8 @@ import { checkTreeFormat, refuseWakeOnOldTree } from '../lib/coordination/format
 import { treePath } from '../lib/work/prompts/chain.js';
 import { cmdMigrate } from '../lib/views/migrate.js';
 import { cmdProfile } from '../lib/work/profile-export.js';
+import { cmdProfileRestore } from '../lib/work/profile-restore.js';
+import { cmdProfileConfigure } from '../lib/work/profile-configure.js';
 import {
   TaskBriefCollision, TaskMutexBusy, withTaskMutex,
   writeTaskBrief, composeBrief, appendTaskFollowup, resolveTaskFile, assertNoOpenSlugClash,
@@ -262,8 +264,9 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
 } = {}) {
   const deps = { ...defaultDispatchDeps, ...overrides };
   validate(commandName, subName, parsedArgs, { readAgent: deps.readMeta });
-  if (parsedArgs.apply !== undefined && commandName !== 'profile') die('--apply is only valid for profile export.', 1);
-  if (parsedArgs['confirm-root'] !== undefined && commandName !== 'profile') die('--confirm-root is only valid for profile export.', 1);
+  if (parsedArgs.apply !== undefined && commandName !== 'profile') die('--apply is only valid for profile export or restore.', 1);
+  if (parsedArgs['confirm-root'] !== undefined && commandName !== 'profile') die('--confirm-root is only valid for profile export or restore.', 1);
+  if (commandName === 'profile' && !['export', 'restore', 'configure'].includes(subName)) die('Usage: profile export|restore|configure ...', 1);
   refuseAgentOwnerCommand(commandName, subName, parsedArgs, caller);
   const reach = reachOf(commandName, subName, parsedArgs);
   refuseOutOfReach(caller, reach);
@@ -317,7 +320,7 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
       return deps.cmdRuns(...scoped);
     }
     case 'migrate': return deps.cmdMigrate();
-    case 'profile': return deps.cmdProfile();
+    case 'profile': return subName === 'restore' ? cmdProfileRestore(parsedArgs) : subName === 'configure' ? cmdProfileConfigure() : deps.cmdProfile();
     default: return die('Commands: new, send, up, relay, delegate, area, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, migrate, profile', 1);
   }
 }

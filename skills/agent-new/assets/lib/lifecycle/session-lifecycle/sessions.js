@@ -52,7 +52,15 @@ export function sessionNew() {
   assertValidName(name);
   const meta = readMeta(address);
   if (!meta) die(`Agent "${address}" not found.`, 3);
-  if (meta.state === 'retired') die(`Agent "${address}" is retired — cannot be woken.`, 6); // mirrors send
+  if (meta.state === 'retired' || (meta.restored_from_profile === true && meta.restored_portable_state === 'retired')) die(`Agent "${address}" is retired — cannot be woken.`, 6); // mirrors send and portable retired permanence
+  const restored = meta.restored_from_profile === true;
+  const activation = meta.local_activation;
+  if (restored && (!activation || typeof activation.backend !== 'string' || !activation.backend
+    || typeof activation.model !== 'string' || !activation.model || meta.model !== activation.model
+    || !Number.isInteger(activation.depth_max) || !Number.isInteger(activation.fanout_max)
+    || typeof activation.budget_usd !== 'number' || !Number.isFinite(activation.budget_usd) || activation.budget_usd < 0)) {
+    die(`Restored profile "${address}" has no complete local configuration; owner must run profile configure before session new.`, 1);
+  }
 
   refuseIfCellGitOrphanSuspected(address);
 
@@ -61,7 +69,11 @@ export function sessionNew() {
   const caseClash = caseInsensitiveNameClash(Object.keys(meta.sessions), name);
   if (caseClash) die(`Session "${name}" collides with existing session "${caseClash}" on "${address}" — names must differ beyond case: lock files are case-insensitive on Windows, so both would share one lock.`, 1);
 
-  const backendName = requireFlagValue('backend', '--backend requires a name: --backend <name>') || 'claude';
+  const requestedBackend = requireFlagValue('backend', '--backend requires a name: --backend <name>');
+  if (restored && requestedBackend && requestedBackend !== activation.backend) {
+    die(`Restored profile "${address}" is locally configured for backend "${activation.backend}"; conflicting --backend override refused.`, 1);
+  }
+  const backendName = restored ? activation.backend : requestedBackend || 'claude';
   resolveBackendModule(backendName);
   const backendOpts = parseBackendOpts(process.argv.slice(3));
   validateBackendOpts(backendName, backendOpts);
@@ -109,7 +121,10 @@ export function sessionNew() {
 
     const freshForTarget = readMeta(address);
     if (!freshForTarget) die(`Agent "${address}" disappeared while preparing this session.`, 1);
-    if (freshForTarget.state === 'retired') die(`Agent "${address}" is retired — cannot be woken.`, 6);
+    if (freshForTarget.state === 'retired' || (restored && freshForTarget.restored_portable_state === 'retired')) die(`Agent "${address}" is retired — cannot be woken.`, 6);
+    if (restored && (freshForTarget.restored_from_profile !== true || !freshForTarget.local_activation
+      || freshForTarget.local_activation.backend !== backendName
+      || freshForTarget.local_activation.model !== meta.model || freshForTarget.model !== meta.model)) die(`Restored profile "${address}" local configuration changed; refusing session new.`, 1);
 
     if (freshForTarget.sessions[name]) die(`Session "${name}" already exists on "${address}" — names are unique forever, even after close.`, 1);
     const freshCaseClash = caseInsensitiveNameClash(Object.keys(freshForTarget.sessions), name);
@@ -136,7 +151,8 @@ export function sessionNew() {
     const runId = runStart(address, { call: 'session-new', session: name });
     try {
 
-      out = sessionBackendCall(meta, message, { resumeSessionId: from ? freshSrc.id : undefined, fork: !!from, backendName, backendOpts, runId, policy });
+      const callMeta = restored ? { ...meta, model: meta.model } : meta;
+      out = sessionBackendCall(callMeta, message, { resumeSessionId: from ? freshSrc.id : undefined, fork: !!from, backendName, backendOpts, runId, policy });
     } finally {
 
       if (isOrphanSuspectResult(out)) {

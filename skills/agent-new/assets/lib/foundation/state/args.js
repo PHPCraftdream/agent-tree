@@ -9,7 +9,7 @@ export { EngineDie, die } from './errors.js';
 // so the import gate right after can use them instead of re-slicing
 // process.argv.
 export const command = process.argv[2];
-export const sub = process.argv[3]; // used only by `config <get|set>`, `limits approve`, `session <list|new|close>`, `contacts <add|remove|list>`
+export const sub = process.argv[3]; // used by config, limits, session, contacts and profile subcommands
 
 // Only for commands that can wake something — a cold read has no reason to
 // import third-party code. `session` alone is not a safe proxy for that:
@@ -243,6 +243,8 @@ export const COMMAND_FLAGS = {
   migrate: ['check'],
   profile: {
     export: ['apply', 'confirm-root', 'dry-run'],
+    restore: ['check', 'apply', 'confirm-root'],
+    configure: ['backend', 'model', 'depth-max', 'fanout-max', 'budget'],
   },
 };
 export const GLOBAL_FLAGS = ['cwd', 'agents-root'];
