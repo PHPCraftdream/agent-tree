@@ -74,6 +74,11 @@ export function ownerOnlyName(commandName, subName, parsedArgs) {
   if (commandName === 'locks' && (subName === 'release' || subName === 'clear-git-orphan')) return `locks ${subName}`;
   if (commandName === 'cost' && subName === 'acknowledge') return 'cost acknowledge';
   if (commandName === 'contacts' && (subName === 'add' || subName === 'remove')) return `contacts ${subName}`;
+  // Task #37: an explicitly selected backend on a --memory launch changes which
+  // executor the fresh session runs on — an owner decision. An agent may still
+  // launch a memory session on the node's default/configured backend (no flag).
+  if (commandName === 'session' && subName === 'new' && parsedArgs.memory !== undefined
+    && parsedArgs.backend !== undefined) return 'session new --memory --backend';
   if (parsedArgs.policy !== undefined) return '--policy';
   return null;
 }

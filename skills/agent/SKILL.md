@@ -94,7 +94,7 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 | `task list [address] [--json]` | Inspect open and closed briefs. |
 | `task resolve <address> <slug-or-name>` | Resolve one open brief unambiguously. |
 | `session list [address] [--json]` | Inspect session names, backend and state. |
-| `session new <address> <name> [--from <session>] [--title "..."] [--backend <name>] [--backend-opt key=value]` | Make a named session; may invoke the backend. |
+| `session new <address> <name> [--from <session>] [--memory] [--title "..."] [--backend <name>] [--backend-opt key=value]` | Make a named session; may invoke the backend. `--memory` starts a fresh session from the cell's file memory (role, child map, note index, task references) with no resumed or forked conversation; see [sessions-and-compact.md](references/sessions-and-compact.md). |
 | `session close <address> <name>` | Close a session while preserving history. |
 | `compact <address> [--session <name>] [--backend-opt key=value]` | Condense the charter and create a fresh backend session; normally two calls. |
 | `retire <address>` | Make a node unwakeable; retain memory and history. |

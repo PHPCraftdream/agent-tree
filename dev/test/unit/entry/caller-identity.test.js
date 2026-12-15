@@ -228,3 +228,32 @@ test('resolveCaller: a working directory under the agents root with no cell abov
     rmSync(agentsRoot, { recursive: true, force: true });
   }
 });
+
+// Task #37: an explicitly selected backend on `session new --memory` is an
+// executor change for a fresh session — owner-only. Without the flag, a memory
+// launch stays on the node's default/configured backend and stays open.
+test('session new --memory --backend is owner-only; either flag alone stays open', () => {
+  assert.equal(ownerOnlyName('session', 'new', { memory: true, backend: 'beta' }), 'session new --memory --backend');
+  assert.equal(ownerOnlyName('session', 'new', { memory: true }), null);
+  assert.equal(ownerOnlyName('session', 'new', { backend: 'beta' }), null);
+  assert.equal(ownerOnlyName('session', 'list', { memory: true, backend: 'beta' }), null);
+  assert.throws(
+    () => refuseAgentOwnerCommand('session', 'new', { memory: true, backend: 'beta' }, AGENT_A),
+    (error) => error instanceof EngineDie && error.code === 1 && /owner-only/.test(error.message) && /session new --memory --backend/.test(error.message),
+  );
+  assert.doesNotThrow(() => refuseAgentOwnerCommand('session', 'new', { memory: true, backend: 'beta' }, OWNER));
+  assert.doesNotThrow(() => refuseAgentOwnerCommand('session', 'new', { memory: true }, AGENT_A));
+});
+
+test('dispatch: an agent is refused an explicit backend memory launch before any backend call; the owner goes through', () => {
+  const ran = [];
+  const deps = { ...defaultDispatchDeps, cmdSession: () => ran.push('session') };
+  assert.throws(
+    () => dispatchCommand('session', 'new', { _: ['new', 'a', 'fresh'], memory: true, backend: 'beta' }, { deps, caller: AGENT_A }),
+    (error) => error.code === 1 && /owner-only/.test(error.message),
+  );
+  assert.deepEqual(ran, [], 'the refusal must land before the session command runs any backend work');
+  dispatchCommand('session', 'new', { _: ['new', 'a', 'fresh'], memory: true, backend: 'beta' }, { deps, caller: OWNER });
+  dispatchCommand('session', 'new', { _: ['new', 'a', 'fresh'], memory: true }, { deps, caller: AGENT_A });
+  assert.deepEqual(ran, ['session', 'session']);
+});

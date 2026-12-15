@@ -227,7 +227,7 @@ export const COMMAND_FLAGS = {
   compact: ['session', 'backend-opt'],
   session: {
     list: ['json'],
-    new: ['from', 'title', 'backend', 'backend-opt'],
+    new: ['from', 'title', 'backend', 'backend-opt', 'memory'],
     close: [],
   },
   task: {

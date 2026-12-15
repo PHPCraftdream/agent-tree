@@ -107,7 +107,7 @@ test('session new creates a real session with an injected backend', () => {
   const address = 'session-new-direct';
   meta.writeMeta(address, {
     address, role: 't', parent: null, children: [], contacts: [], ledger: {},
-    sessions: { main: { id: 'main-id', state: 'open', calls: 0, cost_usd: 0 } },
+    sessions: { main: { id: 'main-id', state: 'open', calls: 0, cost_usd: 0, backend: 'claude' } },
   });
   mkdirSync(state.cellDir(address), { recursive: true });
   const oldArgs = state.args._;
@@ -324,7 +324,7 @@ test('session fork rechecks a source that closes after admission', () => {
   const address = 'session-source-recheck';
   meta.writeMeta(address, {
     address, role: 't', parent: null, children: [], contacts: [], ledger: {},
-    sessions: { main: { id: 'm', state: 'open', calls: 0, cost_usd: 0 } },
+    sessions: { main: { id: 'm', state: 'open', calls: 0, cost_usd: 0, backend: 'claude' } },
   });
   const previous = state.args._;
   const previousFrom = state.args.from;
@@ -354,7 +354,7 @@ test('session fork marks both target and source locks when backend may outlive t
   const address = 'session-fork-orphan';
   meta.writeMeta(address, {
     address, role: 't', parent: null, children: [], contacts: [], ledger: {},
-    sessions: { main: { id: 'm', state: 'open', calls: 0, cost_usd: 0 } },
+    sessions: { main: { id: 'm', state: 'open', calls: 0, cost_usd: 0, backend: 'claude' } },
   });
   const previous = state.args._;
   const previousFrom = state.args.from;

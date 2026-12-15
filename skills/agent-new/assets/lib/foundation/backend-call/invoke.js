@@ -1,12 +1,12 @@
 import { mkdirSync } from 'node:fs';
 import { resolveBackendModule, cellDir, projectDir, AGENTS_ROOT_GLOB, die, setBackendMalformed, clearBackendMalformed, POLICY_DEFAULTS, backendOptsForBackend } from '../state.js';
 import { runEnd } from '../../coordination/meta.js';
-import { systemPrompt } from './prompt.js';
+import { systemPrompt, memorySystemPrompt } from './prompt.js';
 import { agentEnv } from './agent-env.js';
 
 export const callBackendDeps = { resolveBackendModule, mkdirSync, runEnd };
 
-export function callBackend(meta, message, { resumeSessionId, fork = false, backendName = 'claude', backendOpts = {}, runId = null, policy = POLICY_DEFAULTS } = {}) {
+export function callBackend(meta, message, { resumeSessionId, fork = false, backendName = 'claude', backendOpts = {}, runId = null, policy = POLICY_DEFAULTS, memoryLaunch = false } = {}) {
   const backend = callBackendDeps.resolveBackendModule(backendName);
   clearBackendMalformed(); // the flags name THIS call's outcome only
   callBackendDeps.mkdirSync(cellDir(meta.address), { recursive: true });
@@ -29,7 +29,10 @@ export function callBackend(meta, message, { resumeSessionId, fork = false, back
       agentsRootAbs: AGENTS_ROOT_GLOB,
       model: meta.model,
       effort: meta.effort,
-      systemPrompt: systemPrompt(meta, policy),
+      // Task #37: a --memory launch uses the constrained system prompt (no
+      // parent/children/contacts/charter pointer); every ordinary call keeps
+      // the shipped prompt byte-for-byte.
+      systemPrompt: memoryLaunch ? memorySystemPrompt(meta, policy) : systemPrompt(meta, policy),
       resumeSessionId,
       fork,
       message,

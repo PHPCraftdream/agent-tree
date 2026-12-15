@@ -31,7 +31,7 @@ export function cmdSession(subcommand = sub) {
   if (subcommand === 'list') return sessionList();
   if (subcommand === 'new') return sessionNew();
   if (subcommand === 'close') return sessionClose();
-  die('Usage: session list [address] | session new <address> <name> [--from <existing-session>] [--title "..."] [--backend <name>] [--backend-opt key=value] | session close <address> <name>', 1);
+  die('Usage: session list [address] | session new <address> <name> [--from <existing-session>] [--memory] [--title "..."] [--backend <name>] [--backend-opt key=value] | session close <address> <name>', 1);
 }
 
 // COLD read — zero backend calls; the ONLY mutation allowed here is
