@@ -178,3 +178,25 @@ test('delegate area --json: one document carrying the pending request, exit 5; a
   must(refusal, 1);
   assert.equal(refusal.stdout, '');
 });
+
+test('an already-pending legacy request with a reserved child name is refused at approval', () => {
+  const { run, agents } = setup();
+  must(run(['new', 'root', '--role', 'lead']));
+  const passportPath = join(agents, '_meta', 'root', 'passport.json');
+  const rootMeta = JSON.parse(readFileSync(passportPath, 'utf8'));
+  rootMeta.pending_requests = [{
+    kind: 'area', address: 'root/notes', role: 'legacy', model: 'claude-haiku-4-5', effort: 'low',
+    source: null, reason: 'pending before the rule', time: '2026-12-09T00:00:00.000Z', requester: 'root',
+    backend: 'claude', backend_opts: {},
+  }];
+  writeFileSync(passportPath, JSON.stringify(rootMeta, null, 2) + '\n');
+  const notesFile = join(agents, 'root', 'notes', 'memory.md');
+  mkdirSync(join(agents, 'root', 'notes'), { recursive: true });
+  writeFileSync(notesFile, 'keep');
+  const refused = run(['area', 'approve', 'root/notes']);
+  must(refused, 1);
+  assert.match(refused.stderr, /reserved/i);
+  assert.equal(passportOf(agents, 'root/notes'), null);
+  assert.equal(JSON.parse(readFileSync(passportPath, 'utf8')).pending_requests.length, 1);
+  assert.equal(readFileSync(notesFile, 'utf8'), 'keep');
+});

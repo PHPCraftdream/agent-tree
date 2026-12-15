@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   EngineDie, die, resolveBackendModule, validateBackendOpts, assertRestrictionsEnforced, charterPath, metaDir, engineHint,
+  assertValidBirthAddress,
 } from '../../foundation/state.js';
 import {
   readMeta, parentAddress, segCount, resolveLimit, readConfig, admitPolicyAtBirth,
@@ -34,6 +35,7 @@ export function fanoutRefusal(parent, count, fanoutMax) {
 // `deferEnforcement`: an area request skips only the owner-decided acknowledgement (the restrictive
 // keys the backend cannot enforce); the approval runs every check, with the owner's ack if given.
 export function preflightBirth({ address, backendName, backendOpts, forkFrom = null, policyArgv = [], deferEnforcement = false }) {
+  assertValidBirthAddress(address);
   if (readMeta(address)) die(`Agent "${address}" already exists.`, 1);
   const parent = parentAddress(address);
   const parentMeta = parent ? readMeta(parent) : null;

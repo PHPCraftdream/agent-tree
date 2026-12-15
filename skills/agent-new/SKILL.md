@@ -49,7 +49,16 @@ skill.
    exist and be active. If the node already exists, use `agent`; birth is not
    an idempotent way to resume it. Check an uncertain prior birth's `runs` and
    `locks list` before trying again. Choose unused names that do not collide
-   with the cell's files or bookkeeping directories.
+   with the parent cell's reserved physical paths: `charter.md`, `notes/`,
+   `tasks/`, `prompts/`, `preamble.md`, `node.json`, `.git/` and `.gitignore`
+   (compared case-insensitively and Windows-aware). The same refusal applies
+   to `delegate area` and `area approve`. Safe root names (one segment) such as
+   `notes`, `tasks`, `prompts`, `charter.md`, `node.json` and `.gitignore`
+   remain valid, while root `.git`, root `_meta` aliases and the `_meta`
+   service-file aliases are refused as concrete path conflicts. Legacy
+   POSIX case-sensitive root cells (for example `CONFIG.JSON`, `_META`, `.GIT`)
+   and other existing collided nodes stay readable; `migrate --check` reports
+   them read-only.
 3. Give `--role` a short, concrete responsibility. Choose origin:
    - No `--from`: fresh node and backend session.
    - `--from <source-address>`: new node seeded with the source's current
@@ -139,7 +148,12 @@ and can break resumption. This directory layout is not an OS sandbox.
 ## Refusals and uncertain outcomes
 
 - A duplicate, absent parent, invalid name/option or bad source reports an error;
-  correct that cause without silently choosing another identity.
+  correct that cause without silently choosing another identity. A child name
+  colliding with the parent cell's reserved paths is refused for every non-root
+  segment (including ancestors) with exit 1 before any write or backend call; otherwise-safe root names remain valid, while root
+  `.git`, root `_meta` aliases and `_meta` service-name aliases are refused
+  case-insensitively. Existing legacy root-name and child-name collisions stay
+  readable and can be inspected read-only with `migrate --check`.
 - Exit `2` is a limit/budget refusal; do not increase the cap without authorization.
   A limit request is recorded with `request-limit <existing-address> --field
   <depth_max|fanout_max|budget_usd> --value <value> --reason "..."`; exit `5`

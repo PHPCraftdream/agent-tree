@@ -173,6 +173,64 @@ test('cmdMigrate --check: a current tree is up to date; an older one names the s
   }
 });
 
+test('cmdMigrate --check diagnoses pre-existing child-name collisions read-only and leaves nodes readable', () => {
+  reset();
+  writeConfig({ format_version: TOP });
+  node('backend');
+  node('backend/notes');
+  node('backend/worker');
+  const configBefore = readFileSync(configPath, 'utf8');
+  const collidedBefore = readFileSync(join(metaRoot, 'backend', 'notes', 'passport.json'), 'utf8');
+  assert.deepEqual(migrate.childPathCollisions(), [
+    { address: 'backend/notes', index: 1, parent: 'backend', segment: 'notes', reserved: 'notes' },
+  ]);
+  state.args.check = true;
+  try {
+    const { out } = capture(() => assert.throws(
+      () => migrate.cmdMigrate(),
+      (e) => codeOf(1)(e) && /child-name collision\(s\) found: 1/.test(e.message),
+    ));
+    assert.ok(out.some((line) => /child-name collision: node "backend\/notes".*reserved path "backend\/notes"/.test(line)), out.join('\n'));
+    assert.equal(out.some((line) => /backend\/worker/.test(line)), false);
+  } finally {
+    delete state.args.check;
+  }
+  assert.equal(readFileSync(configPath, 'utf8'), configBefore, 'config untouched');
+  assert.equal(readFileSync(join(metaRoot, 'backend', 'notes', 'passport.json'), 'utf8'), collidedBefore, 'collided node not renamed or moved');
+  assert.equal(existsSync(join(metaRoot, 'backend', 'worker', 'passport.json')), true, 'unaffected node still readable');
+});
+
+test('cmdMigrate --check diagnoses nested collisions read-only and leaves legacy nodes readable', () => {
+  reset();
+  writeConfig({ format_version: TOP });
+  node('alpha');
+  node('alpha/notes');
+  node('alpha/worker');
+  assert.deepEqual(migrate.childPathCollisions(), [
+    { address: 'alpha/notes', index: 1, parent: 'alpha', segment: 'notes', reserved: 'notes' },
+  ]);
+  const before = {
+    config: readFileSync(configPath, 'utf8'),
+    collided: readFileSync(join(metaRoot, 'alpha', 'notes', 'passport.json'), 'utf8'),
+  };
+  state.args.check = true;
+  try {
+    const { out } = capture(() => assert.throws(
+      () => migrate.cmdMigrate(),
+      (e) => codeOf(1)(e) && /child-name collision\(s\) found: 1/.test(e.message),
+    ));
+    assert.ok(out.some((line) => /child-name collision: node "alpha\/notes".*reserved path "alpha\/notes"/.test(line)), out.join('\n'));
+    assert.equal(out.some((line) => /alpha\/worker/.test(line)), false, 'unaffected node not reported');
+  } finally {
+    delete state.args.check;
+  }
+  assert.equal(readFileSync(configPath, 'utf8'), before.config, 'config untouched');
+  assert.equal(readFileSync(join(metaRoot, 'alpha', 'notes', 'passport.json'), 'utf8'), before.collided, 'collided node remains readable');
+  assert.equal(state.passportPath('alpha/notes'), join(metaRoot, 'alpha', 'notes', 'passport.json'));
+  assert.doesNotThrow(() => state.assertValidAddress('alpha/notes'));
+  assert.equal(readFileSync(join(metaRoot, 'alpha', 'worker', 'passport.json'), 'utf8'), JSON.stringify({ address: 'alpha/worker', children: [], sessions: {} }) + '\n', 'unaffected node still readable');
+});
+
 test('cmdMigrate: a tree already at the engine format says so; an old tree with a node is migrated and reports the steps', () => {
   reset();
   writeConfig({ format_version: TOP });

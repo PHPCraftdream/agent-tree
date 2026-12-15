@@ -95,8 +95,12 @@ export function assertValidAddress(address) {
     // .agents/_meta/x as a live cell INSIDE the service root — a paid birth,
     // and every later `git add -A` sweeping the tree's passports into the
     // project's history.
+    // Read/path helpers call this function too, so keep it case-sensitive and
+    // exact here: pre-existing POSIX cells named CONFIG.JSON, _META or .GIT
+    // must remain readable. New-birth admission applies the case-folded rule
+    // in assertValidBirthAddress below.
     if (seg === '_meta') {
-      die(`Invalid address "${address}": segment "_meta" is reserved — .agents/_meta/ is the engine's service directory (passports, locks, config).`, 1);
+      die(`Invalid address "${address}": segment "${seg}" is reserved — .agents/_meta/ is the engine's service directory (passports, locks, config).`, 1);
     }
     if (seg === segs[0] && ROOT_RESERVED_META_NAMES.has(seg)) {
       die(`Invalid address "${address}": first segment "${seg}" is reserved — .agents/_meta/${seg} is an engine service file; a cell there would collide with it.`, 1);
@@ -246,4 +250,99 @@ export function clearBackendMalformed() {
 export function restoreBackendMalformedFlag(flag) {
   backendReturnedMalformed = flag === true;
   backendMalformedRaw = null;
+}
+
+// Child-node names live physically inside the parent's cell directory
+// (.agents/<parent>/<child>/). A child named one of these would share the
+// parent cell's memory or bookkeeping path instead of owning a separate
+// folder: charter.md, preamble.md, notes/, tasks/, prompts/, the future
+// node.json, and Git paths (.git, .gitignore). Compared after Unicode
+// normalization, Windows' trailing dot/space stripping and case folding,
+// because NTFS resolves NOTES and notes to the same directory. First
+// segments (root node names) are deliberately not checked here: .agents/notes
+// is a separate root cell; root .git and the root service files are enforced
+// separately by assertValidBirthAddress (root .git would be ignored as Git
+// metadata; a root service file would collide with .agents/_meta/).
+export const CHILD_RESERVED_PATHS = Object.freeze([
+  'charter.md', 'notes', 'tasks', 'prompts', 'preamble.md', 'node.json', '.git', '.gitignore',
+]);
+function foldPathName(value) {
+  return String(value).normalize('NFC').replace(/[. ]+$/g, '').toLowerCase();
+}
+const CHILD_RESERVED_FOLDED = new Map(CHILD_RESERVED_PATHS.map((name) => [foldPathName(name), name]));
+const ROOT_RESERVED_FOLDED = new Map([...ROOT_RESERVED_META_NAMES, '.git'].map((name) => [foldPathName(name), name]));
+export function reservedChildPathName(segment) {
+  return CHILD_RESERVED_FOLDED.get(foldPathName(segment)) ?? null;
+}
+export function reservedRootPathName(segment) {
+  return ROOT_RESERVED_FOLDED.get(foldPathName(segment)) ?? null;
+}
+// Any non-root segment colliding with its immediate parent cell's reserved
+// physical path, or null. A deeper requested address is not admissible if an
+// ancestor segment would itself occupy its parent's reserved path: e.g.
+// legacy/notes/worker would place legacy/notes inside legacy's notes directory.
+// Root names remain separate cells and are handled by root-name checks.
+export function childPathCollision(address) {
+  const segments = String(address).split('/');
+  for (let index = 1; index < segments.length; index++) {
+    const reserved = reservedChildPathName(segments[index]);
+    if (!reserved) continue;
+    return {
+      index,
+      parent: segments.slice(0, index).join('/'),
+      segment: segments[index],
+      reserved,
+    };
+  }
+  return null;
+}
+// New-birth admission: stricter than assertValidAddress. Read/path helpers
+// keep using assertValidAddress so pre-existing POSIX case-sensitive root
+// cells (CONFIG.JSON, _META, .GIT) and legacy collided nodes stay readable;
+// every birth path (new, delegate area, area approve) goes through the shared
+// preflight and refuses any genuinely colliding new address: any non-root
+// segment colliding with its parent's reserved physical path (including an
+// ancestor segment), as well as reserved root/service names.
+export function assertValidBirthAddress(address) {
+  assertValidAddress(address);
+  const segs = address.split('/');
+  for (const seg of segs) {
+    if (foldPathName(seg) === '_meta') {
+      die(`Invalid address "${address}": segment "${seg}" is reserved — .agents/_meta/ is the engine's service directory (passports, locks, config).`, 1);
+    }
+  }
+  const rootReserved = reservedRootPathName(segs[0]);
+  if (rootReserved === '.git') {
+    die(`Invalid address "${address}": first segment "${segs[0]}" is reserved — .agents/.git is Git metadata and would be ignored by the project repository; choose another root name.`, 1);
+  }
+  if (rootReserved) {
+    die(`Invalid address "${address}": first segment "${segs[0]}" is reserved — .agents/_meta/${rootReserved} is an engine service file; a cell there would collide with it.`, 1);
+  }
+  const collision = childPathCollision(address);
+  if (collision) {
+    die(`Refused: child name "${collision.segment}" under "${collision.parent}" collides with the parent cell's reserved path "${collision.reserved}" (case-insensitive; Windows-aware). Choose another name.`, 1);
+  }
+}
+// Any segment that collides with a reserved root/service path or a parent
+// cell's reserved path, for read-only diagnosis of node addresses already in
+// the tree (root aliases such as CONFIG.JSON/_META/.GIT included, and nested
+// paths, including those below a legacy collided ancestor).
+export function existingAddressCollision(address) {
+  const segments = String(address).split('/');
+  for (let i = 0; i < segments.length; i++) {
+    const segment = segments[i];
+    let reserved = null;
+    if (foldPathName(segment) === '_meta') reserved = '_meta';
+    else if (i === 0) reserved = reservedRootPathName(segment);
+    else reserved = reservedChildPathName(segment);
+    if (reserved) {
+      return {
+        index: i,
+        parent: i === 0 ? '' : segments.slice(0, i).join('/'),
+        segment,
+        reserved,
+      };
+    }
+  }
+  return null;
 }
