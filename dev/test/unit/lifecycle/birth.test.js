@@ -12,7 +12,7 @@ const state = await import('../../../../skills/agent-new/assets/lib/foundation/s
 const meta = await import('../../../../skills/agent-new/assets/lib/coordination/meta.js?birth-meta-unit');
 const locks = await import('../../../../skills/agent-new/assets/lib/coordination/locks-core.js?birth-locks-unit');
 
-test('birth facade exports cmdNew without eagerly calling a backend', () => {
+ test('birth facade exports cmdNew without eagerly calling a backend', () => {
   assert.equal(typeof birth.cmdNew, 'function');
 });
 
@@ -88,6 +88,76 @@ test('birth with --policy: the override is stored, handed to the birth call, and
     else state.args.backend = oldArgs.backend;
   }
 });
+
+test('new birth refuses preexisting portable profiles without changing bytes', () => {
+  const oldArgs = state.args._;
+  const oldRole = state.args.role;
+  const oldBackend = state.args.backend;
+  try {
+    for (const [profileState, profileRole] of [['active', 'same-role'], ['retired', 'same-role'], ['active', 'another-node']]) {
+      const address = `birth-existing-profile-${profileState}-${profileRole.replace(/[^a-z]+/g, '-')}`;
+      const path = join(state.cellDir(address), 'node.json');
+      mkdirSync(state.cellDir(address), { recursive: true });
+      const priorBytes = Buffer.from(`${JSON.stringify({ schema_version: 1, id: '12345678-1234-4234-8234-123456789abc', role: profileRole, state: profileState })}\n`);
+      writeFileSync(path, priorBytes);
+      state.args._ = [address];
+      state.args.role = 'same-role';
+      state.args.backend = 'claude';
+      let calls = 0;
+      birth.setBirthDeps({ backendCall: () => { calls++; return { isError: false, result: 'born', sessionId: 'unexpected', costUsd: 0, costAvailable: true }; } });
+      assert.throws(() => birth.cmdNew(), /node\.json already exists/);
+      assert.equal(calls, 0);
+      assert.deepEqual(readFileSync(path), priorBytes);
+      assert.equal(meta.readMeta(address), null);
+    }
+    const unknownAddress = 'birth-existing-profile-unknown';
+    const unknownPath = join(state.cellDir(unknownAddress), 'node.json');
+    mkdirSync(state.cellDir(unknownAddress), { recursive: true });
+    const unknownBytes = Buffer.from('{"schema_version":999,"owner":"unknown"}\n');
+    writeFileSync(unknownPath, unknownBytes);
+    state.args._ = [unknownAddress];
+    state.args.role = 'same-role';
+    let unknownCalls = 0;
+    birth.setBirthDeps({ backendCall: () => { unknownCalls++; } });
+    assert.throws(() => birth.cmdNew(), /Unknown node\.json schema/);
+    assert.equal(unknownCalls, 0);
+    assert.deepEqual(readFileSync(unknownPath), unknownBytes);
+    assert.equal(meta.readMeta(unknownAddress), null);
+  } finally {
+    birth.setBirthDeps();
+    state.args._ = oldArgs;
+    state.args.role = oldRole;
+    if (oldBackend === undefined) delete state.args.backend;
+    else state.args.backend = oldBackend;
+  }
+});
+
+test('birth removes the just-published profile when passport publication fails', () => {
+  const address = 'birth-passport-failure';
+  const oldArgs = state.args._;
+  const oldRole = state.args.role;
+  const oldBackend = state.args.backend;
+  try {
+    state.args._ = [address];
+    state.args.role = 'failure-test';
+    state.args.backend = 'claude';
+    mkdirSync(state.cellDir(address), { recursive: true });
+    birth.setBirthDeps({
+      backendCall: () => ({ isError: false, result: 'born', sessionId: 'failed-passport-session', costUsd: 0, costAvailable: true }),
+      writePassport: () => { throw new Error('injected passport write failure'); },
+    });
+    assert.throws(() => birth.cmdNew(), /injected passport write failure/);
+    assert.equal(meta.readMeta(address), null);
+    assert.equal(existsSync(join(state.cellDir(address), 'node.json')), false);
+  } finally {
+    birth.setBirthDeps();
+    state.args._ = oldArgs;
+    state.args.role = oldRole;
+    if (oldBackend === undefined) delete state.args.backend;
+    else state.args.backend = oldBackend;
+  }
+});
+
 
 test('birth executes a complete root birth with an injected backend', () => {
   const address = 'birth-direct';
@@ -288,7 +358,35 @@ test('birth forks an existing blank source and tolerates parent mirror degradati
   }
 });
 
-// Format stamp of the first birth. These run last: each case empties _meta.
+test('birth git seam runs after passport publication and reset restores defaults', () => {
+  const address = 'birth-git-hook';
+  const oldArgs = state.args._; const oldRole = state.args.role; const oldBackend = state.args.backend;
+  let initCalls = 0;
+  try {
+    state.args._ = [address]; state.args.role = 'git-hook'; state.args.backend = 'claude';
+    birth.setBirthDeps({
+      backendCall: () => ({ isError: false, result: 'born', sessionId: 'hook-session', costUsd: 0, costAvailable: true }),
+      initGit: () => { initCalls++; },
+    });
+    birth.cmdNew();
+    assert.equal(initCalls, 1);
+    assert.ok(meta.readMeta(address));
+    birth.setBirthDeps();
+    state.args._ = ['birth-git-hook-failed'];
+    birth.setBirthDeps({
+      backendCall: () => ({ isError: false, result: 'born', sessionId: 'failed-hook-session', costUsd: 0, costAvailable: true }),
+      writePassport: () => { throw new Error('passport failed before git'); },
+      initGit: () => { initCalls++; },
+    });
+    assert.throws(() => birth.cmdNew(), /passport failed before git/);
+    assert.equal(initCalls, 1);
+  } finally {
+    birth.setBirthDeps(); state.args._ = oldArgs; state.args.role = oldRole;
+    if (oldBackend === undefined) delete state.args.backend; else state.args.backend = oldBackend;
+  }
+});
+
+
 const format = await import('../../../../skills/agent-new/assets/lib/coordination/format.js');
 const metaRoot = join(birthSandbox, '_meta');
 const configFile = join(metaRoot, 'config.json');

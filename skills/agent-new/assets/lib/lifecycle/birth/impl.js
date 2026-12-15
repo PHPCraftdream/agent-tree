@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import {
   die, EngineDie, MODEL_DEFAULT, EFFORT_DEFAULT, requireFlagValue,
   parseBackendOpts, backendTimeoutMs,
-  parseLimitFieldValue, parseBudgetArg, cellDir, charterPath, notesDir, tasksDir,
+  parseLimitFieldValue, parseBudgetArg, cellDir, charterPath, notesDir, tasksDir, AGENTS_ROOT,
   metaDir, sleepMs, shortName, args,
 } from '../../foundation/state.js';
 import {
@@ -31,6 +31,7 @@ import {
 import { initCellGit } from '../../foundation/git.js';
 import { stampFirstBirth, treeHasNodes } from '../../coordination/format.js';
 import { callBackend } from '../../foundation/backend-call.js';
+import { writeNodeProfile, captureNodeProfile, rollbackNodeProfile } from '../../work/profile-export.js';
 
 let birthBackendCall = callBackend;
 let birthPostCall = postCallCellRetry;
@@ -41,7 +42,9 @@ let birthMarkerWrite = writeFileSync;
 let birthMarkerRead = readFileSync;
 let birthMarkerUnlink = unlinkSync;
 let birthReserve = reserveChildSlot; // the slot reservation (default: the real one); a test may refuse it
-export function setBirthDeps({ backendCall, postCall, settle, acquire, sleep, write, read, unlink, reserve } = {}) {
+let birthWriteMeta = writeMeta;
+let birthInitCellGit = initCellGit;
+export function setBirthDeps({ backendCall, postCall, settle, acquire, sleep, write, read, unlink, reserve, writePassport, initGit } = {}) {
   birthBackendCall = backendCall || callBackend;
   birthPostCall = postCall || postCallCellRetry;
   birthSettle = settle || journalSettleFromOut;
@@ -51,6 +54,8 @@ export function setBirthDeps({ backendCall, postCall, settle, acquire, sleep, wr
   birthMarkerRead = read || readFileSync;
   birthMarkerUnlink = unlink || unlinkSync;
   birthReserve = reserve || reserveChildSlot;
+  birthWriteMeta = writePassport || writeMeta;
+  birthInitCellGit = initGit || initCellGit;
 }
 
 // Create the marker for `address` under `parent`, serialized against
@@ -215,6 +220,8 @@ export function birthNode(spec) {
   const { address, role, model, effort, forkFrom, backendName, backendOpts, limits } = spec;
   const firstNodeOfTree = !treeHasNodes(); // decided before this birth writes anything
   const { parent, config, policyOverrides, birthPolicy, forkCharter } = preflightBirth(spec);
+  const existingProfile = captureNodeProfile(address, { root: AGENTS_ROOT });
+  if (existingProfile.exists) die(`node.json already exists at ${address}; refusing to assign it to a new node.`, 1);
 
   const draftMeta = { address, role, parent, model, effort, children: [], contacts: [] };
   const birthMessage = forkFrom
@@ -365,8 +372,6 @@ export function birthNode(spec) {
     if (!existsSync(charterPath(address))) {
       writeFileSync(charterPath(address), `# Contract: ${address}\n\nRole: ${role}\n\n## Promises outward\n\n(fill in)\n\n## Children\n\n(none yet)\n\n## Decisions\n\n(none yet)\n`);
     }
-    initCellGit(address, { isBirth: true });
-
     // One cell = one agent = MANY named sessions; 'main' is what
     // flagless commands mean. The ledger stays an aggregate over them
     // (see recomputeLedger).
@@ -406,7 +411,22 @@ export function birthNode(spec) {
       state: 'live',
     };
     if (Object.keys(backendOpts).length > 0) meta.sessions.main.backendOpts = backendOpts;
-    writeMeta(address, meta);
+    // Publish portable identity first, then the durable passport. These are
+    // separate files, so birth publication cannot be cross-file atomic. If
+    // passport writing fails, remove only our new profile when its bytes match.
+    const priorProfile = { exists: false };
+    const nodeProfile = writeNodeProfile(address, meta, { root: AGENTS_ROOT, createOnly: true });
+    const publishedProfile = captureNodeProfile(address, { root: AGENTS_ROOT });
+    try { birthWriteMeta(address, meta); }
+    catch (error) {
+      try {
+        if (!rollbackNodeProfile(address, nodeProfile, priorProfile, publishedProfile, { root: AGENTS_ROOT })) {
+          error.rollbackError = new Error(`Could not safely restore birth profile for ${address}; passport publication failed.`);
+        }
+      } catch (rollbackError) { error.rollbackError = rollbackError; }
+      throw error;
+    }
+    birthInitCellGit(address, { isBirth: true });
     // passport.json now IS the durable existence record — the
     // reservation marker's job is done; releasing it here (not just in
     // the finally below) lets a retry see the address as free the

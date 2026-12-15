@@ -241,6 +241,9 @@ export const COMMAND_FLAGS = {
   // `runs wait` only and is refused elsewhere by the dispatcher.
   runs: ['n', 'json', 'timeout'],
   migrate: ['check'],
+  profile: {
+    export: ['apply', 'confirm-root', 'dry-run'],
+  },
 };
 export const GLOBAL_FLAGS = ['cwd', 'agents-root'];
 

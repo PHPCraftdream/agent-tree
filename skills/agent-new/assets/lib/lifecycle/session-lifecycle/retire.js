@@ -3,7 +3,7 @@ import { readFileSync, existsSync, appendFileSync } from 'node:fs';
 import {
   die, assertValidName, resolveSessionFlag, requireFlagValue, resolveBackendModule,
   parseBackendOpts, validateBackendOpts, caseInsensitiveNameClash, backendTimeoutMs,
-  charterPath, dialogPath, args,
+  charterPath, dialogPath, args, AGENTS_ROOT,
 } from '../../foundation/state.js';
 import {
   readMeta, updateMeta, readConfig, resolveLimit, recomputeLedger,
@@ -22,6 +22,14 @@ import {
 import { commitCell, refuseIfCellGitOrphanSuspected, cellGitOrphanSuspected } from '../../foundation/git.js';
 import { callBackend } from '../../foundation/backend-call.js';
 import { wake } from '../wake.js';
+import { writeNodeProfile, captureNodeProfile, rollbackNodeProfile } from '../../work/profile-export.js';
+
+let retireUpdateMeta = updateMeta;
+let retireCommitCell = commitCell;
+export function setRetireDeps({ updatePassport, commit } = {}) {
+  retireUpdateMeta = updatePassport || updateMeta;
+  retireCommitCell = commit || commitCell;
+}
 
 export function cmdRetire() {
   const address = args._[0];
@@ -51,7 +59,20 @@ export function cmdRetire() {
       }
       held.push({ name, token: acquireLock(address, name, 'retire') });
     }
-    updateMeta(address, (m) => { m.state = 'retired'; });
+  const priorProfile = captureNodeProfile(address, { root: AGENTS_ROOT });
+  const retiredProfile = writeNodeProfile(address, { ...snapshot, state: 'retired' }, { root: AGENTS_ROOT, lifecycle: true });
+  const publishedProfile = captureNodeProfile(address, { root: AGENTS_ROOT });
+  try {
+    retireUpdateMeta(address, (m) => { m.state = 'retired'; });
+  } catch (error) {
+    try {
+      if (!rollbackNodeProfile(address, retiredProfile, priorProfile, publishedProfile, { root: AGENTS_ROOT })) {
+        error.rollbackError = new Error(`Could not safely restore the prior profile for ${address}; passport retirement failed.`);
+      }
+    } catch (rollbackError) { error.rollbackError = rollbackError; }
+    throw error;
+  }
+  retireCommitCell(address, 'retire: mark cell retired');
   } finally {
     for (const h of held) releaseLock(address, h.name, h.token);
 

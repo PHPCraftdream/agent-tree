@@ -68,6 +68,7 @@ export function ownerOnlyName(commandName, subName, parsedArgs) {
   if (commandName === 'config' && subName === 'set') return 'config set';
   if (commandName === 'limits' && subName === 'approve') return 'limits approve';
   if (commandName === 'migrate' && parsedArgs.check === undefined) return 'migrate';
+  if (commandName === 'profile' && subName === 'export' && parsedArgs.apply === true) return 'profile export --apply';
   if (commandName === 'locks' && (subName === 'release' || subName === 'clear-git-orphan')) return `locks ${subName}`;
   if (commandName === 'cost' && subName === 'acknowledge') return 'cost acknowledge';
   if (commandName === 'contacts' && (subName === 'add' || subName === 'remove')) return `contacts ${subName}`;

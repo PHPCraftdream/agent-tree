@@ -105,6 +105,7 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 | `limits approve <address> --field <field> --value <value>` | Apply an authorized limit change. Fields: `depth_max`, `fanout_max`, `budget_usd`. |
 | `migrate --check` | Read-only: print the tree format and the engine format, and report any pre-existing node address colliding with a reserved root name, service path, or parent cell's reserved path (including nested paths) without renaming or changing anything. Exit 1 when a migration is needed, the tree is newer than the engine, or a collision exists. |
 | `migrate` | Upgrade the tree to the engine's format. Refused with exit 7 while any node lock is live; a no-op when the tree is current. |
+| `profile export --agents-root <tree> [--dry-run]` | Inspect format-5/6 passports and propose minimal portable `node.json` files without model calls. Dry-run is default; writes require `--apply --confirm-root <exact-root>`. Unknown schemas, conflicts or links stop export; missing role/state requires owner-supplied confirmation. |
 
 Inspection commands make no backend calls, although some reconcile journals or
 lock bookkeeping. Answer from them when possible. `send`, `up`, `relay`,

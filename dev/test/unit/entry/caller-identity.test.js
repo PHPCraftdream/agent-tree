@@ -76,6 +76,8 @@ test('a forged AGENT_TREE_CALLER stops every command in the dispatcher before it
 });
 
 test('owner-only commands are named for an agent; the rest, request-limit included, stay open', () => {
+  assert.equal(ownerOnlyName('profile', 'export', { apply: true }), 'profile export --apply');
+  assert.equal(ownerOnlyName('profile', 'export', {}), null);
   const owner = [
     ['config', 'set', {}, 'config set'],
     ['limits', 'approve', {}, 'limits approve'],
@@ -138,6 +140,7 @@ test('dispatch: an agent running an owner-only command runs nothing; request-lim
     cmdConfig: () => ran.push('config'),
     cmdLimits: () => ran.push('limits'),
     cmdMigrate: () => ran.push('migrate'),
+    cmdProfile: () => ran.push('profile'),
     cmdLocks: () => ran.push('locks'),
     cmdCostAcknowledge: () => ran.push('cost acknowledge'),
     cmdNew: () => ran.push('new'),
@@ -149,6 +152,7 @@ test('dispatch: an agent running an owner-only command runs nothing; request-lim
     ['config', 'set', { budget: '5' }],
     ['limits', 'approve', {}],
     ['migrate', undefined, {}],
+    ['profile', 'export', { apply: true }],
     ['locks', 'release', {}],
     ['cost', 'acknowledge', {}],
     ['new', undefined, {}],
@@ -165,7 +169,8 @@ test('dispatch: an agent running an owner-only command runs nothing; request-lim
   dispatchCommand('session', 'new', { _: ['new', 'a', 'side'] }, { deps, caller: AGENT_A });
   dispatchCommand('config', 'set', { _: [] }, { deps, caller: OWNER });
   dispatchCommand('new', undefined, { _: [], budget: '5' }, { deps, caller: OWNER });
-  assert.deepEqual(ran, ['request-limit', 'migrate', 'session', 'config', 'new']);
+  dispatchCommand('profile', 'export', { _: ['export'] }, { deps, caller: OWNER });
+  assert.deepEqual(ran, ['request-limit', 'migrate', 'session', 'config', 'new', 'profile']);
 });
 
 // engineHint: the one rule for every hint that names the engine (foundation/hint.js).
