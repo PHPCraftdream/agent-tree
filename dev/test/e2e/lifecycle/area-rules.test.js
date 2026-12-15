@@ -72,7 +72,7 @@ function config(extra) {
   meta.writeConfig({ depth_max: 4, fanout_max: 6, budget_usd: null, ...extra });
 }
 
-// Every prompt copy in a node's cell, as text.
+// Every prompt copy in a node's private journal, as text.
 function promptCopies(address) {
   const found = [];
   const walk = (dir) => {
@@ -83,7 +83,7 @@ function promptCopies(address) {
       else if (entry.name.endsWith('.md')) found.push(readFileSync(path, 'utf8'));
     }
   };
-  walk(join(agentsRoot, ...address.split('/'), 'prompts'));
+  walk(join(agentsRoot, '_meta', ...address.split('/'), 'prompt-journal'));
   return found;
 }
 
@@ -106,8 +106,9 @@ test('the area commands are wired: flags, reach and the wake gate', () => {
   assert.equal(state.reachOf('area', 'list', { _: ['list'] }).mode, 'self');
   assert.equal(format.wakesANode('area', 'approve'), true);
   assert.equal(format.wakesANode('area', 'list'), false);
-  assert.equal(format.ENGINE_FORMAT_VERSION, 5);
-  assert.equal(format.MIGRATION_STEPS.at(-1).to, 5);
+  assert.equal(format.ENGINE_FORMAT_VERSION, 6);
+  assert.equal(format.MIGRATION_STEPS.at(-1).from, 5);
+  assert.equal(format.MIGRATION_STEPS.at(-1).to, 6);
   assert.equal(format.refuseWakeOnOldTree('area', 'list', { readFormat: () => 3, hasNodes: () => true }), undefined);
   assert.equal(exitOf(() => format.refuseWakeOnOldTree('area', 'approve', { readFormat: () => 3, hasNodes: () => true })).code, 1);
 });

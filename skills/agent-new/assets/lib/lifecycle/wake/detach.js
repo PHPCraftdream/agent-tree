@@ -105,7 +105,7 @@ export function startDetachedRun({
   try {
     message = typeof dispatch === 'function' ? dispatch() : dispatch;
     brief = prompt && prompt.brief ? prompt.brief() : null;
-    if (prompt) recordWakePrompt(address, prompt, message, { enabled: readConfig().prompt_journal !== 'off', session });
+    if (prompt) recordWakePrompt(address, prompt, message, { enabled: true, session });
   } catch (error) {
     updateRunDescriptor(runId, (d) => ({ ...d, state: 'abort', error: error.message, exit: error instanceof EngineDie ? error.code : 1 }));
     throw error;

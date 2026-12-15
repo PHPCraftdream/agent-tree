@@ -13,7 +13,7 @@ function setup() {
   const project = join(root, 'project');
   const agents = join(project, '.agents');
   cpSync(assetsRoot(), engine, { recursive: true });
-  const leafPrompts = join(agents, 'root', 'child', 'leaf', 'prompts');
+  const leafPrompts = join(agents, '_meta', 'root', 'child', 'leaf', 'prompt-journal');
   writeFileSync(join(engine, 'backends', 'stub.js'), [
     "import { existsSync, readdirSync, readFileSync } from 'node:fs';",
     "import { join } from 'node:path';",
@@ -75,7 +75,7 @@ function briefOf(agents, address, slug) {
 
 // Prompt copies of `address` whose header matches every given line.
 function copiesWith(agents, address, ...lines) {
-  return filesUnder(join(agents, ...address.split('/'), 'prompts'))
+  return filesUnder(join(agents, '_meta', ...address.split('/'), 'prompt-journal'))
     .map((path) => readFileSync(path, 'utf8'))
     .filter((text) => lines.every((line) => new RegExp(`^${line}$`, 'm').test(text)));
 }
@@ -83,7 +83,7 @@ function copiesWith(agents, address, ...lines) {
 // Briefs and prompt copies of one node: what a refused call must leave unchanged.
 function footprint(agents, address) {
   const base = join(agents, ...address.split('/'));
-  return [filesUnder(join(base, 'tasks')).length, filesUnder(join(base, 'prompts')).length];
+  return [filesUnder(join(base, 'tasks')).length, filesUnder(join(agents, '_meta', ...address.split('/'), 'prompt-journal')).length];
 }
 
 test('delegate task through the real entry: owner, agent to a child, refusals outside the subtree', () => {

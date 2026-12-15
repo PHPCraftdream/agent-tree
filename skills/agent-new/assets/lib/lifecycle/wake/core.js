@@ -89,7 +89,7 @@ try {
     : journalIntent(jScope);
   message = typeof messageOrThunk === 'function' ? messageOrThunk() : messageOrThunk;
   // Before the backend call: a failed or killed call still leaves its prompt on record.
-  if (prompt) recordWakePrompt(address, prompt, message, { enabled: config.prompt_journal !== 'off', session });
+  if (prompt) recordWakePrompt(address, prompt, message, { enabled: true, session });
   runId = runStart(address, { call: callKind, session, brief: dispatchedBrief, id: presetRunId });
 
   if (onBackendOutcome) onBackendOutcome(null);

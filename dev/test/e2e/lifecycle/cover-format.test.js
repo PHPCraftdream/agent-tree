@@ -265,9 +265,34 @@ test('config set: no setting is a usage error; a bad cell-commits or prompt-jour
   assert.throws(() => config.cmdConfig(), (e) => codeOf(1)(e) && /cell-commits/.test(e.message));
   delete state.args['cell-commits'];
   state.args['prompt-journal'] = 'maybe';
-  assert.throws(() => config.cmdConfig(), (e) => codeOf(1)(e) && /--prompt-journal takes on or off/.test(e.message));
+  assert.throws(() => config.cmdConfig(), (e) => codeOf(1)(e) && /--prompt-journal takes legacy on or off/.test(e.message));
   delete state.args['prompt-journal'];
   assert.deepEqual(readConfig(), { depth_max: 3 }, 'nothing written');
+});
+
+test('config set refuses every setting on format 5 with nodes without changing config bytes', () => {
+  for (const value of ['on', 'off']) {
+    reset();
+    writeConfig({ format_version: 5, prompt_journal: true, depth_max: 3 });
+    node('alpha');
+    const before = readFileSync(configPath);
+    state.args['prompt-journal'] = value;
+    assert.throws(() => config.cmdConfig(), (e) => codeOf(1)(e) && /requires an existing tree to be migrated to format 6 first/.test(e.message));
+    delete state.args['prompt-journal'];
+    assert.deepEqual(readFileSync(configPath), before, `legacy --prompt-journal ${value} leaves config byte-for-byte unchanged`);
+    assert.equal(existsSync(join(metaRoot, 'locks')), false, 'refusal does not persist a config mutex lock');
+  }
+});
+
+test('config set allows an empty tree, and its first birth stamps the current format', () => {
+  reset();
+  state.args['depth-max'] = '4';
+  capture(() => config.cmdConfig());
+  delete state.args['depth-max'];
+  assert.equal(readConfig().depth_max, 4);
+  assert.equal(format.treeHasNodes(), false);
+  format.stampFirstBirth('alpha');
+  assert.equal(readConfig().format_version, TOP);
 });
 
 test('config set: a valid set writes the settings and prints the resulting config', () => {
@@ -283,7 +308,8 @@ test('config set: a valid set writes the settings and prints the resulting confi
   const printed = JSON.parse(out.join('\n'));
   assert.equal(printed.depth_max, 5);
   assert.equal(printed.cell_commits, 'off');
-  assert.equal(printed.prompt_journal, 'off');
+  assert.equal(printed.prompt_retention, 'off');
+  assert.equal(Object.hasOwn(printed, 'prompt_journal'), false);
   assert.deepEqual(readConfig(), printed);
 });
 

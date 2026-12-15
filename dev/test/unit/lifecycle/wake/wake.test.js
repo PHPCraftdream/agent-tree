@@ -10,6 +10,7 @@ const wake = await import('../../../../../skills/agent-new/assets/lib/lifecycle/
 const meta = await import('../../../../../skills/agent-new/assets/lib/coordination/meta.js?wake-meta-unit');
 const git = await import('../../../../../skills/agent-new/assets/lib/foundation/git.js?wake-git-unit');
 const state = await import('../../../../../skills/agent-new/assets/lib/foundation/state.js');
+const promptLayout = await import('../../../../../skills/agent-new/assets/lib/work/prompts/layout.js');
 
 test('wake exposes the stable command facade', () => {
   for (const name of ['wake', 'cmdSend', 'cmdUp', 'cmdRelay', 'consultPeer']) {
@@ -62,11 +63,13 @@ test('wake backend injection exercises the successful bookkeeping path', () => {
   git.initCellGit(address, { isBirth: true });
   const out = wake.wake(address, meta.readMeta(address), 'hello', {
     resume: true,
+    prompt: { kind: 'send', from: null },
     backendCall: () => ({ isError: false, result: 'answer:hello', sessionId: 'next', costUsd: 0.1, costAvailable: true }),
   });
   assert.equal(out.result, 'answer:hello');
   assert.equal(meta.readMeta(address).sessions.main.id, 'next');
   assert.equal(meta.readMeta(address).sessions.main.calls, 1);
+  assert.equal(promptLayout.listPromptFiles(address).length, 1, 'foreground wake records its prompt via readConfig');
 });
 
 test('wake backend injection records a failed turn before refusing it', () => {

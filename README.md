@@ -25,14 +25,16 @@ not published to npm; there is no release workflow yet. History is in the
 What is in place:
 
 - Nodes with memory in `.agents/<address>/`, committed to the project's own git
-  (the engine commits only each node's folder). Charter, notes, tasks and prompts
-  are tracked; service data under `.agents/_meta/` (passports, dialogs, run records,
-  cost journal, tree config) stays local and is ignored by the project's `.gitignore`.
+  (the engine commits only each node's folder). Charter, notes and explicitly saved
+  task briefs/reports remain tracked. Prompt copies default to private local storage;
+  `tracked` is an explicit owner opt-in. Legacy tracked prompt history remains readable.
+  Service data under `.agents/_meta/` stays local and is ignored by the project's `.gitignore`.
 - Named sessions per node, each with its own backend.
 - Limits on depth, fanout and budget, and a cost journal that records unknown costs.
 - Delegation: `delegate task` with provenance, `send --detach` and `runs wait|result`
   for long calls, and `delegate area` so an agent can ask for a new node below itself.
-- A prompt journal: every prompt through the tree is copied into each node on its path.
+- Prompt journal: raw copies are stored locally under ignored `.agents/_meta/` by default;
+  `tracked` is an explicit owner opt-in. Saved task briefs/reports remain tracked by contract.
 - Tree policy (`agent_engine`, `agent_push`, `initiative`), set per tree and per node. `initiative` is advisory: a prompt sentence no tool enforces.
 - Read-only `subtree`, and `--json` documents (schema 1) for the main commands.
 - Tree format versions with `migrate`, and a frozen engine copy promoted with `npm run promote`.

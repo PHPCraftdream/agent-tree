@@ -100,7 +100,7 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 | `retire <address>` | Make a node unwakeable; retain memory and history. |
 | `locks list [address] [--json]` | Inspect busy, stale and suspected-orphan state, including incomplete births. An agent gets its own subtree (no address) or any node inside it. |
 | `config get` | Read tree-wide default limits and the tree policy. |
-| `config set [--depth-max N] [--fanout-max N] [--budget N\|off] [--hand-worker <alias>] [--policy key=value] [--prompt-journal on\|off] [--cell-commits current\|off]` | Change authorized defaults. `--prompt-journal` switches the prompt journal (see Prompt journal); `--cell-commits off` stops the engine's git commits of cells. `--policy` is repeatable: `agent_engine=deny\|allow` (may an agent run the engine), `agent_push=deny\|allow`, `initiative=reactive\|free`. Owner decision only. Refused on a tree below format 2 (run `migrate`). |
+| `config set [--depth-max N] [--fanout-max N] [--budget N\|off] [--hand-worker <alias>] [--policy key=value] [--prompt-retention local\|off\|tracked] [--cell-commits current\|off]` | Change authorized defaults. Prompt retention defaults to `local`; `tracked` explicitly publishes raw prompt text and revealing names to Git. Legacy `--prompt-journal on\|off` remains accepted with a warning (`on` maps to local). Legacy config is mapped in memory on read and is written back only by a subsequent explicit `config set`. |
 | `request-limit <address> --field <field> --value <value> --reason "..."` | Record a request; it does not raise the limit. An agent may name only its own address. |
 | `limits approve <address> --field <field> --value <value>` | Apply an authorized limit change. Fields: `depth_max`, `fanout_max`, `budget_usd`. |
 | `migrate --check` | Read-only: print the tree format and the engine format, and report any pre-existing node address colliding with a reserved root name, service path, or parent cell's reserved path (including nested paths) without renaming or changing anything. Exit 1 when a migration is needed, the tree is newer than the engine, or a collision exists. |
@@ -195,14 +195,22 @@ area request and decision (`delegate area`, `area approve`, `area refuse`; kinds
 through `up`, is written to disk before the backend runs. A decision is written into
 the requester's copies, so the requester learns the outcome from its own cell.
 Each node on the tree path from sender to recipient gets its own copy at
-`.agents/<address>/prompts/YYYY-MM/DD/HH-MM-SS-<from>-to-<to>-<slug>.md` (local
-time; `.` for `/`; `user` for the owner). The header gives kind, sender, chain,
+`.agents/_meta/<address>/prompt-journal/YYYY-MM/DD/HH-MM-SS-<from>-to-<to>-<slug>.md` by default (local
+mode; `.` for `/`; `user` for the owner). Thus root `prompts` stores its passport at
+`_meta/prompts/passport.json` and copies below `_meta/prompts/prompt-journal/`; root
+`_prompt-journal` remains a valid address with its passport at
+`.agents/_meta/_prompt-journal/passport.json`. The header gives kind, sender, chain,
 session, time with UTC offset, caller and, for a task brief, the brief file. Answers
 are not journaled. A copy that cannot be written is a stderr warning; the message
 still goes.
 
-Prompts are tracked by the project repository and are public if that repository is.
-`config set --prompt-journal off` stops new copies; existing copies stay.
+Prompts are not committed in local mode; `.agents/_meta/` is ignored by Git. `tracked`
+explicitly writes raw text and revealing file names into Git. Legacy `config set
+--prompt-journal on|off` remains accepted with a warning; `on` maps to `local`, never
+tracked. Legacy config is mapped in memory on read and written back only by a subsequent
+explicit `config set`. Existing prompt copies/history remain unchanged; no prompt files
+are moved, deleted or rewritten. Explicit saved task briefs and reports remain in tracked
+`tasks/` by contract and may independently contain raw prompt text.
 
 ## Waiting, routing and accepting results
 

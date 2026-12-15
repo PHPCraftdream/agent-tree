@@ -3,7 +3,7 @@
 // requester has no senior agent, so the owner decides.
 import { appendFileSync } from 'node:fs';
 import { die, dialogPath, inSubtree } from '../../foundation/state.js';
-import { readMeta, updateMeta, parentAddress, readConfig, walkMeta, stamp } from '../../coordination/meta.js';
+import { readMeta, updateMeta, parentAddress, walkMeta, stamp } from '../../coordination/meta.js';
 import { recordPrompt } from '../../work/prompts/record.js';
 
 export const AREA_KIND = 'area';
@@ -76,11 +76,10 @@ export function assertForkSourceInReach(caller, source) {
   die(`Refused: "${source}" is outside your subtree. A new node may take its charter only from "${caller.agent}" or a node below it.`, 1);
 }
 
-// One journal record for an area message (kinds area_request, area_decision). Honors prompt_journal
-// and never fails the command: recordPrompt warns on its own.
+// One journal record for an area message (kinds area_request, area_decision). Honors the configured
+// prompt-retention mode and never fails the command: recordPrompt warns on its own.
 export function journalArea({ kind, from, to, chain = null, text, slugText, caller }) {
-  const enabled = readConfig().prompt_journal !== 'off';
-  return recordPrompt({ kind, from, to, text, slugText, caller, enabled, chainOverride: chain });
+  return recordPrompt({ kind, from, to, text, slugText, caller, enabled: true, chainOverride: chain });
 }
 
 // A system line in a passport's dialog, like request-limit writes.

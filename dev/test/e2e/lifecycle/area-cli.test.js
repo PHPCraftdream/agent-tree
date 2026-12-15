@@ -62,7 +62,7 @@ function copiesOf(agents, address, pattern) {
       else if (entry.name.endsWith('.md') && pattern.test(readFileSync(path, 'utf8'))) found.push(path);
     }
   };
-  walk(join(agents, ...address.split('/'), 'prompts'));
+  walk(join(agents, '_meta', ...address.split('/'), 'prompt-journal'));
   return found;
 }
 

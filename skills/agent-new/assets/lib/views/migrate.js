@@ -93,5 +93,8 @@ export function cmdMigrate() {
     console.log(`tree format is ${result.to} (engine ${ENGINE_FORMAT_VERSION}): nothing to migrate`);
     return;
   }
+  if (result.steps.some((step) => step.from === 5 && step.to === 6)) {
+    console.error('Warning: format 5 -> 6 migration changes only _meta/config.json format_version; prompt files, other configuration settings, and Git history remain untouched. Old tracked prompt copies may already exist in Git.');
+  }
   console.log(`migrated tree format ${result.from} -> ${result.to}: ${result.steps.map((step) => step.name).join('; ')}`);
 }

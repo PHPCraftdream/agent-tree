@@ -15,6 +15,7 @@ const meta = await import('../../../../../skills/agent-new/assets/lib/coordinati
 const state = await import('../../../../../skills/agent-new/assets/lib/foundation/state.js');
 const runs = await import('../../../../../skills/agent-new/assets/lib/foundation/state/runs.js');
 const { callBackendDeps } = await import('../../../../../skills/agent-new/assets/lib/foundation/backend-call/invoke.js');
+const promptLayout = await import('../../../../../skills/agent-new/assets/lib/work/prompts/layout.js');
 
 const realSpawn = detach.detachDeps.spawn;
 const realSleep = detach.detachDeps.sleep;
@@ -133,14 +134,16 @@ test('a dispatch that throws after admission aborts the child and rethrows the e
 test('a start that is admitted writes "go" with the brief and the message, and prints the start line', () => {
   node('s-go');
   const seen = spawnWriting({ state: 'admitted' });
+  const prompt = { kind: 'send', from: null, caller: null };
   let returned = null;
-  const printed = quiet(() => { returned = detach.startDetachedRun({ address: 's-go', session: 'main', dispatch: 'hello there', parsedArgs: {} }); });
+  const printed = quiet(() => { returned = detach.startDetachedRun({ address: 's-go', session: 'main', dispatch: 'hello there', parsedArgs: {}, prompt }); });
   assert.deepEqual(printed, [`run ${seen.runId} started on s-go`]);
   assert.deepEqual(returned, { run_id: seen.runId, address: 's-go', session: 'main' });
   const d = runs.readRunDescriptor(seen.runId);
   assert.equal(d.state, 'go');
   assert.equal(d.dispatched, 'hello there');
   assert.equal(d.brief, null);
+  assert.equal(promptLayout.listPromptFiles('s-go').length, 1, 'detached foreground records its prompt via readConfig');
 });
 
 test('--json: the start is one JSON document; the brief named by the prompt is stored in the descriptor', () => {

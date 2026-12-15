@@ -192,6 +192,25 @@ export function readConfig() {
         + '  Delete it to fall back to session defaults, or restore it from your project history.', 1);
     }
   }
+  // Do not normalize the on-disk value in place here: `config get` reports the safe mode; the owner
+  // explicitly writes the new key to acknowledge it. Prompt files and Git history are never edited.
+  // Old prompt_journal: on was unsafe because prompt copies lived in tracked cells.
+  // Migrate it to private local retention, retaining off as off; never opt into tracked.
+  if (!Object.prototype.hasOwnProperty.call(stored, 'prompt_retention') && stored.prompt_journal === undefined && existsSync(CONFIG_PATH)) {
+    console.error('[agent-tree] existing config has no prompt_retention setting; using private local retention. Previously tracked prompt files/history, if any, are untouched.');
+  }
+  if (!Object.prototype.hasOwnProperty.call(stored, 'prompt_retention') && stored.prompt_journal !== undefined) {
+    const legacy = stored.prompt_journal;
+    if (legacy === 'on') stored.prompt_retention = 'local';
+    else if (legacy === 'off') stored.prompt_retention = 'off';
+    else return die(`Config has unsupported legacy prompt_journal value ${JSON.stringify(legacy)}; set prompt_retention explicitly after reviewing it.`, 1);
+    console.error(`[agent-tree] migrated legacy prompt_journal=${legacy} to prompt_retention=${stored.prompt_retention}; existing prompts/ copies and history were left unchanged. Review for previously tracked prompt text.`);
+  }
+  if (Object.prototype.hasOwnProperty.call(stored, 'prompt_retention') && !['local', 'off', 'tracked'].includes(stored.prompt_retention)) {
+    return die(`Config has invalid prompt_retention ${JSON.stringify(stored.prompt_retention)}; allowed values: local, off, tracked.`, 1);
+  }
+  // An explicit existing prompt_retention wins over the obsolete key.
+  delete stored.prompt_journal;
   // policy merges per key: a file holding only {"initiative":"free"} keeps the other defaults.
   return { ...CONFIG_DEFAULTS, ...stored, policy: { ...POLICY_DEFAULTS, ...assertPolicyObject(stored.policy, CONFIG_PATH) } };
 }

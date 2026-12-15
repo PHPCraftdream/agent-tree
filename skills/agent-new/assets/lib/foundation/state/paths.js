@@ -78,7 +78,7 @@ export function isSafeShortName(value) {
   return unsafeSegmentReason(value) === null;
 }
 // The engine also writes real FILES under _meta/ directly (config.json,
-// cost-journal.jsonl, root_orphan_ledger.json, preamble.md). A FIRST segment
+// cost-journal.jsonl, root_orphan_ledger.json and preamble.md). A FIRST segment
 // matching one would make metaDir(address) BE that file — mkdirSync hits
 // EEXIST/ENOTDIR mid-birth, after money was spent. Deeper segments
 // (x/config.json) are just directories under _meta/x/ and never collide —
@@ -255,7 +255,8 @@ export function restoreBackendMalformedFlag(flag) {
 // Child-node names live physically inside the parent's cell directory
 // (.agents/<parent>/<child>/). A child named one of these would share the
 // parent cell's memory or bookkeeping path instead of owning a separate
-// folder: charter.md, preamble.md, notes/, tasks/, prompts/, the future
+// folder: charter.md, preamble.md, notes/, tasks/, prompts/, prompt-journal/
+// (the private prompt-journal directory in _meta/<parent>/), the future
 // node.json, and Git paths (.git, .gitignore). Compared after Unicode
 // normalization, Windows' trailing dot/space stripping and case folding,
 // because NTFS resolves NOTES and notes to the same directory. First
@@ -264,7 +265,7 @@ export function restoreBackendMalformedFlag(flag) {
 // separately by assertValidBirthAddress (root .git would be ignored as Git
 // metadata; a root service file would collide with .agents/_meta/).
 export const CHILD_RESERVED_PATHS = Object.freeze([
-  'charter.md', 'notes', 'tasks', 'prompts', 'preamble.md', 'node.json', '.git', '.gitignore',
+  'charter.md', 'notes', 'tasks', 'prompts', 'preamble.md', 'node.json', '.git', '.gitignore', 'prompt-journal',
 ]);
 function foldPathName(value) {
   return String(value).normalize('NFC').replace(/[. ]+$/g, '').toLowerCase();

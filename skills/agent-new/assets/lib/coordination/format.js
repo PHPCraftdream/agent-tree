@@ -8,7 +8,7 @@ import { walkMeta, writeConfig } from './meta.js';
 import { withConfigMutex } from './locks-core.js';
 import { migrateNestedCellRepos } from '../foundation/git/legacy.js';
 
-export const ENGINE_FORMAT_VERSION = 5;
+export const ENGINE_FORMAT_VERSION = 6;
 
 // The raw file as stored. CONFIG_DEFAULTS is NOT merged here: a missing
 // format_version must stay missing, or every old tree would read as current.
@@ -73,6 +73,11 @@ export const MIGRATION_STEPS = [
   // this tree (checkTreeFormat: newer than the engine). Requests written before format 5 have no backend
   // field: they stay what they always were, claude. Nothing on disk is rewritten.
   { from: 4, to: 5, name: 'accept backend fields on pending area requests; no data rewritten; stamp format_version 5', run: () => {} },
+  // Format 6: prompt retention replaces legacy prompt_journal. A format 5 engine
+  // ignores prompt_retention and defaults prompt_journal to on, so it could resume
+  // tracked writes; stamping 6 makes that engine refuse the tree. Preserve config,
+  // prompt files and history exactly; the step only advances the format stamp.
+  { from: 5, to: 6, name: 'use prompt_retention semantics; no data rewritten; stamp format_version 6', run: () => {} },
 ];
 
 export function migrationPlan(from, to = ENGINE_FORMAT_VERSION) {
@@ -93,8 +98,8 @@ export function runMigrationStep(step, addresses) {
   writeConfig({ ...(readRawConfig() ?? {}), format_version: step.to });
 }
 
-export function newerTreeMessage(format) {
-  return `Refused: the agent tree is format ${format}, newer than this engine (format ${ENGINE_FORMAT_VERSION}). `
+export function newerTreeMessage(format, engineVersion = ENGINE_FORMAT_VERSION) {
+  return `Refused: the agent tree is format ${format}, newer than this engine (format ${engineVersion}). `
     + 'Upgrade the engine; an older engine must not read or write a newer tree.';
 }
 
@@ -155,12 +160,13 @@ export function refuseWakeOnOldTree(commandName, subName, {
 // An empty project (no node, no config) has nothing to report yet.
 export function checkTreeFormat(commandName, {
   readFormat = readTreeFormat, isEmpty = treeIsEmpty, writeError = console.error,
+  engineVersion = ENGINE_FORMAT_VERSION,
 } = {}) {
   if (commandName === 'migrate') return;
   const format = readFormat();
-  if (format > ENGINE_FORMAT_VERSION) die(newerTreeMessage(format), 1);
-  if (format < ENGINE_FORMAT_VERSION && !isEmpty()) {
-    writeError(`[agent-tree] tree format ${format} is older than this engine (format ${ENGINE_FORMAT_VERSION}): `
+  if (format > engineVersion) die(newerTreeMessage(format, engineVersion), 1);
+  if (format < engineVersion && !isEmpty()) {
+    writeError(`[agent-tree] tree format ${format} is older than this engine (format ${engineVersion}): `
       + 'run "migrate --check", then "migrate" to upgrade it.');
   }
 }

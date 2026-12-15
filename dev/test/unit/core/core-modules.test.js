@@ -57,7 +57,7 @@ test('address and filename helpers enforce platform-safe names', () => {
 });
 
 test('parent-cell reserved child names are case- and Windows-insensitive while roots stay legal', () => {
-  assert.deepEqual([...CHILD_RESERVED_PATHS], ['charter.md', 'notes', 'tasks', 'prompts', 'preamble.md', 'node.json', '.git', '.gitignore']);
+  assert.deepEqual([...CHILD_RESERVED_PATHS], ['charter.md', 'notes', 'tasks', 'prompts', 'preamble.md', 'node.json', '.git', '.gitignore', 'prompt-journal']);
   for (const name of CHILD_RESERVED_PATHS) {
     assert.equal(reservedChildPathName(name), name);
     assert.equal(reservedChildPathName(name.toUpperCase()), name);
@@ -92,10 +92,10 @@ test('parent-cell reserved child names are case- and Windows-insensitive while r
     throwsCode(() => assertValidAddress(bad), 1);
   }
   // Shared birth admission refuses the case-folded/Windows-aware collisions.
-  for (const bad of ['.git', '.GIT', 'CONFIG.JSON', 'Preamble.MD', '_meta', '_META', 'a/_Meta', 'backend/notes', 'legacy/notes']) {
+  for (const bad of ['.git', '.GIT', 'CONFIG.JSON', 'Preamble.MD', '_meta', '_META', 'a/_Meta', 'backend/notes', 'legacy/notes', 'parent/prompt-journal', 'parent/Prompt-Journal']) {
     throwsCode(() => assertValidBirthAddress(bad), 1);
   }
-  for (const good of ['notes', 'tasks', 'prompts', 'charter.md', 'node.json', '.gitignore', 'legacy/worker', 'x/config.json']) {
+  for (const good of ['notes', 'tasks', 'prompts', 'prompt-journal', '_prompt-journal', 'charter.md', 'node.json', '.gitignore', 'legacy/worker', 'x/config.json']) {
     assert.doesNotThrow(() => assertValidBirthAddress(good), good);
   }
 });

@@ -49,9 +49,11 @@ export const CELL_MUTEX_STALE_MS = 2 * 60 * 1000;
 // call).
 // policy: tree-wide agent permissions (state/policy.js). Nodes may override per key at birth.
 // cell_commits: `current` commits each cell to the project repo's checked-out branch; `off` never touches it.
-// prompt_journal: `on` copies every prompt sent through the tree into each chain cell's prompts/ folder; `off` writes none.
-export const CONFIG_DEFAULTS = { depth_max: 4, fanout_max: 6, budget_usd: null, hand_worker: 'hl', policy: { ...POLICY_DEFAULTS }, cell_commits: 'current', prompt_journal: 'on' };
+// prompt_retention: `local` stores raw prompts under ignored _meta; `off` stores none;
+// `tracked` explicitly publishes raw prompts through ordinary cell commits.
+export const CONFIG_DEFAULTS = { depth_max: 4, fanout_max: 6, budget_usd: null, hand_worker: 'hl', policy: { ...POLICY_DEFAULTS }, cell_commits: 'current', prompt_retention: 'local' };
 export const CELL_COMMITS_VALUES = Object.freeze(['current', 'off']);
+export const PROMPT_RETENTION_VALUES = Object.freeze(['local', 'off', 'tracked']);
 export const PROMPT_JOURNAL_VALUES = Object.freeze(['on', 'off']);
 export const LIMIT_FIELDS = ['depth_max', 'fanout_max', 'budget_usd'];
 
@@ -205,7 +207,7 @@ export const COMMAND_FLAGS = {
   cost: { '': ['json'], unresolved: ['json'], acknowledge: ['cost', 'unknown-accepted'] },
   config: {
     get: [],
-    set: ['depth-max', 'fanout-max', 'budget', 'hand-worker', 'policy', 'cell-commits', 'prompt-journal'],
+    set: ['depth-max', 'fanout-max', 'budget', 'hand-worker', 'policy', 'cell-commits', 'prompt-retention', 'prompt-journal'],
   },
   contacts: {
     add: ['name', 'peer'],
