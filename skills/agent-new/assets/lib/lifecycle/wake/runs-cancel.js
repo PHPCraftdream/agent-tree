@@ -17,6 +17,7 @@ import { tokenPid, processFingerprint, markLockSuspectedOrphan, releaseLock } fr
 import { runEnd, readRuns } from '../../coordination/meta.js';
 import { killProcessTree } from '../../../backends/shared/tree-kill.js';
 import { emitJson } from '../../views/json.js';
+import { observeOutcome } from '../../foundation/backend-call/outcome.js';
 
 // Test seam: the tree kill (the real default is killProcessTree).
 export const cancelDeps = { killTree: killProcessTree };
@@ -54,8 +55,19 @@ function cancelDoc(d, outcome, state, exit, cancelRequested) {
 
 // The JSON document (when asked), then the outcome: code 0 prints the text; any other code dies with it.
 function conclude(json, doc, text, code) {
+  const outcomes = {
+    stopped: ['unknown', 'run_cancelled_cost_unknown', 'inspect_state_no_retry'],
+    already_finished: ['success', 'run_already_finished', 'inspect_state_no_retry'],
+    not_confirmed: ['unknown', 'run_cancel_not_confirmed', 'inspect_state_no_retry'],
+    lost: ['unknown', 'run_lost', 'inspect_state_no_retry'],
+  };
+  const [outcome, reason_code, safe_next_action] = outcomes[doc.outcome] || ['unknown', 'run_outcome_unknown', 'inspect_state_no_retry'];
+  observeOutcome({ type: 'machine_outcome', document: {
+    outcome, reason_code, exit_code: code, work_started: null, partial: false, paid_stage: 'unknown',
+    ids: { run_id: doc.run_id }, safe_next_action,
+  } });
   if (json) emitJson(doc);
-  if (code === 0) { if (!json) console.log(text); return; }
+  if (code === 0) { if (!json) console.log(text); return doc; }
   die(text, code);
 }
 

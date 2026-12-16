@@ -11,8 +11,8 @@ import { cmdSend } from '../wake.js';
 import { mainSessionOf, backendFlags, requestModel, approvalModel, refuseAckInRequest, refuseAgentAck } from './backend.js';
 import { pendingAreaFor, dropAreaRequest, journalArea, noteDialog } from './store.js';
 import { treePath } from '../../work/prompts/chain.js';
+import { observeOutcome } from '../../foundation/backend-call/outcome.js';
 import { commitCell, cellGitOrphanSuspected } from '../../foundation/git.js';
-
 export const HANDOFF_SCHEMA_VERSION = 1;
 export const MAX_HANDOFF_NOTES = 7;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -479,7 +479,8 @@ export function cmdDelegateAreaHandoff({ caller }) {
   const senior = parentAddress(sender);
   journalArea({ kind: 'area_request', from: sender, to: senior ?? 'user', chain: senior ? treePath(sender, senior) : [sender],
     text: `Handoff ${operation}: ${plan.topic}\nSelected notes/hashes: ${plan.selected_notes.map((v) => `${v.path} ${v.sha256}`).join(', ')}\nBoundaries: ${plan.boundaries.join('; ')}\nFirst task: ${plan.first_task}\nApprove: area approve ${recipient} --handoff ${operation}.`, slugText: `handoff ${plan.topic}`, caller });
-  console.log(`Handoff ${state.operation_id} recorded; no child is created until approval.`); die('', 5);
+  console.log(`Handoff ${state.operation_id} recorded; no child is created until approval.`);
+  observeOutcome({ type: 'machine_outcome', document: { outcome: 'success', reason_code: 'area_request_pending', exit_code: 5, work_started: false, partial: false, paid_stage: 'not_started', ids: { address: recipient, ...(UUID.test(operation) ? { operation_id: operation } : {}) }, safe_next_action: 'wait_for_senior_decision_no_retry' } }); die('', 5);
 }
 export function cmdApproveHandoff({ address: childAddress, caller }) {
   const id = opId(requireFlagValue('handoff', '--handoff requires an operation ID.'));
@@ -492,7 +493,8 @@ export function cmdAreaHandoff() {
   const action = args._[1], raw = args._[2], id = typeof raw === 'string' ? opId(raw) : null;
   if (!id || !['status', 'accept', 'reject', 'finalize'].includes(action)) invalid('Usage: area handoff status|accept|reject|finalize <operation-id>.');
   if (action === 'status') { const state = readHandoff(id); if (!state) { console.log('No handoff operation found.'); return null; }
-    console.log(JSON.stringify({ operation_id: id, sender: state.sender, recipient: state.recipient, topic: state.topic, status: state.status, receipt: state.receipt, progress: state.progress }, null, 2)); return state; }
+    const result = { operation_id: id, status: state.status, progress: Object.fromEntries(Object.entries(state.progress || {}).filter(([, value]) => typeof value === 'boolean')) };
+    console.log(JSON.stringify(result, null, 2)); return result; }
   if (action === 'accept' || action === 'reject') { const state = recordHandoffReceipt(id, action === 'accept' ? 'accepted' : 'rejected', action === 'reject' ? args.reason : undefined); console.log(`Handoff ${id}: ${state.status}.`); return state; }
   const state = finalizeHandoff(id); console.log(`Handoff ${id}: ${state.status}.`); return state;
 }

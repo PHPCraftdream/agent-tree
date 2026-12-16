@@ -418,6 +418,13 @@ export function cmdProfile({ parsedArgs = args, output = (value) => console.log(
   const outputConfigPath = join(outputMetaRoot, 'config.json');
   if (pathStat(outputConfigPath) && !safeRegularFile(outputConfigPath)) die(`Refused linked config path: ${outputConfigPath}`, 1);
   output(JSON.stringify({ root, source_format: sourceFormat, dry_run: !apply, nodes: rows }, null, 2));
+  // Schema-2 consumers get a portable projection only: per-node address and
+  // status; the absolute root and raw profiles never enter the structured result.
+  return {
+    source_format: sourceFormat,
+    dry_run: !apply,
+    nodes: rows.map(({ address, status }) => ({ address, status })),
+  };
 }
 
 export { SCHEMA_VERSION as NODE_PROFILE_SCHEMA_VERSION };

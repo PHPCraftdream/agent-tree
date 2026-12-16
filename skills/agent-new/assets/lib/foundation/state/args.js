@@ -248,7 +248,7 @@ export const COMMAND_FLAGS = {
     configure: ['backend', 'model', 'depth-max', 'fanout-max', 'budget'],
   },
 };
-export const GLOBAL_FLAGS = ['cwd', 'agents-root'];
+export const GLOBAL_FLAGS = ['cwd', 'agents-root', 'output-format'];
 
 // REPEATABLE, but parseArgs() keeps only the LAST value of a repeated flag —
 // routing through there would silently drop every pair but one. Reads raw

@@ -9,6 +9,7 @@ import {
 } from '../../foundation/state.js';
 import { parentAddress, updateMeta } from '../../coordination/meta.js';
 import { jsonRequested, emitJson } from '../../views/json.js';
+import { observeOutcome } from '../../foundation/backend-call/outcome.js';
 import { treePath } from '../../work/prompts/chain.js';
 import { preflightBirth } from '../birth/preflight.js';
 import { assertForkSourceInReach, journalArea, noteDialog, seniorOf, seniorCaller } from './store.js';
@@ -41,6 +42,11 @@ export function cmdDelegateArea({ caller } = {}) {
 
   const who = seniorOf(agent);
   const { address } = request;
+  observeOutcome({ type: 'machine_outcome', document: {
+    outcome: 'success', reason_code: 'area_request_pending', exit_code: 5, work_started: false,
+    partial: false, paid_stage: 'not_started', ids: { address },
+    safe_next_action: 'wait_for_senior_decision_no_retry',
+  } });
   if (json) {
     emitJson({
       address, session: null, answer: null, cost_usd: 0, exit: 5, asks: [], partial: false,

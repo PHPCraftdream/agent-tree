@@ -86,7 +86,7 @@ function sessionList() {
     });
     return;
   }
-  if (rows.length === 0) { console.log('(no agents yet)'); return; }
+  if (rows.length === 0) { console.log('(no agents yet)'); return { scope: addressArg ?? null, sessions: [] }; }
   const fmtLastUsed = (iso) => (iso ? iso.replace('T', ' ').slice(0, 16) : '(never)');
   const head = ['agent', 'session', 'state', 'backend', 'calls', 'cost', 'last used'];
   const cells = rows.map((r) => [
@@ -95,6 +95,14 @@ function sessionList() {
   const w = head.map((h, i) => Math.max(h.length, ...cells.map((c) => c[i].length)));
   console.log(head.map((h, i) => h.padEnd(w[i])).join('  '));
   rows.forEach((r, i) => console.log(cells[i].map((v, j) => v.padEnd(w[j])).join('  ') + r._label));
+  // Schema-2 safe projection: known fields only; backend_opts (private
+  // backend invocation options) and lock process/run handles are excluded.
+  return { scope: addressArg ?? null, sessions: rows.map((r) => ({
+    agent: r.agent, session: r.session, title: r.title, state: r.state,
+    backend: r.backend, calls: r.calls, cost_usd: r.cost_usd, last_used: r.last_used,
+    ...(r.forked_from ? { forked_from: r.forked_from } : {}),
+    lock: r.lock ? { live: r.lock.live === true, stale: r.lock.stale === true } : null,
+  })) };
 }
 
 

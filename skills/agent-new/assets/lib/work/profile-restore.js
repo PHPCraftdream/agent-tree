@@ -177,7 +177,7 @@ export function cmdProfileRestore(parsedArgs, output = (v) => console.log(v), { 
     }
   };
   if (localStat) scan(localRoot);
-  if (!rows.length) { output(JSON.stringify({ root, dry_run: true, nodes: [], message: 'No portable profiles found.' }, null, 2)); return; }
+  if (!rows.length) { const report = { root, dry_run: true, nodes: [], message: 'No portable profiles found.' }; output(JSON.stringify(report, null, 2)); return report; }
   const candidates = rows.filter((r) => !existing.has(r.address));
   for (const row of rows) {
     const localPrior = localIds.get(row.profile.id.toLowerCase());
@@ -256,11 +256,12 @@ export function cmdProfileRestore(parsedArgs, output = (v) => console.log(v), { 
     publishPassport(root, row, expected, publishLink);
     published.add(row.address);
   }
-  output(JSON.stringify({
+  const report = {
     root,
     dry_run: !apply,
     ...(configBootstrap ? { config_bootstrap: { ...configBootstrap, status: apply ? 'created' : 'planned' } } : {}),
     nodes: rows.map((r) => ({ address: r.address, id: r.profile.id, status: existing.has(r.address) || (apply && !published.has(r.address)) ? 'unchanged'
       : apply ? `restored-${r.profile.state}` : `would-restore-${r.profile.state}` })),
-  }, null, 2));
+  };
+  output(JSON.stringify(report, null, 2)); return report;
 }

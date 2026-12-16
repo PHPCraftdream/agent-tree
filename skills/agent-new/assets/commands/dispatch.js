@@ -23,6 +23,7 @@ import { startDetachedRun, runDetachedChild, detachRequested } from '../lib/life
 import { cmdRunsWait, cmdRunsResult, timeoutFromFlag } from '../lib/lifecycle/wake/runs-wait.js';
 import { cmdRunsCancel } from '../lib/lifecycle/wake/runs-cancel.js';
 import { jsonRequested, runSendJson, parseAsks } from '../lib/views/json.js';
+import { dispatchOutputFormat } from '../lib/foundation/backend-call/json-v2.js';
 import { cmdNew } from '../lib/lifecycle/birth.js';
 import { cmdDelegateArea } from '../lib/lifecycle/area/request.js';
 import { cmdArea } from '../lib/lifecycle/area/decide.js';
@@ -328,14 +329,20 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
 }
 
 export function dispatch({ commandName = processCommand, subName = processSub, parsedArgs = processArgs, argv = process.argv, deps = {} } = {}) {
-  (deps.checkTreeFormat ?? checkTreeFormat)(commandName);
-  (deps.refuseWakeOnOldTree ?? refuseWakeOnOldTree)(commandName, subName);
-  return dispatchCommand(commandName, subName, parsedArgs, { argv, deps });
+  const format = parsedArgs['output-format'];
+  if (format === undefined) {
+    (deps.checkTreeFormat ?? checkTreeFormat)(commandName);
+    (deps.refuseWakeOnOldTree ?? refuseWakeOnOldTree)(commandName, subName);
+    return dispatchCommand(commandName, subName, parsedArgs, { argv, deps });
+  }
+  return dispatchOutputFormat({ format, commandName, subName, parsedArgs, argv, deps, dispatchCommand,
+    checkTreeFormat: deps.checkTreeFormat ?? checkTreeFormat,
+    refuseWakeOnOldTree: deps.refuseWakeOnOldTree ?? refuseWakeOnOldTree });
 }
 
 // The stdout flush before exit matters: a --json document written just before a failure exit must not be cut off on pipes.
 export function handleCliError(error, { errorWriter = console.error, exit = (code) => process.stdout.write('', () => process.exit(code)) } = {}) {
   if (!(error instanceof EngineDie)) throw error;
-  if (error.message) errorWriter(error.message);
+  if (error.message && !error.outputFormatV2) errorWriter(error.message);
   exit(error.code);
 }
