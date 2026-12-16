@@ -177,6 +177,10 @@ in the requester's passport (`pending_requests`, kind `area`, with `backend` and
 
 Hints: every hint that names the engine is built by `engineHint` ([hint.js][hint-code]), decided by the caller: an agent gets `node "$AGENT_TREE_ENGINE" … --cwd "$AGENT_TREE_PROJECT"`, the owner `node "<ENGINE>" … --cwd "<PROJECT>"`. Journal copies use the senior's form.
 
+## Area knowledge handoff state and commands
+
+`lib/lifecycle/area/handoff.js` is the private manifest/phase/receipt journal used by `delegate area --handoff`, `area approve --handoff`, and `area handoff`. Requests without the handoff flag remain on the existing path. The sender chooses a direct-child address, topic, an explicit concise overview (trimmed, at most 1000 characters), boundaries, first task and at most seven `notes/`-relative note paths; the operation records SHA-256 digests and verifies source bytes and links. `area handoff status` is model-free and private to the sender/recipient; it reads durable operation state only. The API has no operation-key idempotency: the journal records birth/task intent before external calls and refuses automatic replay when the outcome is unknown. A child receipt may persist reentrantly during the synchronous first-task call, but approval finalizes an early acceptance only after that call returns successfully and the `task_sent` phase is durable; an early rejection returns without publishing an owner map, and an uncertain call never finalizes or replays. Birth recovery accepts only an exact operation marker on the child passport. Selected note destinations and the owner map are exclusive and never replace conflicting existing data.
+
 ## Subtree view (read-only)
 
 `subtree` ([command][subtree-command]) lists a node and its descendants: state, busy label, cost, open briefs and, with `--knowledge`, charter head, notes digest and brief paths ([knowledge reader][subtree-knowledge]). It writes nothing and takes no lock-listing deletion ([read-only lock listing][display-locks]). An uncertified journal gives `journal_degraded` ([read-only journal reader][journal-readonly]); it does not drain the settlement outbox. An agent may ask only for itself and its descendants ([scope][subtree-scope]).
@@ -213,7 +217,7 @@ One file (not run for this page): `node --test <file>`. `npm run test:unit` and 
 process tests; process files run sequentially, with `capc 10` on Windows ([process test instructions][process-run]).
 
 Historical: `b54ae1e` ran pin 4/4 and compact 3/3 under `capc 10` on Windows; no Node version, no Linux run ([reported history][process-history]).
-No tests, builds, linters, or runtime checks were run for this documentation edit.
+No tests, builds, linters, or runtime checks were run for this change.
 
 ## Updating this page
 

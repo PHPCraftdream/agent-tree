@@ -133,7 +133,10 @@ export function reachOf(commandName, subName, parsedArgs) {
       if (subName === 'area') return { verb: 'delegate area', address: at[1] ?? null, mode: 'strict' };
       return subName === 'task' ? { verb: 'delegate task', address: at[1] ?? null, mode: 'strict' } : null;
     // `area list` names the caller itself (its own view); approve and refuse name a node the caller must senior.
+    // Handoff actions carry an operation ID rather than a node address. The handoff module
+    // must resolve the actual caller and enforce sender/recipient or senior identity itself.
     case 'area':
+      if (subName === 'handoff') return null;
       if (subName === 'list') return { verb: 'area list', address: at[1] ?? null, mode: 'self' };
       return ['approve', 'refuse'].includes(subName)
         ? { verb: `area ${subName}`, address: at[1] ?? null, mode: 'strict', required: true } : null;

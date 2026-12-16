@@ -26,6 +26,7 @@ import { jsonRequested, runSendJson, parseAsks } from '../lib/views/json.js';
 import { cmdNew } from '../lib/lifecycle/birth.js';
 import { cmdDelegateArea } from '../lib/lifecycle/area/request.js';
 import { cmdArea } from '../lib/lifecycle/area/decide.js';
+import { cmdAreaHandoff } from '../lib/lifecycle/area/handoff.js';
 import { cmdAreaList } from '../lib/lifecycle/area/list.js';
 import { cmdRetire, cmdCompact } from '../lib/lifecycle/session-lifecycle.js';
 import {
@@ -37,7 +38,7 @@ const readStdin = () => readFileSync(0, 'utf8').trim();
 
 export const defaultDispatchDeps = Object.freeze({
   readStdin, readMeta, appendDialog, setDispatchedBrief, cmdSend, preflightSend,
-  printSendResult, cmdNew, cmdDelegateArea, cmdArea, cmdAreaList, cmdUp, cmdRelay, cmdTree, cmdSubtree, cmdStatus, cmdLog, cmdCost,
+  printSendResult, cmdNew, cmdDelegateArea, cmdArea, cmdAreaHandoff, cmdAreaList, cmdUp, cmdRelay, cmdTree, cmdSubtree, cmdStatus, cmdLog, cmdCost,
   cmdCostAcknowledge, cmdCostUnresolved, cmdConfig, cmdRequestLimit, cmdLimits,
   cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns, cmdRetire, cmdCompact, cmdMigrate, cmdProfile,
   writeError: (...parts) => console.error(...parts),
@@ -304,7 +305,8 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     case 'contacts': return deps.cmdContacts(...scoped);
     case 'request-limit': return deps.cmdRequestLimit();
     case 'limits': return deps.cmdLimits();
-    case 'area': return subName === 'list' ? deps.cmdAreaList({ caller }) : deps.cmdArea({ caller });
+    case 'area': return subName === 'handoff' ? deps.cmdAreaHandoff({ caller })
+      : subName === 'list' ? deps.cmdAreaList({ caller }) : deps.cmdArea({ caller });
     case 'locks': return deps.cmdLocks(...scoped);
     case 'retire': return deps.cmdRetire();
     case 'compact': return deps.cmdCompact();

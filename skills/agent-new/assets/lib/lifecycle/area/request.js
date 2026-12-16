@@ -12,9 +12,11 @@ import { jsonRequested, emitJson } from '../../views/json.js';
 import { treePath } from '../../work/prompts/chain.js';
 import { preflightBirth } from '../birth/preflight.js';
 import { assertForkSourceInReach, journalArea, noteDialog, seniorOf, seniorCaller } from './store.js';
+import { cmdDelegateAreaHandoff } from './handoff.js';
 import { mainSessionOf, backendFlags, requestModel, refuseAckInRequest } from './backend.js';
 
 export function cmdDelegateArea({ caller } = {}) {
+  if (args.handoff !== undefined) return cmdDelegateAreaHandoff({ caller });
   const agent = caller?.agent ?? null;
   if (!agent) {
     die('delegate area is for an agent asking for a node below itself. The tree owner decides directly: new <address> --role "..." creates the node.', 1);

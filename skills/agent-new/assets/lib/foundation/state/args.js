@@ -193,12 +193,13 @@ export const COMMAND_FLAGS = {
   relay: ['to', 'session', 'json'],
   delegate: {
     task: ['task', 'task-var', 'session', 'json', 'detach', 'run-detached'],
-    area: ['role', 'model', 'effort', 'from', 'reason', 'backend', 'backend-opt', 'json'],
+    area: ['role', 'model', 'effort', 'from', 'reason', 'backend', 'backend-opt', 'json', 'handoff', 'topic', 'overview', 'boundaries', 'notes', 'operation'],
   },
   area: {
     list: ['json'],
-    approve: ['model', 'effort', 'backend', 'backend-opt'],
+    approve: ['model', 'effort', 'backend', 'backend-opt', 'handoff'],
     refuse: ['reason'],
+    handoff: ['reason'],
   },
   tree: ['json'],
   subtree: ['depth', 'knowledge', 'lines', 'json'],

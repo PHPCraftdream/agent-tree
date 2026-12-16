@@ -378,6 +378,7 @@ export function birthNode(spec) {
     const now = new Date().toISOString();
     const meta = {
       address, role, model, effort,
+      ...(typeof spec.handoffOperationId === 'string' ? { handoff_operation_id: spec.handoffOperationId } : {}),
       born: now,
       born_from: forkFrom ? `fork:${forkFrom}` : 'new',
       parent,
