@@ -14,6 +14,7 @@ When this applies: a harness or an agent reads engine results as data instead of
   - `send`/`up`/`relay`/`delegate task`: `{ status, address?, session?, cost_usd?, answer? }`. `answer` is the designated caller-facing reply — including a stored partial answer — and is public to the invoking caller. Backend session IDs, the prompt text, internal error prose, extra stdout, dialogs, and partial bookkeeping details are excluded.
   - `runs wait`/`runs result`: `{ status: "finished", exit?, answer? }` when the stored run document carries a usable answer (including a stored partial); the full schema-1 document is not re-emitted.
   - `session list`: `{ scope, sessions: [...] }` with per-row allowlist `agent, session, title, state, backend, calls, cost_usd, last_used, forked_from?, lock: {live, stale}`; `backend_opts` and lock process/run handles are excluded.
+  - `specialist search`: `{ scope, status, selected: null, matches: [{ address, explanation: { role, competencies, boundaries } }] }`. Explanation carries only a role-match boolean and 1-based matching entry indexes; profile text and private fields are excluded.
   - `profile export`: `{ source_format?, dry_run, nodes: [{ address, status }] }` — the absolute root and raw profiles are omitted. `profile restore`: `{ dry_run, nodes: [{ address, status }] }`. `status`: `{ address, state, busy }` — passport, raw dialog exchanges, and process/session identifiers are excluded. `tree`/`subtree`: node field allowlist only.
   - IDs use per-command operand indexes (verb-taking subcommands never read the verb as an address); `profile export|restore|configure`, `config get|set`, and `limits approve` carry no address ID; `runs *` carry `run_id` only when a validated id exists; `area handoff status` carries `operation_id` only when a valid UUID exists. Addresses/sessions are echoed only when they pass the safe identity check (aligned with `assertValidAddress` semantics but non-throwing): uppercase, dots, and Unicode addresses are preserved, so projections never silently drop legitimate nodes; invalid values are omitted, never reflected.
   - A command whose safe result is not obtainable is a documented gap above, not a generic `success` with an empty result; `result` is omitted rather than fabricated.
@@ -58,6 +59,8 @@ When this applies: a harness or an agent reads engine results as data instead of
 - `root_failed_births` and `root_unknown_orphans` are the root-level figures the text prints under the tree.
 - `journal_degraded` is true when the cost journal was busy and the figures come from passport mirrors.
 - An empty tree gives `"nodes": []`.
+
+- `specialist search <area> --json` returns schema 1: `scope`, `status` (`no_match`, `one_match`, or `ambiguous`), `selected: null`, and deterministically address-sorted `matches`. Each match has `address` and `explanation` with a role boolean plus 1-based competency and boundary entry indexes; source strings are intentionally omitted. `--output-format json-v2` has the same result under its safe projection.
 
 ## subtree
 

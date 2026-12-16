@@ -3,9 +3,14 @@ import { lstatSync, mkdirSync, readFileSync, writeFileSync, linkSync, unlinkSync
 import { join, resolve, dirname, parse } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { args, die, assertValidAddress, existingAddressCollision } from '../foundation/state.js';
+import {
+  NODE_PROFILE_SCHEMA_VERSION, LEGACY_NODE_PROFILE_SCHEMA_VERSION, PROFILE_ID_PATTERN,
+  portableFieldsFor, readPortableProfile,
+} from './profiles/profile-schema.js';
 
-const SCHEMA_VERSION = 1;
-const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const SCHEMA_VERSION = NODE_PROFILE_SCHEMA_VERSION;
+const LEGACY_SCHEMA_VERSION = LEGACY_NODE_PROFILE_SCHEMA_VERSION;
+const ID = PROFILE_ID_PATTERN;
 
 function pathStat(path) {
   try { return lstatSync(path); }
@@ -22,13 +27,18 @@ function safeRegularFile(path) {
   return true;
 }
 
-export function profileFor(address, passport, current = null) {
+export function profileFor(address, passport, current = null, { usePassportFields = false } = {}) {
   if (!passport || typeof passport.role !== 'string' || !passport.role.trim()) return null;
   if (passport.state !== 'retired' && passport.state !== 'live') return null;
   const state = passport.state === 'retired' ? 'retired' : 'active';
-  const id = current?.id ?? randomUUID();
+  if (passport.address !== undefined && passport.address !== address) die(`Passport address does not match ${address}; owner confirmation is required.`, 1);
+  const id = current?.id ?? passport.node_id ?? passport.id ?? randomUUID();
   if (typeof id !== 'string' || !ID.test(id)) die(`Unknown or invalid node.json identity at ${address}; refusing to overwrite it.`, 1);
-  return { schema_version: SCHEMA_VERSION, id, role: passport.role, state };
+  const portableState = state === 'retired' ? 'retired' : 'active';
+  const fields = portableFieldsFor(passport, current, usePassportFields);
+  return fields.version === LEGACY_SCHEMA_VERSION
+    ? { schema_version: LEGACY_SCHEMA_VERSION, id, role: passport.role, state: portableState }
+    : { schema_version: SCHEMA_VERSION, id, role: passport.role, state: portableState, competencies: fields.competencies, boundaries: fields.boundaries };
 }
 
 function readProfile(path, address) {
@@ -36,13 +46,21 @@ function readProfile(path, address) {
   let data;
   try { data = JSON.parse(readFileSync(path, 'utf8')); }
   catch { return die(`Unparseable node.json at ${address}; no files changed.`, 1); }
-  if (!data || data.schema_version !== SCHEMA_VERSION || typeof data.id !== 'string' || !ID.test(data.id)
-    || typeof data.role !== 'string' || !data.role.trim() || !['active', 'retired'].includes(data.state)
-    || Object.keys(data).some((key) => !['schema_version', 'id', 'role', 'state'].includes(key))) {
-    return die(`Unknown node.json schema at ${address}; no files changed.`, 1);
-  }
-  return data;
+  return readPortableProfile(data, address);
 }
+
+function storedIdAt(address, passport, current) {
+  // The passport is authoritative for identity; current (node.json) is only used
+  // for conflict detection, never as the stored ID (legacy passports may omit it).
+  const id = passport.node_id ?? passport.id ?? null;
+  if (id === null) return null;
+  if (typeof id !== 'string' || !ID.test(id)) die(`Passport for ${address} has an invalid portable identity; no files changed.`, 1);
+  if (passport.node_id !== undefined && passport.id !== undefined && passport.node_id.toLowerCase() !== passport.id.toLowerCase()) {
+    die(`Passport for ${address} has conflicting portable identities; no files changed.`, 1);
+  }
+  return id;
+}
+
 
 function assertNoLinkedRoot(root) {
   const absoluteRoot = resolve(root);
@@ -73,7 +91,7 @@ function assertNoLinkedPath(root, address) {
   }
 }
 
-export function writeNodeProfile(address, passport, { root, lifecycle = false, createOnly = false } = {}) {
+export function writeNodeProfile(address, passport, { root, lifecycle = false, createOnly = false, updateContent = false } = {}) {
   assertValidAddress(address);
   if (!root) die('Node profile creation requires an explicit agents root.', 1);
   const cell = join(root, ...address.split('/'));
@@ -87,9 +105,14 @@ export function writeNodeProfile(address, passport, { root, lifecycle = false, c
     const readStat = lstatSync(path);
     if (originalStat.dev !== readStat.dev || originalStat.ino !== readStat.ino
       || !originalBytes.equals(readFileSync(path))) die(`node.json changed while being read at ${address}; refusing to write.`, 1);
-    const next = profileFor(address, passport, existing);
-    if (!next || next.role !== existing.role || (!lifecycle && next.state !== existing.state)) die(`node.json conflicts with passport for ${address}; refusing to overwrite it.`, 1);
-    if (lifecycle && next.state !== existing.state) {
+    const next = profileFor(address, passport, existing, { usePassportFields: updateContent });
+    if (!next || next.id.toLowerCase() !== existing.id.toLowerCase() || next.role !== existing.role || (!lifecycle && next.state !== existing.state)
+      || (!lifecycle && !updateContent && JSON.stringify(next) !== JSON.stringify(existing))) {
+      die(`node.json conflicts with passport for ${address}; refusing to overwrite it.`, 1);
+    }
+    const profileChanged = JSON.stringify(next) !== JSON.stringify(existing);
+    if (lifecycle && next.state === existing.state && !updateContent) return existing;
+    if (profileChanged && ((lifecycle && next.state !== existing.state) || updateContent)) {
       const temp = `${path}.tmp-${randomUUID()}`;
       const backup = `${path}.bak-${randomUUID()}`;
       let backedUp = false;
@@ -277,7 +300,11 @@ function walkPassportPaths(metaRoot) {
 
 function readPassport(path, address) {
   if (!safeRegularFile(path)) die(`Missing passport for ${address}; role/state cannot be inferred.`, 1);
-  try { return JSON.parse(readFileSync(path, 'utf8')); }
+  try {
+    const passport = JSON.parse(readFileSync(path, 'utf8'));
+    if (!passport || typeof passport !== 'object' || Array.isArray(passport)) die(`Unreadable passport for ${address}; no files changed.`, 1);
+    return passport;
+  }
   catch { return die(`Unreadable passport for ${address}; no files changed.`, 1); }
 }
 
@@ -302,7 +329,7 @@ function inspect(root) {
     const passportPath = join(metaRoot, ...address.split('/'), 'passport.json');
     assertNoLinkedPath(metaRoot, address);
     const passport = readPassport(passportPath, address);
-    if (!config) { rows.push({ address, status: 'owner-confirmation-required' }); continue; }
+    if (passport.address !== undefined && passport.address !== address) die(`Passport address does not match ${address}; no files changed.`, 1);
     const cell = join(root, ...address.split('/'));
     assertNoLinkedPath(root, address);
     const cellStat = pathStat(cell);
@@ -310,17 +337,33 @@ function inspect(root) {
     if (!cellStat.isDirectory()) die(`Refused non-directory cell path: ${cell}`, 1);
     const path = join(cell, 'node.json');
     const current = readProfile(path, address);
-    const profile = profileFor(address, passport, current);
-    if (!profile) rows.push({ address, status: 'owner-confirmation-required' });
-    else if (current && (current.role !== profile.role || current.state !== profile.state)) die(`node.json conflicts with passport for ${address}; no files changed.`, 1);
-    else rows.push({ address, status: current ? 'unchanged' : 'would-create', profile });
+    const storedId = storedIdAt(address, passport, current);
+    // Fail closed: a stored portable ID without node.json must not cause export
+    // to invent or recreate profile data.
+    if (!current && storedId !== null) die(`Passport for ${address} stores portable identity ${storedId} but node.json is missing; refusing to recreate profile data.`, 1);
+    if (current && storedId !== null && storedId.toLowerCase() !== current.id.toLowerCase()) die(`Passport and node.json identities conflict for ${address}; no files changed.`, 1);
+    const profile = profileFor(address, passport, current, { usePassportFields: false });
+    if (!profile) { rows.push({ address, status: 'owner-confirmation-required' }); continue; }
+    if (passport.role !== profile.role || passport.state !== (profile.state === 'retired' ? 'retired' : 'live')
+      || (passport.node_id && passport.node_id.toLowerCase() !== profile.id.toLowerCase())
+      || JSON.stringify(passport.competencies ?? []) !== JSON.stringify(profile.competencies ?? [])
+      || JSON.stringify(passport.boundaries ?? []) !== JSON.stringify(profile.boundaries ?? [])) {
+      die(`Passport fields conflict with node.json for ${address}; no files changed.`, 1);
+    }
+    const competencies = profile.competencies ?? [];
+    const boundaries = profile.boundaries ?? [];
+    if (current && (current.id.toLowerCase() !== profile.id.toLowerCase() || current.role !== profile.role || current.state !== profile.state
+      || JSON.stringify(current.competencies ?? []) !== JSON.stringify(competencies)
+      || JSON.stringify(current.boundaries ?? []) !== JSON.stringify(boundaries))) die(`node.json conflicts with passport for ${address}; no files changed.`, 1);
+    rows.push({ address, status: current ? 'unchanged' : 'would-create', profile });
   }
   const ids = new Map();
   for (const row of rows) {
     if (!row.profile) continue;
-    const previous = ids.get(row.profile.id);
+    const idKey = row.profile.id.toLowerCase();
+    const previous = ids.get(idKey);
     if (previous) die(`Duplicate node.json identity shared by ${previous} and ${row.address}; no files changed.`, 1);
-    ids.set(row.profile.id, row.address);
+    ids.set(idKey, row.address);
   }
   const known = new Set(rows.map((row) => row.address));
   const visitCells = (directory, address = '') => {
@@ -331,19 +374,23 @@ function inspect(root) {
     if (address && safeRegularFile(join(directory, 'node.json'))) {
       const found = readProfile(join(directory, 'node.json'), address);
       if (found) {
-        const previous = ids.get(found.id);
-        if (previous && previous !== address) die(`Duplicate node.json identity shared by ${previous} and ${address}; no files changed.`, 1);
-        ids.set(found.id, address);
+        const prior = ids.get(found.id.toLowerCase());
+        if (prior && prior !== address) die(`Duplicate node.json identity shared by ${prior} and ${address}; no files changed.`, 1);
+        ids.set(found.id.toLowerCase(), address);
       }
     }
     if (address && safeRegularFile(join(directory, 'charter.md')) && !known.has(address)) {
+      assertValidAddress(address);
+      rows.push({ address, status: 'owner-confirmation-required' });
+    } else if (address && !known.has(address) && !pathStat(join(directory, 'charter.md'))
+      && !pathStat(join(directory, 'node.json')) && pathStat(join(metaRoot, ...address.split('/'), 'passport.json'))) {
       assertValidAddress(address);
       rows.push({ address, status: 'owner-confirmation-required' });
     }
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       const childStat = pathStat(join(directory, entry.name));
       if (entry.isSymbolicLink() || childStat?.isSymbolicLink()) die(`Refused linked cell path: ${join(directory, entry.name)}`, 1);
-      if (address && ['notes', 'tasks', 'prompts'].includes(entry.name)) continue;
+      if (address && ['notes', 'tasks', 'prompts', 'prompt-journal'].includes(entry.name)) continue;
       if (!childStat?.isDirectory() || (!address && entry.name === '_meta')) continue;
       visitCells(join(directory, entry.name), address ? `${address}/${entry.name}` : entry.name);
     }
@@ -427,4 +474,13 @@ export function cmdProfile({ parsedArgs = args, output = (value) => console.log(
   };
 }
 
-export { SCHEMA_VERSION as NODE_PROFILE_SCHEMA_VERSION };
+export function assertPortableNodeProfilePath(root, address) { assertNoLinkedPath(root, address); }
+export function readPortableNodeProfileFile(path, address) { return readProfile(path, address); }
+
+export function readNodeProfile(address, { root } = {}) {
+  if (!root) die('Node profile read requires an explicit agents root.', 1);
+  assertNoLinkedPath(root, address);
+  return readProfile(join(root, ...address.split('/'), 'node.json'), address);
+}
+
+export { SCHEMA_VERSION as NODE_PROFILE_SCHEMA_VERSION, LEGACY_SCHEMA_VERSION as LEGACY_NODE_PROFILE_SCHEMA_VERSION };

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readSync, linkSync, unlinkSync, writeFileSync, realpathSync } from 'node:fs';
 import { dirname, join, parse, relative, resolve, sep } from 'node:path';
 import { AGENTS_ROOT, args, assertValidAddress, die, requireFlagValue, unsafeSegmentReason, resolveCaller } from '../../foundation/state.js';
+import { readPortableProfile } from '../../work/profiles/profile-schema.js';
 import { parentAddress, readMeta, updateMeta } from '../../coordination/meta.js';
 import { MUTEX_TIMEOUT, withMutexAt } from '../../coordination/locks-core.js';
 import { birthNode } from '../birth/impl.js';
@@ -121,8 +122,9 @@ function identity(addr) {
   let id = meta.node_id ?? meta.id ?? null;
   if (existsSync(profilePath)) {
     let profile; try { profile = JSON.parse(readFileSync(profilePath, 'utf8')); } catch { invalid(`unreadable portable identity for ${addr}.`); }
-    if (!profile || profile.schema_version !== 1 || typeof profile.id !== 'string' || !UUID.test(profile.id) || profile.role !== meta.role || profile.state !== 'active'
-      || Object.keys(profile).some((key) => !['schema_version', 'id', 'role', 'state'].includes(key)) || (id && id !== profile.id)) invalid(`conflicting portable identity for ${addr}.`);
+    // #42: accept portable schema_version 1 and 2 (competencies/boundaries) via the shared profile validator.
+    try { readPortableProfile(profile, addr); } catch { invalid(`conflicting portable identity for ${addr}.`); }
+    if (!profile || typeof profile.id !== 'string' || !UUID.test(profile.id) || profile.role !== meta.role || profile.state !== 'active' || (id && id !== profile.id)) invalid(`conflicting portable identity for ${addr}.`);
     id = profile.id;
   }
   if (!id && meta.born) id = `born:${meta.born}`;

@@ -9,7 +9,7 @@ import {
   CHILD_RESERVED_PATHS, reservedChildPathName, reservedRootPathName, childPathCollision,
   existingAddressCollision,
 } from '../../../../skills/agent-new/assets/lib/foundation/state.js';
-import { collisionDiagnostic } from '../../../../skills/agent-new/assets/lib/views/migrate.js';
+import { collisionDiagnostic } from '../../../../skills/agent-new/assets/lib/views/cold/migrate.js';
 import { systemPrompt } from '../../../../skills/agent-new/assets/lib/foundation/backend-call.js';
 import {
   subtreeCost, subtreeHasUnknownCost, journalEntryTaints,

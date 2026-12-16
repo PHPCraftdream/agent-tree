@@ -194,6 +194,20 @@ export function projectResult(command, result, parsedArgs) {
   if (command === 'send' || command === 'up' || command === 'relay' || command === 'delegate task') {
     return sendFamilyResult(command, result, parsedArgs);
   }
+  if (command === 'specialist search') {
+    return {
+      scope: safeAddress(result?.scope ?? '') ? result.scope : null,
+      status: ['ambiguous', 'one_match', 'no_match'].includes(result?.status) ? result.status : 'no_match',
+      selected: null,
+      matches: (Array.isArray(result?.matches) ? result.matches : [])
+        .filter((row) => row && safeAddress(row.address ?? '') && row.explanation && typeof row.explanation === 'object')
+        .map((row) => ({ address: row.address, explanation: {
+          role: row.explanation.role === true,
+          competencies: Array.isArray(row.explanation.competencies) ? row.explanation.competencies.filter((index) => Number.isInteger(index) && index > 0) : [],
+          boundaries: Array.isArray(row.explanation.boundaries) ? row.explanation.boundaries.filter((index) => Number.isInteger(index) && index > 0) : [],
+        } })),
+    };
+  }
   if (command === 'tree' || command === 'subtree') return treeResult(result);
   if (command === 'events') return eventsResult(result);
   return undefined;

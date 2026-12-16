@@ -202,6 +202,7 @@ export const COMMAND_FLAGS = {
     handoff: ['reason'],
   },
   tree: ['json'],
+  specialist: { search: ['json'] },
   subtree: ['depth', 'knowledge', 'lines', 'json'],
   status: ['json'],
   log: ['n', 'json'],
@@ -249,6 +250,7 @@ export const COMMAND_FLAGS = {
     export: ['apply', 'confirm-root', 'dry-run'],
     restore: ['check', 'apply', 'confirm-root'],
     configure: ['backend', 'model', 'depth-max', 'fanout-max', 'budget'],
+    update: ['competencies', 'boundaries', 'json'],
   },
 };
 export const GLOBAL_FLAGS = ['cwd', 'agents-root', 'output-format'];

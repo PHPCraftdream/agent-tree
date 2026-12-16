@@ -4,8 +4,8 @@ import { lstatSync, readdirSync, readFileSync, writeFileSync, mkdirSync, linkSyn
 import { join, resolve, dirname, parse } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { die, assertValidAddress, assertValidBirthAddress, existingAddressCollision } from '../foundation/state.js';
+import { readPortableProfile, validatePortableFields } from './profiles/profile-schema.js';
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const stat = (p) => { try { return lstatSync(p); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
 function noLinks(root, address = '') {
   const abs = resolve(root), volume = parse(abs).root;
@@ -25,10 +25,7 @@ function profile(file, address) {
   if (!s) return null;
   if (s.isSymbolicLink() || !s.isFile()) die(`Refused linked or non-file node.json: ${file}`, 1);
   let d; try { d = JSON.parse(readFileSync(file, 'utf8')); } catch { die(`Invalid node.json at ${address}; no files changed.`, 1); }
-  if (!d || d.schema_version !== 1 || typeof d.id !== 'string' || !UUID.test(d.id) || typeof d.role !== 'string' || !d.role.trim()
-    || !['active', 'retired'].includes(d.state) || Object.keys(d).some((k) => !['schema_version', 'id', 'role', 'state'].includes(k))) {
-    die(`Unknown node.json schema at ${address}; no files changed.`, 1);
-  }
+  d = readPortableProfile(d, address);
   assertValidAddress(address);
   const collision = existingAddressCollision(address);
   if (collision) die(`Invalid/reserved profile path at ${address}; no files changed.`, 1);
@@ -61,7 +58,7 @@ function walk(root) {
       const child = join(dir, ent.name), cs = stat(child);
       if (ent.isSymbolicLink() || cs?.isSymbolicLink()) die(`Refused linked candidate path: ${child}`, 1);
       if (!address && ent.name !== '_meta' && !cs?.isDirectory() && ent.name === 'node.json') die(`node.json must be inside a cell directory: ${child}`, 1);
-      if (address && ['notes', 'tasks', 'prompts'].includes(ent.name)) continue;
+      if (address && ['notes', 'tasks', 'prompts', 'prompt-journal'].includes(ent.name)) continue;
       if (!cs?.isDirectory() || (!address && ent.name === '_meta')) continue;
       visit(child, address ? `${address}/${ent.name}` : ent.name);
     }
@@ -73,7 +70,9 @@ function walk(root) {
 // 'active'; the portable marker stays in restored_portable_state. `children`
 // lists the node's direct child short names from the validated profile set.
 function restoredPassportMeta(row, childNames) {
-  return { address: row.address, node_id: row.profile.id, role: row.profile.role, model: null, effort: null, parent: row.address.includes('/') ? row.address.slice(0, row.address.lastIndexOf('/')) : null,
+  const responsibility = row.profile.schema_version === 2
+    ? validatePortableFields(row.profile.competencies, row.profile.boundaries) : {};
+  return { address: row.address, node_id: row.profile.id, role: row.profile.role, ...responsibility, model: null, effort: null, parent: row.address.includes('/') ? row.address.slice(0, row.address.lastIndexOf('/')) : null,
     born: null, born_from: 'profile-restore', children: childNames, contacts: [], sessions: {}, limits: {}, pending_requests: [], ledger: { calls: 0, cost_usd: 0, unknown_cost_calls: 0, failed_calls: 0 }, state: row.profile.state === 'retired' ? 'retired' : 'live', restored_from_profile: true, restored_portable_state: row.profile.state };
 }
 
@@ -199,6 +198,12 @@ export function cmdProfileRestore(parsedArgs, output = (v) => console.log(v), { 
       if (!local || local.address !== row.address || typeof local.role !== 'string' || !local.role.trim() || local.role !== row.profile.role
         || (local.node_id !== undefined && (typeof local.node_id !== 'string' || local.node_id.toLowerCase() !== row.profile.id.toLowerCase()))
         || (local.id !== undefined && (typeof local.id !== 'string' || local.id.toLowerCase() !== row.profile.id.toLowerCase()))) die(`Conflicting local passport for ${row.address}; no files changed.`, 1);
+      const competencies = row.profile.competencies ?? [];
+      const boundaries = row.profile.boundaries ?? [];
+      if ((local.competencies ?? []).length !== competencies.length
+        || (local.boundaries ?? []).length !== boundaries.length
+        || (local.competencies ?? []).some((value, index) => value !== competencies[index])
+        || (local.boundaries ?? []).some((value, index) => value !== boundaries[index])) die(`Conflicting local passport for ${row.address}; no files changed.`, 1);
       if (row.profile.state === 'retired' && local.state !== 'retired') die(`Conflicting local passport for ${row.address}; no files changed.`, 1);
       if (local.state === 'retired' && local.restored_from_profile === true && (typeof local.node_id !== 'string' || local.node_id.toLowerCase() !== row.profile.id.toLowerCase())) die(`Conflicting restored passport for ${row.address}; no files changed.`, 1);
     }

@@ -1,12 +1,12 @@
 // `migrate` — upgrade the on-disk tree format. `--check` only reads.
 // Node locks are never taken over: a live one refuses the whole run (exit 7).
-import { args, die, existingAddressCollision } from '../foundation/state.js';
-import { walkMeta } from '../coordination/meta.js';
-import { withConfigMutex } from '../coordination/locks-core.js';
+import { args, die, existingAddressCollision } from '../../foundation/state.js';
+import { walkMeta } from '../../coordination/meta.js';
+import { withConfigMutex } from '../../coordination/locks-core.js';
 import {
   ENGINE_FORMAT_VERSION, readTreeFormat, migrationPlan, runMigrationStep, treeAddresses, newerTreeMessage,
-} from '../coordination/format.js';
-import { lockEntriesReadOnly } from './locks-display.js';
+} from '../../coordination/format.js';
+import { lockEntriesReadOnly } from '../locks-display.js';
 
 // Read-only diagnosis of node addresses that already collide with a reserved
 // root/service path name or a parent cell's reserved physical path (a root

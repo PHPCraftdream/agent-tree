@@ -153,6 +153,8 @@ test('dispatch: an agent running an owner-only command runs nothing; request-lim
     ['config', 'set', { budget: '5' }],
     ['limits', 'approve', {}],
     ['migrate', undefined, {}],
+    ['profile', 'configure', {}],
+    ['profile', 'update', {}],
     ['profile', 'export', { apply: true }],
     ['locks', 'release', {}],
     ['cost', 'acknowledge', {}],
@@ -164,6 +166,10 @@ test('dispatch: an agent running an owner-only command runs nothing; request-lim
     assert.throws(() => dispatchCommand(command, sub, { _: [], ...parsed }, { deps, caller: AGENT_A }), (error) => error.code === 1, command);
   }
   assert.deepEqual(ran, []);
+  assert.throws(() => dispatchCommand('profile', 'update', { _: ['update', 'a'], apply: true }, { deps, caller: AGENT_A }),
+    (error) => error.code === 1 && /--apply is only valid/.test(error.message));
+  assert.throws(() => dispatchCommand('profile', 'update', { _: ['update', 'a'], 'confirm-root': '/tmp/tree' }, { deps, caller: AGENT_A }),
+    (error) => error.code === 1 && /--confirm-root is only valid/.test(error.message));
   dispatchCommand('request-limit', undefined, { _: ['a'], field: 'depth_max', value: '2', reason: 'growth' }, { deps, caller: AGENT_A });
   dispatchCommand('migrate', undefined, { _: [], check: true }, { deps, caller: AGENT_A });
   // argv as parsed: the subcommand is the first positional, so the node is _[1] (own node for AGENT_A).

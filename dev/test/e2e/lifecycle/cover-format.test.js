@@ -1,4 +1,4 @@
-// In-process tests for the tree format gate and `migrate` output (coordination/format.js, views/migrate.js).
+// In-process tests for the tree format gate and `migrate` output (coordination/format.js, views/cold/migrate.js).
 // They run the functions on a temporary tree (the fixture sets the tree root before the modules load).
 // The spawned-engine tests of the same behavior do not count for coverage, so these cover the rest.
 import { test } from 'node:test';
@@ -12,7 +12,7 @@ const root = sandbox('agent-tree-cover-format-');
 process.argv = [process.execPath, 'agent-tree', 'config', 'set', '--agents-root', root];
 const state = await import('../../../../skills/agent-new/assets/lib/foundation/state.js');
 const format = await import('../../../../skills/agent-new/assets/lib/coordination/format.js');
-const migrate = await import('../../../../skills/agent-new/assets/lib/views/migrate.js');
+const migrate = await import('../../../../skills/agent-new/assets/lib/views/cold/migrate.js');
 const config = await import('../../../../skills/agent-new/assets/lib/views/display/config.js');
 
 const TOP = format.ENGINE_FORMAT_VERSION;

@@ -68,15 +68,14 @@ export function ownerOnlyName(commandName, subName, parsedArgs) {
   if (commandName === 'config' && subName === 'set') return 'config set';
   if (commandName === 'limits' && subName === 'approve') return 'limits approve';
   if (commandName === 'migrate' && parsedArgs.check === undefined) return 'migrate';
-  if (commandName === 'profile' && subName === 'export' && parsedArgs.apply === true) return 'profile export --apply';
   if (commandName === 'profile' && subName === 'configure') return 'profile configure';
+  if (commandName === 'profile' && subName === 'update') return 'profile update';
+  if (commandName === 'profile' && subName === 'export' && parsedArgs.apply === true) return 'profile export --apply';
   if (commandName === 'profile' && subName === 'restore' && parsedArgs.apply === true) return 'profile restore --apply';
+  if (commandName === 'specialist' && subName === 'search') return null;
   if (commandName === 'locks' && (subName === 'release' || subName === 'clear-git-orphan')) return `locks ${subName}`;
   if (commandName === 'cost' && subName === 'acknowledge') return 'cost acknowledge';
   if (commandName === 'contacts' && (subName === 'add' || subName === 'remove')) return `contacts ${subName}`;
-  // Task #37: an explicitly selected backend on a --memory launch changes which
-  // executor the fresh session runs on — an owner decision. An agent may still
-  // launch a memory session on the node's default/configured backend (no flag).
   if (commandName === 'session' && subName === 'new' && parsedArgs.memory !== undefined
     && parsedArgs.backend !== undefined) return 'session new --memory --backend';
   if (parsedArgs.policy !== undefined) return '--policy';
@@ -151,6 +150,7 @@ export function reachOf(commandName, subName, parsedArgs) {
     case 'runs':
       if (['wait', 'result', 'cancel'].includes(subName)) return null;
       return read(commandName, at[0]);
+    case 'specialist': return subName === 'search' ? read('specialist search', null) : null;
     case 'tree': case 'status': case 'log':
       return read(commandName, at[0]);
     // `events` reads the safe-event journal for a subtree: same read rule.

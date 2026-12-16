@@ -29,7 +29,8 @@ const SUBCOMMANDS = {
   delegate: { verbs: ['task', 'area'], addressOperand: 1 },
   session: { verbs: ['list', 'new', 'close'], addressOperand: 1 },
   runs: { verbs: ['cancel', 'wait', 'result'], addressOperand: null },
-  profile: { verbs: ['export', 'restore', 'configure'], addressOperand: null },
+  profile: { verbs: ['export', 'restore', 'configure', 'update'], addressOperand: null },
+  specialist: { verbs: ['search'], addressOperand: null },
   task: { verbs: ['list', 'open', 'resolve', 'done'], addressOperand: 1 },
   config: { verbs: ['get', 'set'], addressOperand: null },
   contacts: { verbs: ['add', 'remove', 'list'], addressOperand: 1 },
@@ -115,6 +116,7 @@ function idsFor(command, parsedArgs) {
     return RUN.test(operands[1] ?? '') ? { run_id: operands[1] } : {};
   }
   if (command.startsWith('profile')) return {};
+  if (command === 'specialist search') return {};
   if (command === 'area handoff') {
     return OP.test(operands[2] ?? '') ? { operation_id: operands[2] } : {};
   }

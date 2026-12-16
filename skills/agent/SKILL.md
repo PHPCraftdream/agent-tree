@@ -70,6 +70,8 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 
 | Command | Purpose / input |
 | --- | --- |
+| `specialist search <area> [--json]` | Cold, local-only lookup over portable node profiles, limited to the caller's own subtree for an agent. Lists every active match in deterministic address order with field-level match explanations; boundaries are warnings, never a reason to suppress a candidate. Ambiguity is explicit, and no address is selected, created, or woken. Profile text and notes are not returned. `--json` is schema 1; `--output-format json-v2` returns the versioned safe projection. |
+| `tree [address] [--json]` | Show the whole tree or one subtree. An agent gets its own subtree (no address) or any node inside it. |
 | `tree [address] [--json]` | Show the whole tree or one subtree. An agent gets its own subtree (no address) or any node inside it. |
 | `subtree [address] [--depth N] [--knowledge] [--lines N] [--json]` | Read-only: structure, state, busy, cost and open briefs of a node and its descendants; `--knowledge` adds each cell's charter head (default 40 lines), notes digest and open brief paths. An agent may ask only for itself and its descendants; the owner for any node. |
 | `status <address> [--json]` | Show passport, sessions and recent dialog. An agent may name only itself or a node below it. |
@@ -107,8 +109,9 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 | `migrate --check` | Read-only: print the tree format and the engine format, and report any pre-existing node address colliding with a reserved root name, service path, or parent cell's reserved path (including nested paths) without renaming or changing anything. Exit 1 when a migration is needed, the tree is newer than the engine, or a collision exists. |
 | `migrate` | Upgrade the tree to the engine's format. Refused with exit 7 while any node lock is live; a no-op when the tree is current. |
 | `profile export --agents-root <tree> [--dry-run]` | Inspect format-5/6 passports and propose minimal portable `node.json` files without model calls. Dry-run is default; writes require `--apply --confirm-root <exact-root>`. Unknown schemas, conflicts or links stop export; missing role/state requires owner-supplied confirmation. |
-| `profile restore --check --agents-root <tree>` | Read-only validation; owner-only `--apply --confirm-root <exact-root>` creates missing local passports from stable ID, role and state. Portable retired remains retired; active has no sessions or imported executor, policy, limits or budget. |
+| `profile restore --check --agents-root <tree>` | Read-only validation; owner-only `--apply --confirm-root <exact-root>` creates missing local passports from stable ID, role, state and portable competencies/boundaries (schema 1 imports the two new lists as empty). IDs and fields stay matched across clone export/restore. |
 | `profile configure <address> --backend <name> --model <name> --depth-max N --fanout-max N --budget N` | Owner-only local activation for an active restored profile; no backend call. After any required `migrate`, run this before `session new`; it stores the local model and safe default effort (`low`), then pins both backend and model for its first explicit session and rejects conflicting overrides. |
+| `profile update <address> --competencies "a; b" --boundaries "c; d" [--json]` | Owner-only explicit update of portable search fields. Both flags are required; an empty value clears a list. Values are short plain-text entries, not notes or authority. Does not modify charter/notes or call/wake a backend. |
 
 Inspection commands make no backend calls, although some reconcile journals or
 lock bookkeeping. Answer from them when possible. `send`, `up`, `relay`,

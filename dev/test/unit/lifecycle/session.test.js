@@ -88,6 +88,8 @@ test('session close and retire enforce lifecycle invariants', () => {
     lifecycle.cmdRetire();
     assert.equal(meta.readMeta(address).state, 'retired');
     assert.equal(JSON.parse(readFileSync(join(state.cellDir(address), 'node.json'), 'utf8')).state, 'retired');
+    assert.equal(JSON.parse(readFileSync(join(state.metaDir(address), 'passport.json'), 'utf8')).node_id,
+      JSON.parse(readFileSync(join(state.cellDir(address), 'node.json'), 'utf8')).id);
   } finally {
     state.args._ = previous;
   }

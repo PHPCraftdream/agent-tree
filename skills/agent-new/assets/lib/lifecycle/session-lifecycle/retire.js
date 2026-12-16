@@ -63,7 +63,7 @@ export function cmdRetire() {
   const retiredProfile = writeNodeProfile(address, { ...snapshot, state: 'retired' }, { root: AGENTS_ROOT, lifecycle: true });
   const publishedProfile = captureNodeProfile(address, { root: AGENTS_ROOT });
   try {
-    retireUpdateMeta(address, (m) => { m.state = 'retired'; });
+    retireUpdateMeta(address, (m) => { m.state = 'retired'; m.node_id ??= retiredProfile.id; m.competencies ??= retiredProfile.competencies ?? []; m.boundaries ??= retiredProfile.boundaries ?? []; });
   } catch (error) {
     try {
       if (!rollbackNodeProfile(address, retiredProfile, priorProfile, publishedProfile, { root: AGENTS_ROOT })) {

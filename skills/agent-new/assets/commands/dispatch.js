@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   EngineDie, die, command as processCommand, sub as processSub, args as processArgs,
-  COMMAND_FLAGS, GLOBAL_FLAGS, parseTaskVars,
+  COMMAND_FLAGS, GLOBAL_FLAGS, parseTaskVars, AGENTS_ROOT,
   isSafeShortName, assertValidName, requireFlagValue, resolveSessionFlag,
   tasksDir, tasksDoneDir, resolveCaller, refuseAgentOwnerCommand,
   reachOf, refuseOutOfReach, refuseOnOwnChain, engineHint,
@@ -11,10 +11,12 @@ import { readMeta, appendDialog } from '../lib/coordination/meta.js';
 import { appendEvent } from '../lib/events/capture.js';
 import { checkTreeFormat, refuseWakeOnOldTree } from '../lib/coordination/format.js';
 import { treePath } from '../lib/work/prompts/chain.js';
-import { cmdMigrate } from '../lib/views/migrate.js';
+import { cmdMigrate } from '../lib/views/cold/migrate.js';
 import { cmdProfile } from '../lib/work/profile-export.js';
 import { cmdProfileRestore } from '../lib/work/profile-restore.js';
 import { cmdProfileConfigure } from '../lib/work/profile-configure.js';
+import { cmdProfileUpdate } from '../lib/work/profiles/profile-update.js';
+import { specialistSearch } from '../lib/views/cold/specialist.js';
 import {
   TaskBriefCollision, TaskMutexBusy, withTaskMutex,
   writeTaskBrief, composeBrief, appendTaskFollowup, resolveTaskFile, assertNoOpenSlugClash,
@@ -43,7 +45,7 @@ export const defaultDispatchDeps = Object.freeze({
   readStdin, readMeta, appendDialog, setDispatchedBrief, cmdSend, preflightSend,
   printSendResult, cmdNew, cmdDelegateArea, cmdArea, cmdAreaHandoff, cmdAreaList, cmdUp, cmdRelay, cmdTree, cmdSubtree, cmdStatus, cmdLog, cmdCost,
   cmdCostAcknowledge, cmdCostUnresolved, cmdConfig, cmdRequestLimit, cmdLimits,
-  cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns, cmdEvents, cmdRetire, cmdCompact, cmdMigrate, cmdProfile,
+  cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns, cmdEvents, cmdRetire, cmdCompact, cmdMigrate, cmdProfile, cmdSpecialist: specialistSearch,
   writeError: (...parts) => console.error(...parts),
   eventsAppend: appendEvent,
   assertValidName, requireFlagValue, resolveSessionFlag, parseTaskVars,
@@ -282,7 +284,9 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
   validate(commandName, subName, parsedArgs, { readAgent: deps.readMeta });
   if (parsedArgs.apply !== undefined && commandName !== 'profile') die('--apply is only valid for profile export or restore.', 1);
   if (parsedArgs['confirm-root'] !== undefined && commandName !== 'profile') die('--confirm-root is only valid for profile export or restore.', 1);
-  if (commandName === 'profile' && !['export', 'restore', 'configure'].includes(subName)) die('Usage: profile export|restore|configure ...', 1);
+  if (commandName === 'profile' && subName !== 'export' && subName !== 'restore' && parsedArgs.apply !== undefined) die('--apply is only valid for profile export or restore.', 1);
+  if (commandName === 'profile' && parsedArgs['confirm-root'] !== undefined && !['export', 'restore'].includes(subName)) die('--confirm-root is only valid for profile export or restore.', 1);
+  if (commandName === 'profile' && !['export', 'restore', 'configure', 'update'].includes(subName)) die('Usage: profile export|restore|configure|update ...', 1);
   refuseAgentOwnerCommand(commandName, subName, parsedArgs, caller);
   const reach = reachOf(commandName, subName, parsedArgs);
   refuseOutOfReach(caller, reach);
@@ -292,6 +296,7 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
   const scoped = caller?.agent && reach?.mode === 'read' && !reach.address ? [{ scope: caller.agent }] : [];
   switch (commandName) {
     case 'new': return deps.cmdNew();
+    case 'specialist': return subName === 'search' ? deps.cmdSpecialist({ caller }) : die('Usage: specialist search <area> [--json].', 1);
     case 'send': {
       if (parsedArgs['run-detached'] !== undefined) return runChildOf(parsedArgs._[0], parsedArgs, deps);
       if (detachRequested(parsedArgs)) {
@@ -338,8 +343,9 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     }
     case 'events': return deps.cmdEvents(...scoped);
     case 'migrate': return deps.cmdMigrate();
-    case 'profile': return subName === 'restore' ? cmdProfileRestore(parsedArgs) : subName === 'configure' ? cmdProfileConfigure() : deps.cmdProfile();
-    default: return die('Commands: new, send, up, relay, delegate, area, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, events, migrate, profile', 1);
+    case 'profile': return subName === 'restore' ? cmdProfileRestore(parsedArgs) : subName === 'configure' ? cmdProfileConfigure()
+      : subName === 'update' ? cmdProfileUpdate({ parsedArgs, root: AGENTS_ROOT }) : deps.cmdProfile();
+    default: return die('Commands: new, send, up, relay, delegate, area, specialist, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, events, migrate, profile', 1);
   }
 }
 

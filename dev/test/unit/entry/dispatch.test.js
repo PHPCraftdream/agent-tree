@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { EngineDie, MutexTimeoutError } from '../../../../skills/agent-new/assets/lib/foundation/state.js';
@@ -55,15 +55,15 @@ function fakeDeps(overrides = {}) {
 }
 
 test('dispatch routes every command and nested display command', () => {
-  const names = ['new', 'up', 'relay', 'tree', 'status', 'log', 'config', 'contacts', 'request-limit', 'limits', 'locks', 'retire', 'compact', 'session', 'task', 'runs'];
+  const names = ['new', 'up', 'relay', 'tree', 'status', 'log', 'config', 'contacts', 'request-limit', 'limits', 'locks', 'retire', 'compact', 'session', 'task', 'runs', 'events', 'specialist'];
   for (const name of names) {
     let called = 0;
     // Explicit mapping keeps this assertion tied to the public command names.
-    const key = { 'request-limit': 'cmdRequestLimit', limits: 'cmdLimits', locks: 'cmdLocks', compact: 'cmdCompact', session: 'cmdSession', task: 'cmdTask' }[name]
+    const key = { 'request-limit': 'cmdRequestLimit', limits: 'cmdLimits', locks: 'cmdLocks', compact: 'cmdCompact', session: 'cmdSession', task: 'cmdTask', events: 'cmdEvents', specialist: 'cmdSpecialist' }[name]
       || `cmd${name[0].toUpperCase()}${name.slice(1)}`;
-    const routed = fakeDeps({ [key]: () => { called++; } });
-    const nested = name === 'config' ? 'get' : name === 'contacts' ? 'list' : name === 'limits' ? 'approve' : name === 'locks' ? 'list' : name === 'session' ? 'list' : name === 'task' ? 'list' : undefined;
-    dispatchCommand(name, nested, { _: name === 'task' ? ['list'] : [] }, { deps: routed.deps });
+    const routed = fakeDeps({ [key]: (...args) => { called++; if (name === 'events') assert.deepEqual(args, []); if (name === 'specialist') assert.deepEqual(args, [{ caller: null }]); } });
+    const nested = name === 'config' ? 'get' : name === 'contacts' ? 'list' : name === 'limits' ? 'approve' : name === 'locks' ? 'list' : name === 'session' ? 'list' : name === 'task' ? 'list' : name === 'specialist' ? 'search' : undefined;
+    dispatchCommand(name, nested, { _: name === 'task' ? ['list'] : name === 'specialist' ? ['search'] : [] }, { deps: routed.deps, caller: null });
     assert.equal(called, 1, name);
     assert.equal(routed.calls.filter(([kind]) => kind === 'send').length, 0);
   }
@@ -80,6 +80,29 @@ test('flag validation accepts bare cost addresses and rejects malformed routes',
   assert.throws(() => validateCommandFlags('config', 'bogus', { _: [] }), (error) => error.code === 1 && /Unknown subcommand/.test(error.message));
   assert.throws(() => validateCommandFlags('tree', undefined, { _: [], typo: true }), (error) => error.code === 1 && /Unknown flag/.test(error.message));
   assert.throws(() => dispatchCommand('missing', undefined, { _: [] }), (error) => error.code === 1 && /Commands:/.test(error.message));
+  const validate = () => {};
+  for (const [command, flag] of [['send', 'apply'], ['tree', 'confirm-root']]) {
+    assert.throws(() => dispatchCommand(command, undefined, { _: [], [flag]: true }, { validate }),
+      (error) => error.code === 1 && error.message === `--${flag} is only valid for profile export or restore.`);
+  }
+  for (const [subName, args] of [
+    ['configure', { _: ['configure'], apply: true }],
+    ['update', { _: ['update', 'a'], apply: true }],
+    ['configure', { _: ['configure'], 'confirm-root': resolve(tmpdir()) }],
+    ['update', { _: ['update', 'a'], 'confirm-root': resolve(tmpdir()) }],
+  ]) {
+    assert.throws(() => dispatchCommand('profile', subName, args, { validate }), (error) => error.code === 1
+      && /only valid for profile export or restore/.test(error.message));
+  }
+  const profileExport = fakeDeps({ cmdProfile: () => 'export' });
+  assert.equal(dispatchCommand('profile', 'export', { _: ['export'], apply: true }, { validate, deps: profileExport.deps, caller: null }), 'export');
+  const restoreRoot = mkdtempSync(join(tmpdir(), 'dispatch-profile-restore-'));
+  try {
+    const restored = dispatchCommand('profile', 'restore', {
+      _: ['restore'], 'agents-root': restoreRoot, apply: true, 'confirm-root': resolve(restoreRoot),
+    }, { validate, caller: null });
+    assert.equal(restored.dry_run, true);
+  } finally { rmSync(restoreRoot, { recursive: true, force: true }); }
 });
 
 test('send routes plain messages and all durable task modes', () => {
