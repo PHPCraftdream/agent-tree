@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os';
 const root = mkdtempSync(join(tmpdir(), 'agent-tree-journal-'));
 process.env.AT_MUTEX_WAIT_MS = '5';
 process.argv = ['node', 'journal', 'status', '--agents-root', root];
-const state = await import('../../../../skills/agent-new/assets/lib/foundation/state.js');
-const journal = await import('../../../../skills/agent-new/assets/lib/coordination/journal.js');
+const state = await import('../../../../../skills/agent-new/assets/lib/foundation/state.js');
+const journal = await import('../../../../../skills/agent-new/assets/lib/coordination/journal.js');
 
 test.after(() => rmSync(root, { recursive: true, force: true }));
 const scope = { call: 'send', address: 'a', session: 'main', parent: null };

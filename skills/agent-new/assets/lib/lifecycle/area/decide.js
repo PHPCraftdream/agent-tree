@@ -4,6 +4,7 @@
 import { args, die, requireFlagValue, EFFORT_DEFAULT } from '../../foundation/state.js';
 import { birthNode } from '../birth/impl.js';
 import { assertMayDecide, pendingAreaFor, dropAreaRequest, journalArea, noteDialog } from './store.js';
+import { appendEvent } from '../../events/capture.js';
 import { DEFAULT_BACKEND, backendFlags, approvalModel, refuseAgentAck } from './backend.js';
 import { cmdApproveHandoff } from './handoff.js';
 
@@ -55,6 +56,7 @@ function approveArea({ address, requester, pending, decider, caller, who }) {
     + `${pending.source ? `, charter from "${pending.source}"` : ''}. Cost: $${born.costUsd.toFixed(4)}. Outcome: approved.`;
   journalArea({ kind: 'area_decision', from: decider, to: requester, text, slugText: `area ${address}: approved`, caller });
   noteDialog(requester, `area approved: ${address} (born on ${backendName}, decided by ${who})`);
+  appendEvent('area_decision', { requester, address, decision: 'approved' });
 }
 
 function refuseArea({ address, requester, decider, caller, who }) {
@@ -63,5 +65,6 @@ function refuseArea({ address, requester, decider, caller, who }) {
   const text = `Area "${address}" refused by ${who}: the node was NOT created. Reason: ${reason}. Outcome: refused.`;
   journalArea({ kind: 'area_decision', from: decider, to: requester, text, slugText: `area ${address}: refused`, caller });
   noteDialog(requester, `area refused: ${address} — ${reason}`);
+  appendEvent('area_decision', { requester, address, decision: 'refused' });
   console.log(`Area request for "${address}" refused by ${who}; the node was NOT created. Reason sent to "${requester}": ${reason}`);
 }

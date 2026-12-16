@@ -166,7 +166,7 @@ test('json-v2 is a parseable CLI contract for consumers and does not mix text on
   assert.equal(refusal.coverage.family_status.creation, 'not_instrumented');
   assert.deepEqual(refusal.coverage.lifecycle_gap_commands, [
     'new', 'delegate area', 'area approve', 'area refuse', 'area handoff', 'subtree --knowledge',
-    'session new', 'session close', 'session list',
+    'events', 'session new', 'session close', 'session list',
   ]);
   assert.equal(refused.stderr, '');
 

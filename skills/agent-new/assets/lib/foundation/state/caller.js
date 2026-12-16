@@ -153,6 +153,9 @@ export function reachOf(commandName, subName, parsedArgs) {
       return read(commandName, at[0]);
     case 'tree': case 'status': case 'log':
       return read(commandName, at[0]);
+    // `events` reads the safe-event journal for a subtree: same read rule.
+    case 'events':
+      return read(commandName, at[0]);
     case 'cost':
       if (subName === 'acknowledge') return null;
       return subName === 'unresolved' ? read('cost unresolved', at[1]) : read('cost', at[0]);

@@ -1,7 +1,7 @@
 // Private durable lifecycle for direct-child area knowledge handoffs.
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readSync, linkSync, unlinkSync, writeFileSync, realpathSync } from 'node:fs';
-import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
+import { dirname, join, parse, relative, resolve, sep } from 'node:path';
 import { AGENTS_ROOT, args, assertValidAddress, die, requireFlagValue, unsafeSegmentReason, resolveCaller } from '../../foundation/state.js';
 import { parentAddress, readMeta, updateMeta } from '../../coordination/meta.js';
 import { MUTEX_TIMEOUT, withMutexAt } from '../../coordination/locks-core.js';
@@ -10,6 +10,8 @@ import { preflightBirth } from '../birth/preflight.js';
 import { cmdSend } from '../wake.js';
 import { mainSessionOf, backendFlags, requestModel, approvalModel, refuseAckInRequest, refuseAgentAck } from './backend.js';
 import { pendingAreaFor, dropAreaRequest, journalArea, noteDialog } from './store.js';
+import { appendEvent } from '../../events/capture.js';
+import { publishOwnerMap } from './handoff-owner-map.js';
 import { treePath } from '../../work/prompts/chain.js';
 import { observeOutcome } from '../../foundation/backend-call/outcome.js';
 import { commitCell, cellGitOrphanSuspected } from '../../foundation/git.js';
@@ -22,7 +24,7 @@ const PLAN_KEYS = ['operation_id', 'sender', 'recipient', 'topic', 'overview', '
 const MANIFEST_KEYS = ['schema_version', ...PLAN_KEYS, 'sender_identity', 'recipient_identity', 'recipient_pending', 'plan_sha256', 'created_at'];
 const PHASES = ['birth_intent', 'born', 'copy_intent', 'copied', 'task_intent', 'task_sent', 'owner_map_intent', 'owner_map_done'];
 const SERVICE = 'area-handoffs';
-function invalid(message) { die(`Invalid area handoff: ${message}`, 1); }
+export function invalid(message) { die(`Invalid area handoff: ${message}`, 1); }
 function opId(value) { if (typeof value !== 'string' || !UUID.test(value)) invalid('operation ID must be a lowercase UUID v4.'); return value; }
 function stat(path) { try { return lstatSync(path); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } }
 function exact(value, keys, label) {
@@ -252,6 +254,8 @@ function prepare(input, pending) {
       if (fresh.some((item, i) => !item.bytes.equals(snapshot[i].bytes)) || !same(identity(plan.sender), stored.sender_identity)) invalid('selected source or sender changed before publication.');
       if (!pending) parties(plan.sender, plan.recipient);
     });
+    // Safe-event capture (#41): identity + status only (topic/boundaries/notes stay in the store); best-effort.
+    appendEvent('area_handoff', { operation_id: plan.operation_id, sender: plan.sender, recipient: plan.recipient, status: pending ? 'requested' : 'prepared' });
     return stateOf(readManifest(plan.operation_id));
   });
 }
@@ -296,11 +300,12 @@ export function recordHandoffPhase(idValue, phase) {
     const details = phase === 'born' ? { identity: parties(stored.sender, stored.recipient).recipient } : {};
     const event = { schema_version: HANDOFF_SCHEMA_VERSION, operation_id: id, plan_sha256: stored.plan_sha256, phase, details, at: new Date().toISOString() };
     publishExclusive(artifactPath(id, phase), event, `${phase} marker`, () => currentParties(stored, phase === 'born'));
+    appendEvent('area_handoff', { operation_id: id, sender: stored.sender, recipient: stored.recipient, status: phase }); // #41: each newly durable phase is one status event
     return stateOf(stored);
   });
 }
 function childCopyPath(stored, note) { return join(AGENTS_ROOT, ...stored.recipient.split('/'), 'notes', '.handoff', stored.operation_id, ...note.path.split('/')); }
-function safeDestination(path) {
+export function safeDestination(path) {
   checkRoot(AGENTS_ROOT); let current = resolve(AGENTS_ROOT), parts = relative(current, resolve(path)).split(sep);
   if (!parts.length || parts[0] === '..') invalid(`destination escapes .agents: ${path}.`);
   for (let i = 0; i < parts.length; i++) { current = join(current, parts[i]); const found = stat(current);
@@ -374,33 +379,6 @@ function approveHandoff(id, childAddress, caller) {
   noteDialog(state.sender, state.receipt ? `handoff ${state.topic} ${state.receipt.decision}; owner map ${state.receipt.decision === 'accepted' ? 'finalized' : 'not published'} (${id})` : `handoff ${state.topic} assigned to ${childAddress}; await receipt ${id}`);
   return finalizeAcceptedAfterTask(id, state);
 }
-function markdownText(value) {
-  const special = new Set(['\\', '`', '*', '_', '{', '}', '[', ']', '(', ')', '#', '+', '.', '!', '|', '>', '~']);
-  return Array.from(value, (char) => { const code = char.codePointAt(0); return code < 32 || code === 127 ? `\\u${code.toString(16).padStart(4, '0')}` : special.has(char) ? `\\${char}` : char; }).join('');
-}
-function encodedPathPart(part) { return part === '.' || part === '..' ? part : encodeURIComponent(part).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`); }
-function ownerMapLink(stored, mapPath) {
-  const copyDir = join(AGENTS_ROOT, ...stored.recipient.split('/'), 'notes', '.handoff', stored.operation_id);
-  const target = relative(dirname(mapPath), copyDir), rootRelative = relative(resolve(AGENTS_ROOT), resolve(copyDir));
-  if (target && !isAbsolute(target) && resolve(dirname(mapPath), target) === resolve(copyDir)
-    && rootRelative && rootRelative !== '..' && !rootRelative.startsWith(`..${sep}`)) return `${target.split(sep).map(encodedPathPart).join('/')}/`;
-  return `agent:${stored.recipient.split('/').map(encodedPathPart).join('/')}`;
-}
-function ownerBytes(stored, mapPath) {
-  const body = `# Area owner: ${stored.topic}\n\nSpecialist: [${markdownText(stored.recipient)}](${ownerMapLink(stored, mapPath)})\n\nOverview:\n${stored.overview}\n\nBoundaries:\n${stored.boundaries.map((v) => `- ${v}`).join('\n')}\n`;
-  return Buffer.from(`<!-- area-handoff:${stored.operation_id}:${stored.plan_sha256} -->\n${body}<!-- /area-handoff:${stored.operation_id} -->\n`);
-}
-function publishOwnerMap(stored) {
-  const dest = safeDestination(join(AGENTS_ROOT, ...stored.sender.split('/'), 'notes', 'area-handoffs', `${stored.operation_id}.md`)), bytes = ownerBytes(stored, dest);
-  if (existsSync(dest)) {
-    if (!readFileSync(dest).equals(bytes)) invalid('owner-map destination belongs to different data.');
-    commitCell(stored.sender, `area handoff: ${stored.operation_id} owner map`); // retry must persist even when the destination already exists
-    return;
-  }
-  mkdirSync(dirname(dest), { recursive: true }); const temp = `${dest}.${randomUUID()}.tmp`; let owned = false;
-  try { writeFileSync(temp, bytes, { flag: 'wx' }); owned = true; linkSync(temp, dest); } catch (error) { invalid(`owner-map publication failed exclusively: ${error.message}`); } finally { if (owned) try { unlinkSync(temp); } catch {} }
-  commitCell(stored.sender, `area handoff: ${stored.operation_id} owner map`);
-}
 export function finalizeHandoff(idValue) {
   const id = opId(idValue), state = readHandoffForApproval(id);
   if (!state?.progress.task_sent || state.receipt?.decision !== 'accepted') invalid('only an explicitly accepted child can publish an owner map.');
@@ -435,6 +413,7 @@ export function recordHandoffReceipt(idValue, decision, reasonValue) {
     const receipt = { schema_version: HANDOFF_SCHEMA_VERSION, operation_id: id, plan_sha256: stored.plan_sha256, decision, by: caller.agent,
       identity: childIdentity(stored, phases), reason, at: new Date().toISOString() };
     publishExclusive(artifactPath(id, 'receipt'), receipt, 'child receipt', () => currentParties(stored));
+    appendEvent('area_handoff', { operation_id: id, sender: stored.sender, recipient: stored.recipient, status: decision }); // #41: the receipt's bounded decision, no reason text
     return stateOf(stored);
   });
 }

@@ -9,33 +9,11 @@
 //      schema-1 document, session objects, prompts, or internal error prose.
 //   3. Machine outcome: a fixed field allowlist; no extra observer fields leak.
 // A backend start without a subsequent terminal event forces `unknown` / `inspect_state_no_retry`, even when an earlier step reported success.
-import { EngineDie, unsafeSegmentReason, ROOT_RESERVED_META_NAMES } from '../state.js';
+import { EngineDie } from '../state.js';
 import { setOutcomeObserver } from './outcome.js';
-
-// Safe identity echoes (non-throwing), exactly aligned with the READ/PATH identity rules in
-// state/paths.js: unsafeSegmentReason (built-in Object prototype names, `parent`, ASK(...)
-// parentheses, Windows reserved devices, trailing dot/space, Windows-unsafe characters),
-// traversal/empty/backslash/control characters, and the exact `_meta` and first-segment
-// ROOT_RESERVED_META_NAMES reservations — but NOT the case-folded new-birth validator, so
-// POSIX `_META` cells still read and Unicode/uppercase nodes never drop.
-function unsafeSegmentEcho(seg) {
-  return !seg || seg === '.' || seg === '..' || seg.includes('\\') || /[\0-\x1f]/.test(seg) || unsafeSegmentReason(seg) !== null;
-}
-export function safeAddress(value) {
-  if (typeof value !== 'string' || !value || value.startsWith('/') || value.endsWith('/')) return false;
-  const segs = value.split('/');
-  if (segs.some((s) => s === '')) return false;
-  return segs.every((seg, i) => !unsafeSegmentEcho(seg) && seg !== '_meta'
-    && !(i === 0 && ROOT_RESERVED_META_NAMES.has(seg)));
-}
-
-export function safeName(value) {
-  return typeof value === 'string' && !!value && !value.includes('/') && !unsafeSegmentEcho(value);
-}
-
-const RUN = /^\d+-\d+$/;
-const OP = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const SESSION_OK = (v) => safeName(v) && v.length <= 64;
+import {
+  safeAddress, SESSION_OK, RUN, OP, projectResult, machineResult, callerAnswer,
+} from './result-projections.js';
 
 // ---------------------------------------------------------------------------
 // One command metadata table. Every behavior below (subcommand normalization,
@@ -59,7 +37,7 @@ const SUBCOMMANDS = {
   limits: { verbs: ['approve'], addressOperand: null },
 };
 
-const STANDALONE = ['send', 'up', 'relay', 'new', 'tree', 'subtree', 'status', 'log', 'cost', 'request-limit', 'retire', 'compact', 'migrate'];
+const STANDALONE = ['send', 'up', 'relay', 'new', 'tree', 'subtree', 'status', 'log', 'cost', 'request-limit', 'retire', 'compact', 'migrate', 'events'];
 
 function selectedSub(commandName, parsedArgs) {
   const operand = parsedArgs._?.[0];
@@ -88,140 +66,6 @@ function machineEnvelope(machine) {
   const picked = {};
   for (const key of MACHINE_FIELDS) picked[key] = machine[key];
   return picked;
-}
-
-// The caller-facing answer of a stored/observed outcome: present only when it
-// is a usable string. Backend session ids, prompts, and error prose never pass.
-function callerAnswer(value) {
-  return typeof value === 'string' && value ? { answer: value } : {};
-}
-
-// Result projection when only the machine outcome document is available
-// (the command died after emitting it): recovery reads the stored answer; a
-// pending area request exposes its address and validated operation id.
-function machineResult(command, machine) {
-  if (command === 'runs wait' || command === 'runs result') {
-    if (machine.outcome === 'success') return { status: 'finished', exit: machine.exit_code, ...callerAnswer(machine.answer) };
-    // A failed run that did paid work may carry a saved (partial) answer: the projection exposes only status/exit/answer.
-    const answer = callerAnswer(machine.answer);
-    if (machine.outcome === 'failure_after_work' && answer.answer) {
-      return { status: 'failed', exit: machine.exit_code, ...answer };
-    }
-    return undefined;
-  }
-  if (command === 'delegate area' && machine.reason_code === 'area_request_pending'
-    && safeAddress(machine.ids?.address ?? '')) {
-    return {
-      address: machine.ids.address,
-      status: 'pending',
-      ...(OP.test(machine.ids?.operation_id ?? '') ? { operation_id: machine.ids.operation_id } : {}),
-    };
-  }
-  return undefined;
-}
-
-// --- result projections (per-command allowlists) ----------------------------
-
-function profileReportResult(report, includeSource) {
-  const nodes = Array.isArray(report.nodes)
-    ? report.nodes
-      .filter((n) => n && safeAddress(n.address ?? '') && /^[a-z-]+$/.test(n.status ?? ''))
-      .map(({ address, status }) => ({ address, status }))
-    : [];
-  const source = Number.isInteger(report.source_format) || report.source_format === null
-    ? { source_format: report.source_format }
-    : {};
-  return { ...(includeSource ? source : {}), dry_run: report.dry_run === true, nodes };
-}
-
-function sessionListResult(document) {
-  const fields = (s) => Object.fromEntries([
-    ['agent', s.agent],
-    ['session', s.session],
-    ['title', typeof s.title === 'string' ? s.title : undefined],
-    ['state', typeof s.state === 'string' ? s.state : undefined],
-    ['backend', typeof s.backend === 'string' ? s.backend : undefined],
-    ['calls', Number.isInteger(s.calls) ? s.calls : undefined],
-    ['cost_usd', typeof s.cost_usd === 'number' && Number.isFinite(s.cost_usd) ? s.cost_usd : undefined],
-    ['last_used', typeof s.last_used === 'string' ? s.last_used : undefined],
-    ['forked_from', safeName(s.forked_from ?? '') ? s.forked_from : undefined],
-    // Lock row carries liveness only — no process or run call handles.
-    ['lock', s.lock && typeof s.lock === 'object' ? { live: s.lock.live === true, stale: s.lock.stale === true } : undefined],
-  ].filter(([, v]) => v !== undefined));
-  const sessions = Array.isArray(document?.sessions)
-    ? document.sessions.filter((s) => s && safeAddress(s.agent ?? '') && safeName(s.session ?? '')).map(fields)
-    : [];
-  return { ...(safeAddress(document?.scope ?? '') ? { scope: document.scope } : { scope: null }), sessions };
-}
-
-function statusResult(document) {
-  const result = {};
-  if (safeAddress(document.address ?? '')) result.address = document.address;
-  if (typeof document.state === 'string') result.state = document.state;
-  if (document.busy === true || document.busy === false) result.busy = document.busy;
-  return result;
-}
-
-const HANDOFF_STATUSES = ['awaiting_approval', 'awaiting_receipt', 'accepted', 'rejected', 'complete', 'task_uncertain', 'copy_pending', 'ready_to_task', 'birth_uncertain', 'born'];
-
-function handoffResult(document) {
-  const id = OP.test(document.operation_id ?? '') ? document.operation_id : undefined;
-  const status = HANDOFF_STATUSES.includes(document.status) ? document.status : undefined;
-  const progress = Object.fromEntries(Object.entries(document.progress ?? {})
-    .filter(([, v]) => typeof v === 'boolean'));
-  return { ...(id ? { operation_id: id } : {}), ...(status ? { status } : {}), progress };
-}
-
-const TREE_NODE_FIELDS = ['address', 'parent', 'children', 'role', 'state', 'busy', 'cost_usd', 'calls', 'unknown_cost_calls',
-  'orphan_unknown_cost_calls', 'failed_birth_calls', 'failed_birth_cost_usd', 'depth', 'sessions', 'open_briefs',
-  'pending_limit_requests', 'pending_area_requests'];
-
-function treeResult(document) {
-  if (!Array.isArray(document?.nodes)) return undefined;
-  return {
-    nodes: document.nodes
-      .filter((n) => n && safeAddress(n.address ?? ''))
-      .map((n) => Object.fromEntries(TREE_NODE_FIELDS.filter((k) => n[k] !== undefined).map((k) => [k, n[k]]))),
-  };
-}
-
-// send / up / relay / delegate task: the designated caller-facing answer is
-// public to the invoking caller; the backend session id, prompt text, full
-// dialog, and internal error prose stay out.
-function sendFamilyResult(command, result, parsedArgs) {
-  if (typeof result !== 'object' || result === null) return undefined;
-  if (parsedArgs.detach === true || result.status === 'started') {
-    return {
-      ...(RUN.test(result.run_id ?? '') ? { run_id: result.run_id } : {}),
-      ...(safeAddress(result.address ?? '') ? { address: result.address } : {}),
-      status: 'started',
-    };
-  }
-  const answer = typeof result.result === 'string' && result.result && !result.isError
-    ? { answer: result.result } : {};
-  const projection = { status: result.isError ? 'failed' : 'completed', ...answer };
-  const address = result.address ?? (command === 'delegate task' ? parsedArgs._?.[1] : parsedArgs._?.[0]);
-  if (safeAddress(address ?? '')) projection.address = address;
-  const session = parsedArgs.session ?? 'main';
-  if (typeof session === 'string' && SESSION_OK(session)) projection.session = session;
-  const cost = result.costUsd ?? result.cost_usd;
-  if (typeof cost === 'number' && Number.isFinite(cost) && cost >= 0) projection.cost_usd = cost;
-  return projection;
-}
-
-// Command return -> result projection (success path).
-function projectResult(command, result, parsedArgs) {
-  if (typeof result !== 'object' || result === null) return undefined;
-  if (command === 'profile restore') return profileReportResult(result, false);
-  if (command === 'profile export') return profileReportResult(result, true);
-  if (command === 'session list') return sessionListResult(result);
-  if (command === 'status') return statusResult(result);
-  if (command === 'area handoff') return handoffResult(result);
-  if (command === 'send' || command === 'up' || command === 'relay' || command === 'delegate task') {
-    return sendFamilyResult(command, result, parsedArgs);
-  }
-  if (command === 'tree' || command === 'subtree') return treeResult(result);
-  return undefined;
 }
 
 // Command return -> result projection for lifecycle commands whose structured
@@ -327,6 +171,7 @@ const COVERAGE_FAMILIES = {
   area_decisions: ['area approve', 'area refuse', 'area handoff'],
   knowledge_handoff: ['subtree --knowledge'],
   cancellation: ['runs cancel'],
+  events: ['events'],
   recovery: ['runs wait', 'runs result'],
   sessions: ['session new', 'session close', 'session list'],
   backend_calls: ['send', 'up', 'relay', 'delegate task'],

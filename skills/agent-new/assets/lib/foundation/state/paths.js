@@ -84,6 +84,15 @@ export function isSafeShortName(value) {
 // (x/config.json) are just directories under _meta/x/ and never collide —
 // first-segment-only check.
 export const ROOT_RESERVED_META_NAMES = new Set(['config.json', 'cost-journal.jsonl', 'root_orphan_ledger.json', 'preamble.md']);
+// The events journal and its cursor-signing key (#41) are engine service files
+// too, but they are NEW reservations: pre-#41 trees could legitimately hold a
+// root cell named `events.jsonl`/`events-key.json` (or a Windows-folded
+// alias), and #33 compatibility keeps those legacy nodes READABLE. So the
+// exact-name READ reservation above (assertValidAddress) is left unchanged,
+// and the two names are enforced only at ADMISSION (assertValidBirthAddress,
+// hence every new birth and every profile restore) and in the folded map
+// below — case folding and Windows trailing dot/space included.
+export const ROOT_RESERVED_META_NAMES_NEW = new Set([...ROOT_RESERVED_META_NAMES, 'events.jsonl', 'events-key.json']);
 export function assertValidAddress(address) {
   const segs = address.split('/');
   for (const seg of segs) {
@@ -271,7 +280,18 @@ function foldPathName(value) {
   return String(value).normalize('NFC').replace(/[. ]+$/g, '').toLowerCase();
 }
 const CHILD_RESERVED_FOLDED = new Map(CHILD_RESERVED_PATHS.map((name) => [foldPathName(name), name]));
+// Admission-time folded reservation: the classic service files plus the two
+// #41 event service files. Existing-node diagnosis (existingAddressCollision,
+// reservedRootPathName) deliberately stays on the classic set so legacy
+// POSIX-exact or case-aliased event-named cells keep reading.
 const ROOT_RESERVED_FOLDED = new Map([...ROOT_RESERVED_META_NAMES, '.git'].map((name) => [foldPathName(name), name]));
+const ROOT_BIRTH_RESERVED_FOLDED = new Map([...ROOT_RESERVED_META_NAMES_NEW, '.git'].map((name) => [foldPathName(name), name]));
+// A root segment that would collide with an engine service file at ADMISSION
+// time (case-insensitive; Windows trailing dot/space stripped): the classic
+// set, the #41 event service files, or `.git`.
+export function reservedRootServiceName(segment) {
+  return ROOT_BIRTH_RESERVED_FOLDED.get(foldPathName(segment)) ?? null;
+}
 export function reservedChildPathName(segment) {
   return CHILD_RESERVED_FOLDED.get(foldPathName(segment)) ?? null;
 }
@@ -312,12 +332,17 @@ export function assertValidBirthAddress(address) {
       die(`Invalid address "${address}": segment "${seg}" is reserved — .agents/_meta/ is the engine's service directory (passports, locks, config).`, 1);
     }
   }
-  const rootReserved = reservedRootPathName(segs[0]);
+  const rootReserved = reservedRootServiceName(segs[0]);
   if (rootReserved === '.git') {
     die(`Invalid address "${address}": first segment "${segs[0]}" is reserved — .agents/.git is Git metadata and would be ignored by the project repository; choose another root name.`, 1);
   }
-  if (rootReserved) {
+  if (ROOT_RESERVED_META_NAMES.has(rootReserved ?? '')) {
     die(`Invalid address "${address}": first segment "${segs[0]}" is reserved — .agents/_meta/${rootReserved} is an engine service file; a cell there would collide with it.`, 1);
+  }
+  if (rootReserved) {
+    // The #41 event service files (events.jsonl, events-key.json), in any
+    // Windows-folded spelling — new creation refuses, legacy reads stay exact.
+    die(`Refused: root name "${segs[0]}" collides with the engine's events service file .agents/_meta/${rootReserved} (case-insensitive; Windows-aware). Choose another root name.`, 1);
   }
   const collision = childPathCollision(address);
   if (collision) {

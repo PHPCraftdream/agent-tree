@@ -241,6 +241,9 @@ export const COMMAND_FLAGS = {
   // passport (a failed birth), which a nested subcommand table would refuse. `--timeout` belongs to
   // `runs wait` only and is refused elsewhere by the dispatcher.
   runs: ['n', 'json', 'timeout'],
+  // Cold read of the safe-event journal (#41): --limit is 1..100 and --cursor is the
+  // opaque page cursor a previous page returned. Schema-2 only (--output-format json-v2).
+  events: ['limit', 'cursor'],
   migrate: ['check'],
   profile: {
     export: ['apply', 'confirm-root', 'dry-run'],

@@ -8,6 +8,7 @@ import {
   reachOf, refuseOutOfReach, refuseOnOwnChain, engineHint,
 } from '../lib/foundation/state.js';
 import { readMeta, appendDialog } from '../lib/coordination/meta.js';
+import { appendEvent } from '../lib/events/capture.js';
 import { checkTreeFormat, refuseWakeOnOldTree } from '../lib/coordination/format.js';
 import { treePath } from '../lib/work/prompts/chain.js';
 import { cmdMigrate } from '../lib/views/migrate.js';
@@ -27,8 +28,9 @@ import { dispatchOutputFormat } from '../lib/foundation/backend-call/json-v2.js'
 import { cmdNew } from '../lib/lifecycle/birth.js';
 import { cmdDelegateArea } from '../lib/lifecycle/area/request.js';
 import { cmdArea } from '../lib/lifecycle/area/decide.js';
-import { cmdAreaHandoff } from '../lib/lifecycle/area/handoff.js';
 import { cmdAreaList } from '../lib/lifecycle/area/list.js';
+import { cmdAreaHandoff } from '../lib/lifecycle/area/handoff.js';
+import { cmdEvents } from '../lib/events/view.js';
 import { cmdRetire, cmdCompact } from '../lib/lifecycle/session-lifecycle.js';
 import {
   cmdTree, cmdSubtree, cmdStatus, cmdLog, cmdCost, cmdCostAcknowledge, cmdCostUnresolved,
@@ -41,12 +43,21 @@ export const defaultDispatchDeps = Object.freeze({
   readStdin, readMeta, appendDialog, setDispatchedBrief, cmdSend, preflightSend,
   printSendResult, cmdNew, cmdDelegateArea, cmdArea, cmdAreaHandoff, cmdAreaList, cmdUp, cmdRelay, cmdTree, cmdSubtree, cmdStatus, cmdLog, cmdCost,
   cmdCostAcknowledge, cmdCostUnresolved, cmdConfig, cmdRequestLimit, cmdLimits,
-  cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns, cmdRetire, cmdCompact, cmdMigrate, cmdProfile,
+  cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns, cmdEvents, cmdRetire, cmdCompact, cmdMigrate, cmdProfile,
   writeError: (...parts) => console.error(...parts),
+  eventsAppend: appendEvent,
   assertValidName, requireFlagValue, resolveSessionFlag, parseTaskVars,
   isSafeShortName, tasksDir, tasksDoneDir, withTaskMutex, writeTaskBrief,
   composeBrief, appendTaskFollowup, resolveTaskFile, assertNoOpenSlugClash,
 });
+
+// Safe-event capture (#41): a task assignment (which caller, which node, which brief file)
+// is journaled best-effort AFTER the brief was successfully written/read — never for a
+// dispatch that died before the brief existed. appendEvent never throws and never reruns
+// the operation, so a journaling failure can neither fail the dispatch nor invite a retry.
+function noteTaskAssigned(deps, caller, address, brief) {
+  try { deps.eventsAppend('task_assigned', { from: caller?.agent ?? null, to: address, brief, status: 'assigned' }); } catch { /* best-effort */ }
+}
 
 function taskFlagError(flags, commandName, subName, dieFn) {
   const subject = typeof subName === 'string' && subName.startsWith('--')
@@ -150,6 +161,7 @@ function taskDispatch(address, parsedArgs, argv, deps, caller = null, delegation
       }
       deps.setDispatchedBrief(name);
       briefName = name;
+      noteTaskAssigned(deps, caller, address, rel); // after the brief was actually read and confirmed
       dispatchedMessage = `${briefBody}\n\n---\n(Durable copy of this brief: ${rel} — in your own working directory. Reread it whenever you need the original wording; it outlives this conversation.)`;
       return dispatchedMessage;
     };
@@ -170,6 +182,7 @@ function taskDispatch(address, parsedArgs, argv, deps, caller = null, delegation
       }
       deps.setDispatchedBrief(rel.slice('tasks/'.length));
       briefName = rel.slice('tasks/'.length);
+      noteTaskAssigned(deps, caller, address, rel); // after the brief was successfully written
       dispatchedMessage = `${body}\n\n---\n(Durable copy of this brief: ${rel} — in your own working directory. Reread it whenever you need the original wording; it outlives this conversation.)`;
       return dispatchedMessage;
     };
@@ -190,6 +203,7 @@ function taskDispatch(address, parsedArgs, argv, deps, caller = null, delegation
       }
       deps.setDispatchedBrief(name);
       briefName = name;
+      noteTaskAssigned(deps, caller, address, `tasks/${name}`); // after the follow-up was successfully appended
       dispatchedMessage = `${roundBody}\n\n---\n(Follow-up ${round} on ${rel} — the whole task, including this round, is in that one file in your own working directory.)`;
       return dispatchedMessage;
     };
@@ -322,9 +336,10 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
       if (parsedArgs.timeout !== undefined) die('--timeout applies to "runs wait" only.', 1);
       return deps.cmdRuns(...scoped);
     }
+    case 'events': return deps.cmdEvents(...scoped);
     case 'migrate': return deps.cmdMigrate();
     case 'profile': return subName === 'restore' ? cmdProfileRestore(parsedArgs) : subName === 'configure' ? cmdProfileConfigure() : deps.cmdProfile();
-    default: return die('Commands: new, send, up, relay, delegate, area, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, migrate, profile', 1);
+    default: return die('Commands: new, send, up, relay, delegate, area, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, events, migrate, profile', 1);
   }
 }
 

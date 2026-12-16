@@ -111,5 +111,8 @@ function recordRequest(caller, agent) {
     text, slugText: `area ${address}: ${role}`, caller,
   });
   noteDialog(agent, `area request: ${address} (${role}) — ${reason}`);
+  // Safe-event capture (#41): pending request identity only — no role/reason
+  // text, no backend options. Best-effort.
+  appendEvent('area_request', { requester: agent, address, status: 'pending' });
   return { request, chain: chainOfRequest };
 }

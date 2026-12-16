@@ -258,6 +258,29 @@ With `--detach` the command starts the call in the background and returns at onc
 
 ## List commands
 
+### events (json-v2 only)
+
+`events [address] [--limit N] [--cursor C] --output-format json-v2` returns one page of the safe-event journal (see [events.md](events.md)):
+
+```json
+{ "schema": 2, "command": "events", "outcome": "success", "exit_code": 0, "work_started": false,
+  "paid_stage": "not_started", "partial": false, "reason_code": "command_succeeded", "safe_next_action": "none",
+  "ids": {},
+  "result": {
+    "scope": "backend/db", "count": 1, "has_more": false,
+    "next_cursor": "eyJ2IjoxfQ.a1b2c3d4e5f6a7b8a1b2c3d4e5f6a7b8",
+    "events": [
+      { "id": "evt-3-1f2e3d4c", "kind": "run_started", "t": "2026-12-16T10:00:00.000Z",
+        "agent": "backend/db", "run": "1234-1765879200000", "call": "send", "status": "started" }
+    ]
+  },
+  "coverage": { "family": "events" }
+}
+```
+
+- Every row is re-projected through the journal's per-kind allowlist (bounded status/decision/outcome vocabularies, required address/result evidence, at most 7 fields); a row failing validation is dropped, never partially exposed. `ids` is `{}` (no address operand) or `{ "address": ... }` when one was given.
+- `next_cursor` is always present: the opaque cursor string when the page returned rows, explicitly `null` at end-of-page or on an empty read; pass it back as `--cursor`. It is bound to tree, scope, query and a signed digest of the journal prefix through its offset. A malformed, forged, foreign-tree, scope-substituted, query-mismatched, unsupported-version, stale or prefix-changed cursor refuses with exit 2 and a diagnostic message; `events` never prompts, calls a backend, or wakes a node.
+
 `locks list`, `contacts list`, `task list`, `session list`, `runs [address]` and `cost unresolved` print one document, like every other command. The rows sit under one plural key, and `scope` is the address the listing is for: the address given, the caller's own node for an agent without one, or `null` for the owner's whole tree. With no rows the key holds `[]`; stdout is never empty.
 
 `locks list [address] --json`:
