@@ -118,6 +118,8 @@ function idsFor(command, parsedArgs) {
   if (command.startsWith('profile')) return {};
   if (command === 'specialist search') return {};
   if (command === 'area handoff') {
+    // `area handoff diagnose [address]` scopes by an address operand, not an operation id.
+    if (parsedArgs._?.[1] === 'diagnose') return safeAddress(operands[2] ?? '') ? { address: operands[2] } : {};
     return OP.test(operands[2] ?? '') ? { operation_id: operands[2] } : {};
   }
   const ids = {};

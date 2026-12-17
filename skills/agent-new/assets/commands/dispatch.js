@@ -32,6 +32,7 @@ import { cmdDelegateArea } from '../lib/lifecycle/area/request.js';
 import { cmdArea } from '../lib/lifecycle/area/decide.js';
 import { cmdAreaList } from '../lib/lifecycle/area/list.js';
 import { cmdAreaHandoff } from '../lib/lifecycle/area/handoff.js';
+import { cmdHandoffDiagnose } from '../lib/views/cold/diagnose.js';
 import { cmdEvents } from '../lib/events/view.js';
 import { cmdRetire, cmdCompact } from '../lib/lifecycle/session-lifecycle.js';
 import {
@@ -46,6 +47,7 @@ export const defaultDispatchDeps = Object.freeze({
   printSendResult, cmdNew, cmdDelegateArea, cmdArea, cmdAreaHandoff, cmdAreaList, cmdUp, cmdRelay, cmdTree, cmdSubtree, cmdStatus, cmdLog, cmdCost,
   cmdCostAcknowledge, cmdCostUnresolved, cmdConfig, cmdRequestLimit, cmdLimits,
   cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns, cmdEvents, cmdRetire, cmdCompact, cmdMigrate, cmdProfile, cmdSpecialist: specialistSearch,
+  cmdHandoffDiagnose,
   writeError: (...parts) => console.error(...parts),
   eventsAppend: appendEvent,
   assertValidName, requireFlagValue, resolveSessionFlag, parseTaskVars,
@@ -90,6 +92,14 @@ export function validateCommandFlags(commandName, subName, parsedArgs, {
     if (!Object.prototype.hasOwnProperty.call(flagSpec, nested)) taskFlagError(flagSpec, commandName, nested, dieFn);
     ownFlags = flagSpec[nested];
     scope = nested ? `${commandName} ${nested}` : commandName;
+  }
+  // #44 phase 4: `--json` selects the schema-1 diagnose document and is accepted ONLY for the
+  // `diagnose` action of `area handoff` — COMMAND_FLAGS validates per verb, and `area handoff
+  // status X --json` used to be silently tolerated. The action lives in `_[1]`, which the flag
+  // table cannot see, so the narrowest correct gate is here at the consumption point.
+  if (commandName === 'area' && subName === 'handoff' && parsedArgs.json !== undefined && parsedArgs._[1] !== 'diagnose') {
+    dieFn(`Unknown flag "--json" for "${scope}".`
+      + ' Allowed: --reason, --cwd, --agents-root, --output-format. --json is accepted only for "area handoff diagnose".', 1);
   }
   const allowed = [...ownFlags, ...globalFlags];
   const unknown = Object.keys(parsedArgs).filter((key) => key !== '_' && !allowed.includes(key));
@@ -325,7 +335,7 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     case 'contacts': return deps.cmdContacts(...scoped);
     case 'request-limit': return deps.cmdRequestLimit();
     case 'limits': return deps.cmdLimits();
-    case 'area': return subName === 'handoff' ? deps.cmdAreaHandoff({ caller })
+    case 'area': return subName === 'handoff' ? (parsedArgs._[1] === 'diagnose' ? deps.cmdHandoffDiagnose({ caller }) : deps.cmdAreaHandoff({ caller }))
       : subName === 'list' ? deps.cmdAreaList({ caller }) : deps.cmdArea({ caller });
     case 'locks': return deps.cmdLocks(...scoped);
     case 'retire': return deps.cmdRetire();

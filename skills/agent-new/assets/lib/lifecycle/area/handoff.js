@@ -172,7 +172,7 @@ function validIdentity(value, addr) {
     && value.address === addr && typeof value.role === 'string' && !!value.role && value.role.length <= 1000
     && typeof value.token === 'string' && !!value.token && value.token.length <= 200 && !CONTROL.test(value.token);
 }
-function readManifest(id) {
+export function readManifest(id) {
   const path = manifestPath(id); if (!path) return null;
   const stored = readJson(path, 'manifest'); if (!stored) return null;
   exact(stored, MANIFEST_KEYS, 'manifest'); const plan = normalizeHandoffPlan(planOf(stored));
@@ -212,7 +212,7 @@ function currentParties(stored, birthWindow = false) {
   if (!same(expected, current.recipient)) invalid('recipient identity changed.');
   return phases;
 }
-function stateOf(stored) {
+export function stateOf(stored) {
   const phases = phasesOf(stored), receipt = receiptOf(stored, phases);
   let status = receipt?.decision ?? (stored.recipient_pending ? 'awaiting_approval' : 'awaiting_receipt');
   if (stored.recipient_pending) {
@@ -472,7 +472,7 @@ export function cmdApproveHandoff({ address: childAddress, caller }) {
 }
 export function cmdAreaHandoff() {
   const action = args._[1], raw = args._[2], id = typeof raw === 'string' ? opId(raw) : null;
-  if (!id || !['status', 'accept', 'reject', 'finalize'].includes(action)) invalid('Usage: area handoff status|accept|reject|finalize <operation-id>.');
+  if (!id || !['status', 'accept', 'reject', 'finalize'].includes(action)) invalid('Usage: area handoff diagnose [address] | status|accept|reject|finalize <operation-id> [--reason "<text>"].');
   if (action === 'status') { const state = readHandoff(id); if (!state) { console.log('No handoff operation found.'); return null; }
     const result = { operation_id: id, status: state.status, progress: Object.fromEntries(Object.entries(state.progress || {}).filter(([, value]) => typeof value === 'boolean')) };
     console.log(JSON.stringify(result, null, 2)); return result; }

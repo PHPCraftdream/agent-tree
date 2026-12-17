@@ -201,7 +201,8 @@ export const COMMAND_FLAGS = {
     list: ['json'],
     approve: ['model', 'effort', 'backend', 'backend-opt', 'handoff'],
     refuse: ['reason'],
-    handoff: ['reason'],
+    // diagnose is a read-only diagnostics action; --json selects the schema-1 document.
+    handoff: ['reason', 'json'],
   },
   tree: ['json'],
   specialist: { search: ['json'] },

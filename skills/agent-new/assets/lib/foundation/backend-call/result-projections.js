@@ -67,10 +67,46 @@ export function machineResult(command, machine) {
       ...(OP.test(machine.ids?.operation_id ?? '') ? { operation_id: machine.ids.operation_id } : {}),
     };
   }
+  // `area handoff diagnose` dies with its observed findings when any exist; the projection
+  // re-applies the same per-finding allowlist the success path uses.
+  if (command === 'area handoff' && machine.reason_code === 'diagnostics_findings_present'
+    && Array.isArray(machine.findings)) {
+    const findings = machine.findings.map(projectFinding).filter((row) => row !== null);
+    return { scope: safeAddress(machine.ids?.address ?? '') ? machine.ids.address : null, findings };
+  }
   return undefined;
 }
 
 // --- result projections (per-command allowlists) ----------------------------
+
+// One `area handoff diagnose` finding: only codes, severities, safe addresses, validated
+// operation IDs and .agents-relative paths pass; topic/overview/boundary/note text and
+// rejection reasons never reach the envelope. `operation_id` is an array only when several
+// IDs share one finding (competing_owners).
+const FINDING_CODES = ['competing_owners', 'handoff_copy_missing', 'handoff_incomplete',
+  'owner_specialist_missing', 'private_state_absent', 'source_hash_mismatch', 'unsafe_path'];
+
+export function projectFinding(row) {
+  if (!row || typeof row !== 'object' || Array.isArray(row) || !FINDING_CODES.includes(row.code)) return null;
+  const out = { code: row.code, severity: ['info', 'warn', 'error'].includes(row.severity) ? row.severity : 'warn' };
+  if (safeAddress(row.sender ?? '')) out.sender = row.sender;
+  if (safeAddress(row.recipient ?? '')) out.recipient = row.recipient;
+  else if (Array.isArray(row.recipient)) {
+    // competing_owners carries one recipient per operation ID; every entry must pass the same
+    // safe-address gate, and a single survivor flattens back to the scalar shape.
+    const recipients = row.recipient.filter((v) => safeAddress(v ?? ''));
+    if (recipients.length === row.recipient.length && recipients.length === 1) out.recipient = recipients[0];
+    else if (recipients.length === row.recipient.length && recipients.length > 1) out.recipient = recipients;
+  }
+  const ids = Array.isArray(row.operation_id) ? row.operation_id.filter((v) => OP.test(v ?? ''))
+    : OP.test(row.operation_id ?? '') ? [row.operation_id] : [];
+  if (ids.length === 1) out.operation_id = ids[0]; else if (ids.length > 1) out.operation_id = ids;
+  if (typeof row.path === 'string' && row.path && !row.path.includes('\\') && !row.path.startsWith('/')
+    && !/^[a-z]:/i.test(row.path) // drive-literal paths (a Windows host path) never pass
+    && !row.path.split('/').includes('..') && row.path.length <= 300) out.path = row.path;
+  if (typeof row.detail === 'string' && row.detail && row.detail.length <= 300) out.detail = row.detail;
+  return out;
+}
 
 function profileReportResult(report, includeSource) {
   const nodes = Array.isArray(report.nodes)
@@ -190,6 +226,10 @@ export function projectResult(command, result, parsedArgs) {
   if (command === 'profile export') return profileReportResult(result, true);
   if (command === 'session list') return sessionListResult(result);
   if (command === 'status') return statusResult(result);
+  if (command === 'area handoff' && Array.isArray(result?.findings)) {
+    return { scope: safeAddress(result.scope ?? '') ? result.scope : null,
+      findings: result.findings.map(projectFinding).filter((row) => row !== null) };
+  }
   if (command === 'area handoff') return handoffResult(result);
   if (command === 'send' || command === 'up' || command === 'relay' || command === 'delegate task') {
     return sendFamilyResult(command, result, parsedArgs);
