@@ -48,7 +48,7 @@ export function cmdConfig(subcommand = sub) { // the subcommand: a seam for test
     // !== undefined without also fixing that assignment would let
     // `--hand-worker ""` alone pass this guard and then silently no-op.
     if (args['depth-max'] === undefined && args['fanout-max'] === undefined && args.budget === undefined && !args['hand-worker'] && args.policy === undefined && args['cell-commits'] === undefined && args['prompt-retention'] === undefined && args['prompt-journal'] === undefined) {
-      die('config set requires at least one of: --depth-max N, --fanout-max N, --budget N|off, --hand-worker <alias>, --policy key=value, --cell-commits current|off, --prompt-retention local|off|tracked', 1);
+      die('config set requires at least one of: --depth-max N, --fanout-max N, --budget N|off, --hand-worker <alias>, --policy key=value, --cell-commits current|task|off, --prompt-retention local|off|tracked', 1);
     }
     // Validated before the mutex: a bad key/value dies with nothing written.
     const policyChanges = parsePolicyArgv(process.argv.slice(3));
@@ -88,7 +88,7 @@ export function cmdConfig(subcommand = sub) { // the subcommand: a seam for test
     console.log(JSON.stringify(cfg, null, 2));
     return;
   }
-  die('Usage: config get | config set [--depth-max N] [--fanout-max N] [--budget N|off] [--hand-worker <alias>] [--policy key=value] [--cell-commits current|off] [--prompt-retention local|off|tracked] (tracked publishes raw prompts to Git)', 1);
+  die('Usage: config get | config set [--depth-max N] [--fanout-max N] [--budget N|off] [--hand-worker <alias>] [--policy key=value] [--cell-commits current|task|off] [--prompt-retention local|off|tracked] (tracked publishes raw prompts to Git)', 1);
 }
 
 function parsePromptRetention(raw) {
@@ -103,10 +103,12 @@ function parsePromptJournal(raw) {
 }
 
 // `current`: each cell commits to the checked-out branch of the project repo.
+// `task`: per-turn commits are deferred; a task's own brief files commit when
+// that task closes, scoped to the task's two paths.
 // `off`: the engine never commits there; the files stay for the owner.
 function parseCellCommits(raw) {
   if (!CELL_COMMITS_VALUES.includes(raw)) {
-    die(`--cell-commits takes current or off, not ${JSON.stringify(raw)}.`, 1);
+    die(`--cell-commits takes current, task or off, not ${JSON.stringify(raw)}.`, 1);
   }
   return raw;
 }

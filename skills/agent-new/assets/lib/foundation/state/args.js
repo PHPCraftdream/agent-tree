@@ -48,11 +48,13 @@ export const CELL_MUTEX_STALE_MS = 2 * 60 * 1000;
 // null means "no cap" everywhere it's read — never treat as 0 (refuses every
 // call).
 // policy: tree-wide agent permissions (state/policy.js). Nodes may override per key at birth.
-// cell_commits: `current` commits each cell to the project repo's checked-out branch; `off` never touches it.
+// cell_commits: `current` commits each cell to the project repo's checked-out
+// branch; `task` defers per-turn commits to each task's close (scoped to that
+// task's own brief paths); `off` never touches git.
 // prompt_retention: `local` stores raw prompts under ignored _meta; `off` stores none;
 // `tracked` explicitly publishes raw prompts through ordinary cell commits.
 export const CONFIG_DEFAULTS = { depth_max: 4, fanout_max: 6, budget_usd: null, hand_worker: 'hl', policy: { ...POLICY_DEFAULTS }, cell_commits: 'current', prompt_retention: 'local' };
-export const CELL_COMMITS_VALUES = Object.freeze(['current', 'off']);
+export const CELL_COMMITS_VALUES = Object.freeze(['current', 'task', 'off']);
 export const PROMPT_RETENTION_VALUES = Object.freeze(['local', 'off', 'tracked']);
 export const PROMPT_JOURNAL_VALUES = Object.freeze(['on', 'off']);
 export const LIMIT_FIELDS = ['depth_max', 'fanout_max', 'budget_usd'];
@@ -234,9 +236,9 @@ export const COMMAND_FLAGS = {
   },
   task: {
     list: ['json'],
-    open: ['slug', 'task-var'],
+    open: ['slug', 'task-var', 'track'],
     resolve: [],
-    done: [],
+    done: ['confirm'],
   },
   // A flat list on purpose: `runs <address>` must still reach a ledger of an address with no
   // passport (a failed birth), which a nested subcommand table would refuse. `--timeout` belongs to

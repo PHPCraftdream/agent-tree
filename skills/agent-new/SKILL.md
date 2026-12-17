@@ -141,7 +141,17 @@ The node's cell is `.agents/<address>/`: `charter.md` and `notes/` hold its memo
 and `tasks/` holds router-authored briefs. Sessions, dialog, locks and journals
 live under `.agents/_meta/`. A cell has no Git repository of its own: it is a plain
 folder of the project's repository, and birth and each turn commit only that folder
-on the checked-out branch (`config set --cell-commits off` stops those commits).
+on the checked-out branch (`config set --cell-commits off` stops those commits). Under
+`cell_commits=task` the per-turn commits are skipped and birth makes no commit: `task open`
+accepts repeatable `--track <cell-relative-file>[@<sha256>]` (its sha256 is recorded at open;
+a dirty-at-open file needs the explicit `@` pin of its current sha256), commits
+nothing, and `task done` commits the brief plus tracked files that changed since open, are
+unambiguously attributable, and whose exact final bytes the close CONFIRMS with repeatable
+`--confirm <path>@<sha256>` (task mode only, OWNER-ONLY — an agent caller is refused with exit
+1 before any write; agents close plain and never confirm bytes; a manual owner edit after a clean-at-open bind and
+deletions are NEVER committed without it — unconfirmed files stay uncommitted, listed on stderr,
+their bindings retained contested; only a co-tracked ambiguous binding blocks other tasks;
+pending retries commit only byte-identical versions; the close publishes through git plumbing — hash-object --stdin --path (attributes honored), a level-by-level ROOT-tree merge carrying every foreign entry verbatim (refusing non-UTF-8 names), commit-tree and ONE atomic update-ref, with a staged-conflict refusal on task paths BEFORE the ref update; the full new index is prepared OUTSIDE the real index (index bytes copied first, the `ls-files -s --full-name -z -- ':/'` capture derived from that same copy) and installed atomically under exclusive `index.lock` ownership ('wx' write of the prepared bytes) after one CAS update-ref — no worktree re-read, post-close drift stays unstaged; busy (EEXIST on the lock create) records a pending retry, a stale index refuses, a rename failure keeps the commit published with a quoted manual-command diagnostic, and an unconfirmed kill at update-ref reports an unknown outcome with no retry; an unborn repository refuses cleanly, and a bytes-changed-before-publication refusal records no pending); everything else stays for the owner's manual git commit.
 Birth does not create an isolated project worktree or merge code into the user's branch; arrange any
 requested worktree separately. Moving a live tree changes backend session cwd
 and can break resumption. This directory layout is not an OS sandbox.

@@ -19,7 +19,7 @@ import {
   recordPendingSettlement, journalEntries, nodeOrphanUnknownCount, nodeLedgerFromJournal,
   failedBirthKnownCost,
 } from '../../coordination/journal.js';
-import { cellGitOrphanSuspected, commitCell, refuseIfCellGitOrphanSuspected } from '../../foundation/git.js';
+import { cellGitOrphanSuspected, turnCommitCell, refuseIfCellGitOrphanSuspected } from '../../foundation/git.js';
 import { callBackend } from '../../foundation/backend-call.js';
 import { recordWakePrompt } from '../../work/prompts/record.js';
 import { localDateTime } from '../../work/prompts/layout.js';
@@ -27,7 +27,7 @@ import { localDateTime } from '../../work/prompts/layout.js';
 export let dispatchedBrief = null;
 export function setDispatchedBrief(v) { dispatchedBrief = v; }
 
-export function wake(address, meta, messageOrThunk, { resume = true, fork = false, callKind = 'send', session = 'main', externalLock = null, onBackendOutcome = null, backendCall = callBackend, postCall = postCallCellRetry, commit = commitCell, cellGitOrphan = cellGitOrphanSuspected, settle = journalSettleFromOut, markLock = markLockSuspectedOrphan, prompt = null, presetRunId = null } = {}) {
+export function wake(address, meta, messageOrThunk, { resume = true, fork = false, callKind = 'send', session = 'main', externalLock = null, onBackendOutcome = null, backendCall = callBackend, postCall = postCallCellRetry, commit = turnCommitCell, cellGitOrphan = cellGitOrphanSuspected, settle = journalSettleFromOut, markLock = markLockSuspectedOrphan, prompt = null, presetRunId = null } = {}) {
 
   assertValidName(session);
 

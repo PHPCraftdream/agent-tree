@@ -78,7 +78,7 @@ test('an unknown cell_commits value counts as off, with one note', () => {
   let mode = null;
   const notes = captureNotes(() => { mode = cellCommitsMode(); });
   assert.equal(mode, 'off');
-  assert.match(notes[0], /cell_commits in .* is "maybe", not current or off/);
+  assert.match(notes[0], /cell_commits in .* is "maybe", not current, task or off/);
 });
 
 test('cell_commits off or current, and an absent value, read as themselves', () => {
