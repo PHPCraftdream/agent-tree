@@ -7,7 +7,8 @@ protects them, traps, why decisions were made, how to check a change, and what i
 | Page | Area |
 | --- | --- |
 | [coordination.md](coordination.md) | Session locks, process identity and reclaim, cost journal, metadata, orphan outcome |
-| [area-handoff-diagnostics.md](area-handoff-diagnostics.md) | The read-only `area handoff diagnose` command: findings, portable-vs-private evidence, scoping |
+| [area-handoff-diagnostics.md](area-handoff-diagnostics.md) | The read-only `area handoff diagnose` command: findings, portable-vs-private evidence, scoping
+| [move-preview.md](move-preview.md) | The read-only `move preview` command: moves map, findings, cwd-bound sessions, scoping |
 | [backend.md](backend.md) | Claude CLI adapter, process supervision and tree kill, the Git runner next to it |
 | [tests.md](tests.md) | Test runner, coverage and structure gates, process-test cleanup and timing, CI lessons |
 

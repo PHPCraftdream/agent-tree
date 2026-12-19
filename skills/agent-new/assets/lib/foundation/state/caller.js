@@ -151,6 +151,9 @@ export function reachOf(commandName, subName, parsedArgs) {
       if (['wait', 'result', 'cancel'].includes(subName)) return null;
       return read(commandName, at[0]);
     case 'specialist': return subName === 'search' ? read('specialist search', null) : null;
+    // `move preview` is owner-only (refused inside the command itself, before any tree read):
+    // null here so no reach applies and the command's own gate produces the refusal.
+    case 'move': return null;
     case 'tree': case 'status': case 'log':
       return read(commandName, at[0]);
     // `events` reads the safe-event journal for a subtree: same read rule.

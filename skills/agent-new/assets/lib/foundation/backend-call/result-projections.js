@@ -74,10 +74,62 @@ export function machineResult(command, machine) {
     const findings = machine.findings.map(projectFinding).filter((row) => row !== null);
     return { scope: safeAddress(machine.ids?.address ?? '') ? machine.ids.address : null, findings };
   }
+  // `move preview` dies with its observed findings when blockers exist; the projection keeps
+  // the target, the (UUID-keyed) moves map and the rollback plan the caller already saw in the
+  // schema-1 document, re-applying the same per-finding allowlist the success path uses.
+  if (command === 'move preview' && machine.reason_code === 'move_preview_blockers_present'
+    && Array.isArray(machine.findings)) {
+    const findings = machine.findings.map(projectMoveFinding).filter((row) => row !== null);
+    const moves = Array.isArray(machine.moves)
+      ? machine.moves
+        .filter((m) => m && OP.test(m.id ?? '') && safeAddress(m.old ?? '') && safeAddress(m.new ?? ''))
+        .map(({ id, old, new: to }) => ({ id, old, new: to }))
+      : [];
+    return {
+      // scope mirrors the success path: the validated src address from the machine ids.
+      ...(safeAddress(machine.ids?.address ?? '') ? { scope: machine.ids.address } : {}),
+      src: safeAddress(machine.ids?.address ?? '') ? machine.ids.address : null,
+      ...(safeAddress(machine.target ?? '') ? { target: machine.target } : {}),
+      ...(moves.length ? { moves } : {}),
+      findings,
+    };
+  }
   return undefined;
 }
 
 // --- result projections (per-command allowlists) ----------------------------
+
+// One `move preview` finding: codes, severities, safe addresses, validated UUID stable IDs,
+// run/operation IDs, handoff link direction, lock call and session names/backends and
+// .agents-relative paths pass; note/charter content never does.
+const MOVE_FINDING_CODES = ['source_missing', 'target_missing', 'target_inside_subtree',
+  'address_collision', 'child_limit_exceeded', 'depth_limit_exceeded', 'node_identity_missing',
+  'node_id_conflict', 'unsafe_path', 'open_handoff_operation', 'active_run', 'active_lock',
+  'pending_request', 'external_parent_ref', 'external_child_ref', 'contact_ref',
+  'completed_handoff_link', 'handoff_map_link', 'cwd_bound_session', 'rollback_plan'];
+
+export function projectMoveFinding(row) {
+  if (!row || typeof row !== 'object' || Array.isArray(row) || !MOVE_FINDING_CODES.includes(row.code)) return null;
+  const out = { code: row.code, severity: ['info', 'warn', 'error'].includes(row.severity) ? row.severity : 'warn' };
+  for (const field of ['address', 'sender', 'recipient', 'ref', 'parent']) {
+    if (safeAddress(row[field] ?? '')) out[field] = row[field];
+  }
+  if (row.direction === 'incoming' || row.direction === 'outgoing') out.direction = row.direction;
+  if (safeName(row.call ?? '')) out.call = row.call;
+  if (RUN.test(row.run_id ?? '')) out.run_id = row.run_id;
+  if (OP.test(row.operation_id ?? '')) out.operation_id = row.operation_id;
+  if (SESSION_OK(row.session ?? '')) out.session = row.session;
+  if (safeName(row.backend ?? '')) out.backend = row.backend;
+  if (Number.isInteger(row.count) && row.count > 0) out.count = row.count;
+  if (typeof row.path === 'string' && row.path && !row.path.includes('\\') && !row.path.startsWith('/')
+    && !/^[a-z]:/i.test(row.path) // drive-literal paths (a Windows host path) never pass
+    && !row.path.split('/').includes('..') && row.path.length <= 300) out.path = row.path;
+  if (row.code === 'unsafe_path' && Array.isArray(row.causes)) {
+    out.causes = row.causes.filter((v) => typeof v === 'string' && v.length > 0 && v.length <= 300);
+  }
+  if (typeof row.detail === 'string' && row.detail && row.detail.length <= 300) out.detail = row.detail;
+  return out;
+}
 
 // One `area handoff diagnose` finding: only codes, severities, safe addresses, validated
 // operation IDs and .agents-relative paths pass; topic/overview/boundary/note text and
@@ -226,6 +278,17 @@ export function projectResult(command, result, parsedArgs) {
   if (command === 'profile export') return profileReportResult(result, true);
   if (command === 'session list') return sessionListResult(result);
   if (command === 'status') return statusResult(result);
+  if (command === 'move preview' && Array.isArray(result?.findings)) {
+    return {
+      ...(safeAddress(result.scope ?? '') ? { scope: result.scope } : {}),
+      ...(safeAddress(result.src ?? '') ? { src: result.src } : {}),
+      ...(safeAddress(result.target ?? '') ? { target: result.target } : {}),
+      moves: (Array.isArray(result.moves) ? result.moves : [])
+        .filter((m) => m && OP.test(m.id ?? '') && safeAddress(m.old ?? '') && safeAddress(m.new ?? ''))
+        .map(({ id, old, new: to }) => ({ id, old, new: to })),
+      findings: result.findings.map(projectMoveFinding).filter((row) => row !== null),
+    };
+  }
   if (command === 'area handoff' && Array.isArray(result?.findings)) {
     return { scope: safeAddress(result.scope ?? '') ? result.scope : null,
       findings: result.findings.map(projectFinding).filter((row) => row !== null) };

@@ -33,6 +33,7 @@ import { cmdArea } from '../lib/lifecycle/area/decide.js';
 import { cmdAreaList } from '../lib/lifecycle/area/list.js';
 import { cmdAreaHandoff } from '../lib/lifecycle/area/handoff.js';
 import { cmdHandoffDiagnose } from '../lib/views/cold/diagnose.js';
+import { cmdMovePreview } from '../lib/views/cold/move-preview.js';
 import { cmdEvents } from '../lib/events/view.js';
 import { cmdRetire, cmdCompact } from '../lib/lifecycle/session-lifecycle.js';
 import {
@@ -48,6 +49,7 @@ export const defaultDispatchDeps = Object.freeze({
   cmdCostAcknowledge, cmdCostUnresolved, cmdConfig, cmdRequestLimit, cmdLimits,
   cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns, cmdEvents, cmdRetire, cmdCompact, cmdMigrate, cmdProfile, cmdSpecialist: specialistSearch,
   cmdHandoffDiagnose,
+  cmdMovePreview,
   writeError: (...parts) => console.error(...parts),
   eventsAppend: appendEvent,
   assertValidName, requireFlagValue, resolveSessionFlag, parseTaskVars,
@@ -337,6 +339,8 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     case 'limits': return deps.cmdLimits();
     case 'area': return subName === 'handoff' ? (parsedArgs._[1] === 'diagnose' ? deps.cmdHandoffDiagnose({ caller }) : deps.cmdAreaHandoff({ caller }))
       : subName === 'list' ? deps.cmdAreaList({ caller }) : deps.cmdArea({ caller });
+    case 'move': return subName === 'preview' ? deps.cmdMovePreview({ caller })
+      : die('Usage: move preview <src-address> [new-parent-address] [--json]   (preview only; nothing is ever moved by this command)', 1);
     case 'locks': return deps.cmdLocks(...scoped);
     case 'retire': return deps.cmdRetire();
     case 'compact': return deps.cmdCompact();
@@ -355,7 +359,7 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     case 'migrate': return deps.cmdMigrate();
     case 'profile': return subName === 'restore' ? cmdProfileRestore(parsedArgs) : subName === 'configure' ? cmdProfileConfigure()
       : subName === 'update' ? cmdProfileUpdate({ parsedArgs, root: AGENTS_ROOT }) : deps.cmdProfile();
-    default: return die('Commands: new, send, up, relay, delegate, area, specialist, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, events, migrate, profile', 1);
+    default: return die('Commands: new, send, up, relay, delegate, area, specialist, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, events, migrate, move, profile', 1);
   }
 }
 

@@ -245,6 +245,9 @@ export const COMMAND_FLAGS = {
   // passport (a failed birth), which a nested subcommand table would refuse. `--timeout` belongs to
   // `runs wait` only and is refused elsewhere by the dispatcher.
   runs: ['n', 'json', 'timeout'],
+  // `move preview` is a read-only move preview (#45); the applying verb (#46) will get its own
+  // flag list. --json selects the schema-1 preview document.
+  move: ['json'],
   // Cold read of the safe-event journal (#41): --limit is 1..100 and --cursor is the
   // opaque page cursor a previous page returned. Schema-2 only (--output-format json-v2).
   events: ['limit', 'cursor'],
