@@ -1,19 +1,34 @@
 // `area approve <address>` / `area refuse <address>`: the senior decides a pending area request.
-// Approval births the node through birthNode, the internal birth path, which re-checks every
-// refusal `new` makes at this moment. A failed birth leaves the request pending.
+// Handoff reservations must use their operation-bound approval path; ordinary approvals birth
+// through birthNode, which re-checks every refusal `new` makes at this moment.
 import { args, die, requireFlagValue, EFFORT_DEFAULT } from '../../foundation/state.js';
 import { birthNode } from '../birth/impl.js';
 import { assertMayDecide, pendingAreaFor, dropAreaRequest, journalArea, noteDialog } from './store.js';
+import { appendEvent } from '../../events/capture.js';
 import { DEFAULT_BACKEND, backendFlags, approvalModel, refuseAgentAck } from './backend.js';
+import { cmdApproveHandoff } from './handoff.js';
 
 export function cmdArea({ caller } = {}) {
   const verb = args._[0];
   const address = args._[1];
   if ((verb !== 'approve' && verb !== 'refuse') || !address) {
-    die('Usage: area list [address] [--json] | area approve <address> [--backend <name>] [--backend-opt key=value] [--model M] [--effort E] | area refuse <address> --reason "..."', 1);
+    die('Usage: area list [address] [--json] | area approve <address> [--backend <name>] [--backend-opt key=value] [--model M] [--effort E] [--handoff <operation-id>] | area refuse <address> --reason "..."', 1);
   }
   const requester = assertMayDecide(caller, address, verb);
   const pending = requester ? pendingAreaFor(address) : null;
+  const handoffId = requireFlagValue('handoff', '--handoff requires an operation ID.');
+  const hasHandoffReservation = pending && Object.prototype.hasOwnProperty.call(pending, 'handoff_operation_id');
+  if (verb === 'approve' && hasHandoffReservation) {
+    if (typeof pending.handoff_operation_id !== 'string' || !pending.handoff_operation_id) { /* node:coverage ignore next 2 */ // corrupt pending record
+      die('This pending handoff has no usable operation ID; refusing legacy approval.', 1);
+    }
+    if (typeof handoffId !== 'string') die(`This pending handoff requires --handoff ${pending.handoff_operation_id}.`, 1);
+    if (handoffId !== pending.handoff_operation_id) {
+      die(`--handoff ${handoffId} does not match the pending operation ${pending.handoff_operation_id}.`, 1);
+    }
+    return cmdApproveHandoff({ address, caller });
+  }
+  if (verb === 'approve' && handoffId) return cmdApproveHandoff({ address, caller });
   if (!pending) die(`No pending area request for "${address}" — nothing to ${verb}. See: area list`, 3);
   const decider = caller?.agent ?? null;
   const ctx = { address, requester, pending, decider, caller, who: decider ?? 'the user' };
@@ -41,6 +56,7 @@ function approveArea({ address, requester, pending, decider, caller, who }) {
     + `${pending.source ? `, charter from "${pending.source}"` : ''}. Cost: $${born.costUsd.toFixed(4)}. Outcome: approved.`;
   journalArea({ kind: 'area_decision', from: decider, to: requester, text, slugText: `area ${address}: approved`, caller });
   noteDialog(requester, `area approved: ${address} (born on ${backendName}, decided by ${who})`);
+  appendEvent('area_decision', { requester, address, decision: 'approved' });
 }
 
 function refuseArea({ address, requester, decider, caller, who }) {
@@ -49,5 +65,6 @@ function refuseArea({ address, requester, decider, caller, who }) {
   const text = `Area "${address}" refused by ${who}: the node was NOT created. Reason: ${reason}. Outcome: refused.`;
   journalArea({ kind: 'area_decision', from: decider, to: requester, text, slugText: `area ${address}: refused`, caller });
   noteDialog(requester, `area refused: ${address} — ${reason}`);
+  appendEvent('area_decision', { requester, address, decision: 'refused' });
   console.log(`Area request for "${address}" refused by ${who}; the node was NOT created. Reason sent to "${requester}": ${reason}`);
 }

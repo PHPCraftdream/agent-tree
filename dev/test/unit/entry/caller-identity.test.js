@@ -76,6 +76,9 @@ test('a forged AGENT_TREE_CALLER stops every command in the dispatcher before it
 });
 
 test('owner-only commands are named for an agent; the rest, request-limit included, stay open', () => {
+  assert.equal(ownerOnlyName('profile', 'restore', { apply: true }), 'profile restore --apply');
+  assert.equal(ownerOnlyName('profile', 'export', { apply: true }), 'profile export --apply');
+  assert.equal(ownerOnlyName('profile', 'export', {}), null);
   const owner = [
     ['config', 'set', {}, 'config set'],
     ['limits', 'approve', {}, 'limits approve'],
@@ -138,6 +141,7 @@ test('dispatch: an agent running an owner-only command runs nothing; request-lim
     cmdConfig: () => ran.push('config'),
     cmdLimits: () => ran.push('limits'),
     cmdMigrate: () => ran.push('migrate'),
+    cmdProfile: () => ran.push('profile'),
     cmdLocks: () => ran.push('locks'),
     cmdCostAcknowledge: () => ran.push('cost acknowledge'),
     cmdNew: () => ran.push('new'),
@@ -149,6 +153,9 @@ test('dispatch: an agent running an owner-only command runs nothing; request-lim
     ['config', 'set', { budget: '5' }],
     ['limits', 'approve', {}],
     ['migrate', undefined, {}],
+    ['profile', 'configure', {}],
+    ['profile', 'update', {}],
+    ['profile', 'export', { apply: true }],
     ['locks', 'release', {}],
     ['cost', 'acknowledge', {}],
     ['new', undefined, {}],
@@ -159,13 +166,18 @@ test('dispatch: an agent running an owner-only command runs nothing; request-lim
     assert.throws(() => dispatchCommand(command, sub, { _: [], ...parsed }, { deps, caller: AGENT_A }), (error) => error.code === 1, command);
   }
   assert.deepEqual(ran, []);
+  assert.throws(() => dispatchCommand('profile', 'update', { _: ['update', 'a'], apply: true }, { deps, caller: AGENT_A, validate: () => {} }),
+    (error) => error.code === 1 && /--apply is only valid/.test(error.message));
+  assert.throws(() => dispatchCommand('profile', 'update', { _: ['update', 'a'], 'confirm-root': '/tmp/tree' }, { deps, caller: AGENT_A, validate: () => {} }),
+    (error) => error.code === 1 && /--confirm-root is only valid/.test(error.message));
   dispatchCommand('request-limit', undefined, { _: ['a'], field: 'depth_max', value: '2', reason: 'growth' }, { deps, caller: AGENT_A });
   dispatchCommand('migrate', undefined, { _: [], check: true }, { deps, caller: AGENT_A });
   // argv as parsed: the subcommand is the first positional, so the node is _[1] (own node for AGENT_A).
   dispatchCommand('session', 'new', { _: ['new', 'a', 'side'] }, { deps, caller: AGENT_A });
   dispatchCommand('config', 'set', { _: [] }, { deps, caller: OWNER });
   dispatchCommand('new', undefined, { _: [], budget: '5' }, { deps, caller: OWNER });
-  assert.deepEqual(ran, ['request-limit', 'migrate', 'session', 'config', 'new']);
+  dispatchCommand('profile', 'export', { _: ['export'] }, { deps, caller: OWNER });
+  assert.deepEqual(ran, ['request-limit', 'migrate', 'session', 'config', 'new', 'profile']);
 });
 
 // engineHint: the one rule for every hint that names the engine (foundation/hint.js).
@@ -221,4 +233,33 @@ test('resolveCaller: a working directory under the agents root with no cell abov
   } finally {
     rmSync(agentsRoot, { recursive: true, force: true });
   }
+});
+
+// Task #37: an explicitly selected backend on `session new --memory` is an
+// executor change for a fresh session — owner-only. Without the flag, a memory
+// launch stays on the node's default/configured backend and stays open.
+test('session new --memory --backend is owner-only; either flag alone stays open', () => {
+  assert.equal(ownerOnlyName('session', 'new', { memory: true, backend: 'beta' }), 'session new --memory --backend');
+  assert.equal(ownerOnlyName('session', 'new', { memory: true }), null);
+  assert.equal(ownerOnlyName('session', 'new', { backend: 'beta' }), null);
+  assert.equal(ownerOnlyName('session', 'list', { memory: true, backend: 'beta' }), null);
+  assert.throws(
+    () => refuseAgentOwnerCommand('session', 'new', { memory: true, backend: 'beta' }, AGENT_A),
+    (error) => error instanceof EngineDie && error.code === 1 && /owner-only/.test(error.message) && /session new --memory --backend/.test(error.message),
+  );
+  assert.doesNotThrow(() => refuseAgentOwnerCommand('session', 'new', { memory: true, backend: 'beta' }, OWNER));
+  assert.doesNotThrow(() => refuseAgentOwnerCommand('session', 'new', { memory: true }, AGENT_A));
+});
+
+test('dispatch: an agent is refused an explicit backend memory launch before any backend call; the owner goes through', () => {
+  const ran = [];
+  const deps = { ...defaultDispatchDeps, cmdSession: () => ran.push('session') };
+  assert.throws(
+    () => dispatchCommand('session', 'new', { _: ['new', 'a', 'fresh'], memory: true, backend: 'beta' }, { deps, caller: AGENT_A }),
+    (error) => error.code === 1 && /owner-only/.test(error.message),
+  );
+  assert.deepEqual(ran, [], 'the refusal must land before the session command runs any backend work');
+  dispatchCommand('session', 'new', { _: ['new', 'a', 'fresh'], memory: true, backend: 'beta' }, { deps, caller: OWNER });
+  dispatchCommand('session', 'new', { _: ['new', 'a', 'fresh'], memory: true }, { deps, caller: AGENT_A });
+  assert.deepEqual(ran, ['session', 'session']);
 });

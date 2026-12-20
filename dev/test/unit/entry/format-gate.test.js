@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EngineDie } from '../../../../skills/agent-new/assets/lib/foundation/state.js';
-import { checkTreeFormat, ENGINE_FORMAT_VERSION } from '../../../../skills/agent-new/assets/lib/coordination/format.js';
+import { checkTreeFormat, ENGINE_FORMAT_VERSION, newerTreeMessage } from '../../../../skills/agent-new/assets/lib/coordination/format.js';
 import { dispatch } from '../../../../skills/agent-new/assets/commands/dispatch.js';
 
 // Every tree-format value here is derived from the engine constant, so a format bump cannot flip a case.
@@ -13,6 +13,11 @@ test('a tree newer than the engine refuses every command with exit 1, except mig
       (error) => error instanceof EngineDie && error.code === 1 && /newer than this engine/.test(error.message));
   }
   assert.doesNotThrow(() => checkTreeFormat('migrate', { readFormat: () => NEWER }));
+});
+
+test('a format-5 tree refuses with the compatibility message when format 6 is current', () => {
+  assert.equal(ENGINE_FORMAT_VERSION, 6);
+  assert.equal(newerTreeMessage(6, 5), 'Refused: the agent tree is format 6, newer than this engine (format 5). Upgrade the engine; an older engine must not read or write a newer tree.');
 });
 
 test('a tree older than the engine runs with one stderr line pointing to migrate', () => {

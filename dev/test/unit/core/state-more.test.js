@@ -1,20 +1,70 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdtempSync, mkdirSync, existsSync, readFileSync, rmSync, writeFileSync, readdirSync, symlinkSync, linkSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-
+import { makeAgent, runCli, withTempProject } from '../../helpers/interface/cli.js';
 const root = mkdtempSync(join(tmpdir(), 'agent-tree-state-'));
 process.argv = ['node', 'state-more', 'status', '--agents-root', root, '--session', 'Main'];
 const state = await import('../../../../skills/agent-new/assets/lib/foundation/state.js');
-
+const meta = await import('../../../../skills/agent-new/assets/lib/coordination/meta.js');
+const configure = await import('../../../../skills/agent-new/assets/lib/work/profile-configure.js');
+const { cmdProfileRestore } = await import('../../../../skills/agent-new/assets/lib/work/profile-restore.js');
 function code(fn, expected = 1) {
   assert.throws(fn, (e) => e && e.code === expected);
 }
-
 test.after(() => rmSync(root, { recursive: true, force: true }));
-
+test('profile restore refuses retired portable identity matching an active local passport before writes', () => {
+  const id = '12345678-1234-4234-8234-123456789abc';
+  const cell = join(root, 'retired-profile');
+  mkdirSync(cell, { recursive: true });
+  writeFileSync(join(cell, 'node.json'), JSON.stringify({ schema_version: 1, id, role: 'worker', state: 'retired' }));
+  const passportPath = join(root, '_meta', 'retired-profile', 'passport.json');
+  mkdirSync(join(root, '_meta', 'retired-profile'), { recursive: true }); writeFileSync(join(root, '_meta', 'config.json'), '{"format_version":6}\n');
+  const passport = { address: 'retired-profile', role: 'worker', node_id: id, state: 'active', marker: 'preserve' };
+  writeFileSync(passportPath, JSON.stringify(passport));
+  const before = readFileSync(passportPath);
+  assert.throws(() => cmdProfileRestore({ _: ['restore'], 'agents-root': root, apply: true, 'confirm-root': root }, () => {}), /Conflicting local passport/);
+  assert.deepEqual(readFileSync(passportPath), before);
+  assert.deepEqual(JSON.parse(readFileSync(passportPath, 'utf8')), passport);
+});
+test('profile configure activates restored profiles locally and refuses retired, invalid, and malformed requests', () => {
+  const address = 'configure-active';
+  const passport = {
+    address, role: 'worker', state: 'live', restored_from_profile: true, restored_portable_state: 'active',
+    sessions: {}, limits: { existing: true }, local_activation: { prior: true }, marker: 'preserve',
+  };
+  meta.writeMeta(address, passport);
+  const oldArgs = { ...state.args };
+  const setArgs = (next) => { for (const key of Object.keys(state.args)) delete state.args[key]; Object.assign(state.args, next); };
+  const oldLog = console.log;
+  const lines = [];
+  try {
+    setArgs({ _: ['configure', 'configure-active'], backend: 'claude', model: 'claude-sonnet-4-5', 'depth-max': '2', 'fanout-max': '3', budget: '5' });
+    console.log = (line) => lines.push(line);
+    configure.cmdProfileConfigure();
+    const stored = meta.readMeta(address);
+    assert.deepEqual(stored.local_activation, { backend: 'claude', model: 'claude-sonnet-4-5', depth_max: 2, fanout_max: 3, budget_usd: 5 });
+    assert.equal(stored.model, 'claude-sonnet-4-5');
+    assert.equal(stored.effort, 'low');
+    assert.deepEqual(stored.limits, { existing: true, depth_max: 2, fanout_max: 3, budget_usd: 5 });
+    assert.deepEqual({ ...stored.sessions }, {});
+    assert.equal(stored.marker, 'preserve');
+    assert.match(lines[0], /Configured restored profile configure-active locally/);
+    meta.writeMeta('configure-retired', { ...passport, address: 'configure-retired', state: 'retired', restored_portable_state: 'retired' });
+    setArgs({ _: ['configure', 'configure-retired'], backend: 'claude', model: 'claude-sonnet-4-5', 'depth-max': '2', 'fanout-max': '3', budget: '5' });
+    assert.throws(() => configure.cmdProfileConfigure(), (error) => error.code === 6 && /retired/.test(error.message));
+    assert.deepEqual(meta.readMeta('configure-retired').local_activation, passport.local_activation);
+    setArgs({ _: ['configure', 'configure-active/../bad'], backend: 'claude', model: 'claude-sonnet-4-5', 'depth-max': '2', 'fanout-max': '3', budget: '5' });
+    assert.throws(() => configure.cmdProfileConfigure(), /address|invalid/i);
+    setArgs({ _: ['configure', 'configure-active', 'extra'], backend: 'claude', model: 'claude-sonnet-4-5', 'depth-max': '2', 'fanout-max': '3', budget: '5' });
+    assert.throws(() => configure.cmdProfileConfigure(), /Usage: profile configure/);
+  } finally {
+    setArgs(oldArgs);
+    console.log = oldLog;
+  }
+});
 test('backend registry can be imported independently of CLI arguments', () => {
   const url = new URL('../../../../skills/agent-new/assets/lib/foundation/state/registry.js', import.meta.url).href;
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(url)})`], { encoding: 'utf8' });
@@ -124,7 +174,6 @@ test('backend discovery validates every optional module and skips cold commands'
     assert.throws(() => registry.resolveBackendModule(name), (e) => e.code === 1 && e.message.includes('backends/'));
   }
 });
-
 // Run descriptors (_meta/runs/<run-id>.json) and the pid liveness they are judged by.
 const runs = await import('../../../../skills/agent-new/assets/lib/foundation/state/runs.js');
 
@@ -261,3 +310,191 @@ test('runs result --json: a finished run prints its stored call document', () =>
   try { runsWait.cmdRunsResult({ runId: RUN, json: true }); } finally { console.log = log; }
   assert.deepEqual(JSON.parse(out.join('\n')), { schema: 1, answer: 'json answer' });
 });
+
+// Restore integration matrix relocated from the subtree interface suite.
+function asCaller(value, fn) {
+  const previous = process.env.AGENT_TREE_CALLER;
+  if (value === undefined) delete process.env.AGENT_TREE_CALLER; else process.env.AGENT_TREE_CALLER = value;
+  try { return fn(); } finally { if (previous === undefined) delete process.env.AGENT_TREE_CALLER; else process.env.AGENT_TREE_CALLER = previous; }
+}
+function restoreProfile(agents, address, profile = {}) {
+  const cell = join(agents, ...address.split('/')); mkdirSync(cell, { recursive: true });
+  writeFileSync(join(cell, 'node.json'), JSON.stringify({ schema_version: 1, id: profile.id ?? '12345678-1234-4234-8234-123456789abc', role: profile.role ?? 'worker', state: profile.state ?? 'active', ...profile.extra })); return cell;
+}
+function restorePassport(agents, address, meta) {
+  const file = join(agents, '_meta', ...address.split('/'), 'passport.json'); mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, JSON.stringify(meta)); writeFileSync(join(agents, '_meta', 'config.json'), '{"format_version":6}\n'); return file;
+}
+function restore(agents, extra = {}, publishLink) {
+  let output; cmdProfileRestore({ _: ['restore'], 'agents-root': agents, ...extra }, (value) => { output = value; }, publishLink ? { publishLink } : undefined); return output;
+}
+function snapshot(dir) {
+  const files = {}; const walk = (current) => { for (const entry of readdirSync(current, { withFileTypes: true })) { const path = join(current, entry.name); if (entry.isDirectory()) walk(path); else files[relative(dir, path)] = readFileSync(path, 'utf8'); } }; walk(dir); return files;
+}
+test('restore publishes valid parent and child profiles, skipping nested memory paths', () => withTempProject((project) => {
+  const root = join(project, '.agents');
+  restoreProfile(root, 'lead', { id: '12345678-1234-4234-8234-123456789abc' });
+  restoreProfile(root, 'lead/child', { id: '22345678-1234-4234-8234-123456789abc' });
+  for (const name of ['notes', 'tasks', 'prompts']) {
+    mkdirSync(join(root, 'lead', name), { recursive: true });
+    writeFileSync(join(root, 'lead', name, 'node.json'), '{invalid unrelated memory file');
+  }
+  restoreProfile(root, 'notes', { id: '32345678-1234-4234-8234-123456789abc' });
+  restoreProfile(root, 'tasks', { id: '42345678-1234-4234-8234-123456789abc' });
+  restoreProfile(root, 'prompts', { id: '52345678-1234-4234-8234-123456789abc' });
+  restore(root, { apply: true, 'confirm-root': root });
+  for (const address of ['lead', 'lead/child', 'notes', 'tasks', 'prompts']) {
+    const data = JSON.parse(readFileSync(join(root, '_meta', ...address.split('/'), 'passport.json'), 'utf8'));
+    assert.equal(data.state, 'live');
+    assert.deepEqual({ ...data.sessions }, {});
+  }
+  assert.equal(existsSync(join(root, '_meta', 'lead', 'notes', 'passport.json')), false);
+}));
+test('restore rejects missing parent and private profile fields before writes', () => withTempProject((project) => {
+  const root = join(project, '.agents');
+  restoreProfile(root, 'lead/child');
+  assert.throws(() => restore(root, { apply: true, 'confirm-root': root }), /Missing valid local parent passport/);
+  assert.equal(existsSync(join(root, '_meta', 'lead', 'child', 'passport.json')), false);
+  restorePassport(root, 'lead', { address: 'lead', role: 'worker' });
+  for (const extra of [
+    { sessions: { main: { id: 'private' } } },
+    { executor: { command: 'private' } },
+    { limits: { budget_usd: 10 } },
+    { private_data: true },
+  ]) {
+    writeFileSync(join(root, 'lead', 'child', 'node.json'), JSON.stringify({ schema_version: 1, id: '12345678-1234-4234-8234-123456789abc', role: 'worker', state: 'active', ...extra }));
+    assert.throws(() => restore(root, { apply: true, 'confirm-root': root }), /Unknown node.json schema/);
+    assert.equal(existsSync(join(root, '_meta', 'lead', 'child', 'passport.json')), false);
+  }
+}));
+test('restore preserves same-path conflicts and rejects duplicate local identities before writes', () => withTempProject((project) => {
+  const root = join(project, '.agents');
+  const child = restoreProfile(root, 'node');
+  const conflict = restorePassport(root, 'node', { address: 'node', role: 'worker', node_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' });
+  const bytes = readFileSync(conflict);
+  assert.throws(() => restore(root, { apply: true, 'confirm-root': root }), /Conflicting local passport/);
+  assert.deepEqual(readFileSync(conflict), bytes);
+  writeFileSync(conflict, JSON.stringify({ address: 'node', role: 'worker', node_id: '12345678-1234-4234-8234-123456789abc' }));
+  restorePassport(root, 'other', { address: 'other', role: 'legacy', node_id: '12345678-1234-4234-8234-123456789ABC' });
+  assert.throws(() => restore(root, { apply: true, 'confirm-root': root }), /Duplicate local passport identity/);
+  assert.equal(existsSync(join(root, '_meta', 'other', 'passport.json')), true);
+  void child;
+}));
+test('restore check validates read-only and case-folds portable duplicate IDs before writes', () => withTempProject((project) => {
+  const root = join(project, '.agents');
+  restoreProfile(root, 'one', { id: '12345678-1234-4234-8234-123456789abc' });
+  const before = snapshot(root);
+  const report = restore(root, { check: true });
+  assert.deepEqual(JSON.parse(report).nodes.map((node) => node.status), ['would-restore-active']);
+  assert.deepEqual(snapshot(root), before);
+  restoreProfile(root, 'two', { id: '12345678-1234-4234-8234-123456789ABC' });
+  const duplicated = snapshot(root);
+  assert.throws(() => restore(root, { apply: true, 'confirm-root': root }), /Duplicate profile ID/);
+  assert.deepEqual(snapshot(root), duplicated);
+}));
+test('restore refuses static candidate symlinks without following them', () => withTempProject((project) => {
+  const root = join(project, '.agents');
+  const elsewhere = join(project, 'outside');
+  restoreProfile(root, 'node');
+  mkdirSync(elsewhere);
+  writeFileSync(join(elsewhere, 'node.json'), '{not followed');
+  symlinkSync(elsewhere, join(root, 'linked'), 'junction');
+  const original = readFileSync(join(elsewhere, 'node.json'));
+  assert.throws(() => restore(root, { apply: true, 'confirm-root': root }), /linked candidate path/);
+  assert.equal(readFileSync(join(elsewhere, 'node.json')).equals(original), true);
+  assert.equal(existsSync(join(root, '_meta', 'node', 'passport.json')), false);
+}));
+test('restore preserves local format 6 and refuses malformed or non-format-6 config', () => withTempProject((project) => {
+  const root = join(project, '.agents');
+  restoreProfile(root, 'node');
+  const config = join(root, '_meta', 'config.json');
+  mkdirSync(join(root, '_meta'), { recursive: true });
+  writeFileSync(config, JSON.stringify({ format_version: 6, marker: 'unchanged' }));
+  const before = readFileSync(config);
+  restore(root, { apply: true, 'confirm-root': root });
+  assert.deepEqual(readFileSync(config), before);
+  writeFileSync(config, 'not-json');
+  assert.throws(() => restore(root, { apply: true, 'confirm-root': root }), /Invalid local tree configuration/);
+  writeFileSync(config, '[]');
+  assert.throws(() => restore(root, { apply: true, 'confirm-root': root }), /Invalid local tree configuration/);
+  writeFileSync(config, JSON.stringify({ format_version: 5 }));
+  assert.throws(() => restore(root, { apply: true, 'confirm-root': root }), /migrate/);
+  assert.equal(existsSync(join(root, '_meta', 'node', 'passport.json')), true);
+}));
+test('restore apply dispatch is owner-only', () => withTempProject((project) => {
+  const root = join(project, '.agents');
+  restoreProfile(root, 'node');
+  makeAgent(project, 'caller', { role: 'reviewer' });
+  const out = asCaller('caller', () => runCli(project, `profile restore --apply --agents-root ${root} --confirm-root ${root}`));
+  assert.notEqual(out.status, 0);
+  assert.match(out.stderr, /owner-only/);
+  assert.equal(existsSync(join(root, '_meta', 'node', 'passport.json')), false);
+}));
+test('restore retry after interrupted publication never overwrites prior passports', () => withTempProject((project) => {
+  const root = join(project, '.agents'); mkdirSync(join(root, '_meta'), { recursive: true }); writeFileSync(join(root, '_meta', 'config.json'), '{"format_version":6,"prompt_retention":"local"}\n');
+  restoreProfile(root, 'first', { id: '12345678-1234-4234-8234-123456789abc' });
+  restoreProfile(root, 'second', { id: '22345678-1234-4234-8234-123456789abc' });
+  let publications = 0;
+  assert.throws(() => restore(root, { apply: true, 'confirm-root': root }, (temp, dest) => {
+    if (++publications === 2) throw new Error('interrupted');
+    linkSync(temp, dest);
+  }), /interrupted/);
+  const prior = readFileSync(join(root, '_meta', 'first', 'passport.json'));
+  restore(root, { apply: true, 'confirm-root': root });
+  assert.deepEqual(readFileSync(join(root, '_meta', 'first', 'passport.json')), prior);
+  assert.equal(existsSync(join(root, '_meta', 'second', 'passport.json')), true);
+}));
+test('restore rejects malformed, invalid, reserved, and service-storage profiles before writes', () => withTempProject((project) => {
+  const root = join(project, '.agents');
+  restoreProfile(root, 'node');
+  const profilePath = join(root, 'node', 'node.json');
+  const original = readFileSync(profilePath);
+  writeFileSync(profilePath, '{broken');
+  assert.throws(() => restore(root, { apply: true, 'confirm-root': root }), /Invalid node.json/);
+  writeFileSync(profilePath, original);
+  for (const address of ['config.json', '_META']) {
+    restoreProfile(root, address);
+    assert.throws(() => restore(root, { apply: true, 'confirm-root': root }), /Invalid\/reserved profile path|is reserved/);
+    rmSync(join(root, ...address.split('/')), { recursive: true, force: true });
+  }
+  rmSync(profilePath);
+  mkdirSync(join(root, 'node', 'node.json'), { recursive: true });
+  assert.throws(() => restore(root, { apply: true, 'confirm-root': root }), /non-file node.json/);
+  rmSync(join(root, 'node', 'node.json'), { recursive: true, force: true });
+  restoreProfile(root, '_meta/stray');
+  const before = snapshot(root);
+  assert.throws(() => restore(root, { apply: true, 'confirm-root': root }), /service storage/);
+  assert.deepEqual(snapshot(root), before);
+}));
+test('restore with no profiles leaves a legacy clone untouched', () => withTempProject((project) => {
+  const root = join(project, '.agents');
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, 'legacy.txt'), 'legacy');
+  const before = snapshot(root);
+  restore(root, { apply: true, 'confirm-root': root });
+  assert.deepEqual(snapshot(root), before);
+}));
+test('restored active profiles appear in subtree without sessions', () => withTempProject((project) => {
+  const root = join(project, '.agents');
+  restoreProfile(root, 'active-node', { state: 'active' });
+  restore(root, { apply: true, 'confirm-root': root });
+  const doc = JSON.parse(asCaller(undefined, () => runCli(project, 'subtree active-node --json')).stdout);
+  assert.equal(doc.nodes[0].state, 'active');
+  assert.equal(doc.nodes[0].sessions, 0);
+  assert.equal(doc.nodes[0].calls, 0);
+}));
+test('profile configure is local-only and cannot configure retired portable state', () => withTempProject((project) => {
+  const root = join(project, '.agents');
+  restoreProfile(root, 'active-node', { state: 'active' });
+  restoreProfile(root, 'retired-node', { id: '22345678-1234-4234-8234-123456789abc', state: 'retired' });
+  restore(root, { apply: true, 'confirm-root': root });
+  const configured = asCaller(undefined, () => runCli(project, 'profile configure active-node --backend claude --model claude-sonnet-4-5 --depth-max 2 --fanout-max 3 --budget 5'));
+  assert.equal(configured.status, 0, configured.stderr);
+  const passport = JSON.parse(readFileSync(join(root, '_meta', 'active-node', 'passport.json'), 'utf8'));
+  assert.equal(passport.local_activation.backend, 'claude');
+  assert.equal(passport.model, 'claude-sonnet-4-5');
+  assert.deepEqual(passport.sessions, {});
+  const refused = asCaller(undefined, () => runCli(project, 'profile configure retired-node --backend claude --model claude-sonnet-4-5 --depth-max 2 --fanout-max 3 --budget 5'));
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /retired/);
+  assert.equal(JSON.parse(readFileSync(join(root, '_meta', 'retired-node', 'passport.json'), 'utf8')).state, 'retired');
+}));

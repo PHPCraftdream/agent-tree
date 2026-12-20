@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeSandbox, runEngine, runEngineAsync, readStubCalls } from '../../helpers/backend-harness.js';
-import { createChildTracker, probeChild, readPidFile, stopChild } from '../../helpers/process-cleanup.js';
+import { createChildTracker, probeChild, readPidFile, stopChild, waitUntil } from '../../helpers/process-cleanup.js';
 
 const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
 const locksDir = (sb, addr) => join(sb.agentsRoot, '_meta', addr, 'locks');
@@ -85,11 +85,7 @@ describe('agent-tree runtime locks: legacy pin-token compatibility and native pr
       assert.equal(startCalls(sb), before, 'busy refusal must not call the backend');
 
       await stopChild(holder.proc);
-      let gone = false;
-      for (let i = 0; i < 50 && !gone; i++) {
-        gone = probeChild(holder.proc).lastProbe === 'ESRCH';
-        if (!gone) await sleep(100);
-      }
+      const gone = await waitUntil(() => probeChild(holder.proc).lastProbe === 'ESRCH');
       if (!gone) throw new Error(`pid ${holderPid} did not die — test setup broken`);
       holder = null;
 
@@ -157,7 +153,7 @@ describe('agent-tree runtime locks: legacy pin-token compatibility and native pr
       const before = startCalls(sb);
       const listed = runEngine(sb.dir, ['locks', 'list', 'a', '--json']);
       assert.equal(listed.status, 0, plain(listed.stdout + listed.stderr));
-      const rows = JSON.parse(listed.stdout);
+      const rows = JSON.parse(listed.stdout).locks;
       const row = rows.find((r) => r.session === 'main');
       assert.ok(row, 'locks list rows: ' + JSON.stringify(rows));
       assert.equal(row.status, 'unknown', 'row: ' + JSON.stringify(row));
@@ -182,11 +178,7 @@ describe('agent-tree runtime locks: legacy pin-token compatibility and native pr
       const { proc, pidFile } = spawnHolder(tracker, sb.dir, 60000);
       const corpsePid = await readPidFile(pidFile);
       await stopChild(proc);
-      let gone = false;
-      for (let i = 0; i < 50 && !gone; i++) {
-        gone = probeChild(proc).lastProbe === 'ESRCH';
-        if (!gone) await sleep(100);
-      }
+      const gone = await waitUntil(() => probeChild(proc).lastProbe === 'ESRCH');
       if (!gone) throw new Error(`pid ${corpsePid} did not die — test setup broken`);
 
       mkdirSync(locksDir(sb, 'a'), { recursive: true });
@@ -194,7 +186,7 @@ describe('agent-tree runtime locks: legacy pin-token compatibility and native pr
 
       const listed = runEngine(sb.dir, ['locks', 'list', 'a', '--json']);
       assert.equal(listed.status, 0, plain(listed.stdout + listed.stderr));
-      const rows = JSON.parse(listed.stdout);
+      const rows = JSON.parse(listed.stdout).locks;
       const row = rows.find((r) => r.session === 'main');
       assert.ok(row, 'locks list rows: ' + JSON.stringify(rows));
       assert.equal(row.status, 'reclaimable', 'row: ' + JSON.stringify(row));

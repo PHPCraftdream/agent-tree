@@ -1,8 +1,8 @@
 // Prompt journal names: prompts/YYYY-MM/DD/HH-MM-SS-<from>-to-<to>-<slug>.md inside a cell.
 // Dates and times are local; the header carries the ISO time with its UTC offset.
 import { readdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { cellDir } from '../../foundation/state.js';
+import { basename, join } from 'node:path';
+import { META_ROOT, cellDir } from '../../foundation/state.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 const MAX_SLUG = 40;
@@ -63,6 +63,14 @@ export function promptDir(address, folder) {
   return join(cellDir(address), 'prompts', ...folder.split('/'));
 }
 
+export function privatePromptDir(address, folder) {
+  return join(META_ROOT, ...address.split('/'), 'prompt-journal', ...folder.split('/'));
+}
+
+export function privatePromptRoot(address) {
+  return join(META_ROOT, ...address.split('/'), 'prompt-journal');
+}
+
 // One folder listing. A missing, non-directory or unreadable folder counts as empty: a damaged
 // cell must not make a read-only command fail.
 export function readFolder(dir, readDir = readdirSync) {
@@ -88,6 +96,34 @@ export function collectPromptFiles(root, readDir = readdirSync) {
   return rel.sort().map((name) => join(root, ...name.split('/')));
 }
 
+// Derive order from the stored date folders and clock/name, independent of the storage root.
+function chronologicalKey(path) {
+  const parts = path.replace(/\\/g, '/').split('/');
+  const file = parts.at(-1);
+  const day = parts.at(-2);
+  const month = parts.at(-3);
+  const date = /^\d{4}-\d{2}$/.test(month) && /^(\d{2})(?:-|$)/.test(day) ? `${month}-${day.slice(0, 2)}` : '';
+  const clock = /^(\d{2}-\d{2}-\d{2})-(.+)\.md$/.exec(file);
+  return `${date}T${clock ? clock[1] : '99-99-99'}-${clock ? clock[2] : file}`;
+}
+
+// Read both historical tracked copies and current private copies without moving or rewriting history.
 export function listPromptFiles(address) {
-  return collectPromptFiles(join(cellDir(address), 'prompts'));
+  const privateRoot = privatePromptRoot(address);
+  const privateFiles = [];
+  const walkPrivate = (dir, prefix = '') => {
+    for (const entry of readFolder(dir)) {
+      // A legacy child named `prompt-journal` has its metadata (and private journal)
+      // nested inside this root. Do not aggregate descendant-node namespaces as ours.
+      if (!prefix && entry.isDirectory() && entry.name.toLowerCase() === 'prompt-journal') continue;
+      const name = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walkPrivate(join(dir, entry.name), name);
+      else if (entry.isFile() && entry.name.endsWith('.md') && !entry.name.startsWith('.')) {
+        privateFiles.push(join(privateRoot, ...name.split('/')));
+      }
+    }
+  };
+  walkPrivate(privateRoot);
+  return [...collectPromptFiles(join(cellDir(address), 'prompts')), ...privateFiles]
+    .sort((a, b) => chronologicalKey(a).localeCompare(chronologicalKey(b)) || basename(a).localeCompare(basename(b)));
 }

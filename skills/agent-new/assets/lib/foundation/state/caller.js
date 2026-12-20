@@ -68,9 +68,16 @@ export function ownerOnlyName(commandName, subName, parsedArgs) {
   if (commandName === 'config' && subName === 'set') return 'config set';
   if (commandName === 'limits' && subName === 'approve') return 'limits approve';
   if (commandName === 'migrate' && parsedArgs.check === undefined) return 'migrate';
+  if (commandName === 'profile' && subName === 'configure') return 'profile configure';
+  if (commandName === 'profile' && subName === 'update') return 'profile update';
+  if (commandName === 'profile' && subName === 'export' && parsedArgs.apply === true) return 'profile export --apply';
+  if (commandName === 'profile' && subName === 'restore' && parsedArgs.apply === true) return 'profile restore --apply';
+  if (commandName === 'specialist' && subName === 'search') return null;
   if (commandName === 'locks' && (subName === 'release' || subName === 'clear-git-orphan')) return `locks ${subName}`;
   if (commandName === 'cost' && subName === 'acknowledge') return 'cost acknowledge';
   if (commandName === 'contacts' && (subName === 'add' || subName === 'remove')) return `contacts ${subName}`;
+  if (commandName === 'session' && subName === 'new' && parsedArgs.memory !== undefined
+    && parsedArgs.backend !== undefined) return 'session new --memory --backend';
   if (parsedArgs.policy !== undefined) return '--policy';
   return null;
 }
@@ -125,7 +132,12 @@ export function reachOf(commandName, subName, parsedArgs) {
       if (subName === 'area') return { verb: 'delegate area', address: at[1] ?? null, mode: 'strict' };
       return subName === 'task' ? { verb: 'delegate task', address: at[1] ?? null, mode: 'strict' } : null;
     // `area list` names the caller itself (its own view); approve and refuse name a node the caller must senior.
+    // Handoff actions carry an operation ID rather than a node address. The handoff module
+    // must resolve the actual caller and enforce sender/recipient or senior identity itself.
     case 'area':
+      // handoff and return carry operation ids, not node addresses: both modules
+      // resolve the actual caller and enforce sender/recipient identity themselves.
+      if (subName === 'handoff' || subName === 'return') return null;
       if (subName === 'list') return { verb: 'area list', address: at[1] ?? null, mode: 'self' };
       return ['approve', 'refuse'].includes(subName)
         ? { verb: `area ${subName}`, address: at[1] ?? null, mode: 'strict', required: true } : null;
@@ -135,12 +147,20 @@ export function reachOf(commandName, subName, parsedArgs) {
     case 'session':
       return ['new', 'close', 'list'].includes(subName)
         ? { verb: `session ${subName}`, address: at[1] ?? null, mode: 'own', required: subName === 'list' } : null;
-    // `runs wait|result <run-id>` names a run, not a node: its reach is checked against the run's
-    // descriptor (wake/runs-wait.js readRunForCaller).
+    // `runs wait|result|cancel <run-id>` names a run, not a node: its reach is checked against the
+    // run's descriptor (wake/runs-wait.js readRunForCaller; wake/runs-cancel.js for cancel).
     case 'runs':
-      if (subName === 'wait' || subName === 'result') return null;
+      if (['wait', 'result', 'cancel'].includes(subName)) return null;
       return read(commandName, at[0]);
+    case 'specialist': return subName === 'search' ? read('specialist search', null) : null;
+    // The `move` verbs are owner-only (preview read-only; apply/rollback mutate; each is
+    // refused inside the command itself, before any tree read): null here so no reach
+    // applies and the command's own gate produces the refusal.
+    case 'move': return null;
     case 'tree': case 'status': case 'log':
+      return read(commandName, at[0]);
+    // `events` reads the safe-event journal for a subtree: same read rule.
+    case 'events':
       return read(commandName, at[0]);
     case 'cost':
       if (subName === 'acknowledge') return null;

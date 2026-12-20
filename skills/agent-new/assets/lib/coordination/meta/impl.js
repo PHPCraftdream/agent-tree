@@ -17,6 +17,7 @@ import {
   POLICY_KEYS, POLICY_DEFAULTS, POLICY_FORMAT, assertPolicyObject, parsePolicyArgv, assertPolicyHonored,
 } from '../../foundation/state.js';
 import { withCellMutex, withRootMutex } from '../locks-core.js';
+import { appendEvent } from '../../events/capture.js';
 
 export function readMeta(address) {
   const p = passportPath(address);
@@ -192,6 +193,25 @@ export function readConfig() {
         + '  Delete it to fall back to session defaults, or restore it from your project history.', 1);
     }
   }
+  // Do not normalize the on-disk value in place here: `config get` reports the safe mode; the owner
+  // explicitly writes the new key to acknowledge it. Prompt files and Git history are never edited.
+  // Old prompt_journal: on was unsafe because prompt copies lived in tracked cells.
+  // Migrate it to private local retention, retaining off as off; never opt into tracked.
+  if (!Object.prototype.hasOwnProperty.call(stored, 'prompt_retention') && stored.prompt_journal === undefined && existsSync(CONFIG_PATH)) {
+    console.error('[agent-tree] existing config has no prompt_retention setting; using private local retention. Previously tracked prompt files/history, if any, are untouched.');
+  }
+  if (!Object.prototype.hasOwnProperty.call(stored, 'prompt_retention') && stored.prompt_journal !== undefined) {
+    const legacy = stored.prompt_journal;
+    if (legacy === 'on') stored.prompt_retention = 'local';
+    else if (legacy === 'off') stored.prompt_retention = 'off';
+    else return die(`Config has unsupported legacy prompt_journal value ${JSON.stringify(legacy)}; set prompt_retention explicitly after reviewing it.`, 1);
+    console.error(`[agent-tree] migrated legacy prompt_journal=${legacy} to prompt_retention=${stored.prompt_retention}; existing prompts/ copies and history were left unchanged. Review for previously tracked prompt text.`);
+  }
+  if (Object.prototype.hasOwnProperty.call(stored, 'prompt_retention') && !['local', 'off', 'tracked'].includes(stored.prompt_retention)) {
+    return die(`Config has invalid prompt_retention ${JSON.stringify(stored.prompt_retention)}; allowed values: local, off, tracked.`, 1);
+  }
+  // An explicit existing prompt_retention wins over the obsolete key.
+  delete stored.prompt_journal;
   // policy merges per key: a file holding only {"initiative":"free"} keeps the other defaults.
   return { ...CONFIG_DEFAULTS, ...stored, policy: { ...POLICY_DEFAULTS, ...assertPolicyObject(stored.policy, CONFIG_PATH) } };
 }
@@ -389,23 +409,46 @@ export function runStart(address, { call, session, brief, id: presetId = null })
   // and readable by a human matching a line against a shell job.
   const id = presetId || `${process.pid}-${Date.now()}`;
   runsAppend(address, { run: id, ev: 'start', t: new Date().toISOString(), call, session, brief: brief || null, pid: process.pid });
+  // Safe-event mirror (#41): run id/call/status only — session names, pids and brief
+  // content stay private to runs.jsonl. Best-effort; never fails the call.
+  appendEvent('run_started', { agent: address, run: id, call, status: 'started' });
   return id;
 }
 
+// `out.cancelled`: the call was stopped by runs cancel. Its cost is unknown, so no cost_usd is written.
+// The run's cost, ONLY when the backend made it known. `costAvailable:false`
+// means the backend explicitly reported no price (unknown, not zero);
+// `costUsd` absent is equally unknown. A known zero stays a zero, and a known
+// positive stays itself — the journal never records 0 for an unknown (#41
+// review fix). Pure, so the regressions can pin the mapping without running
+// the ledger.
+export function knownRunCostUsd(out) {
+  if (!out || typeof out !== 'object' || out.costAvailable === false) return undefined;
+  const cost = out.costUsd;
+  return typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : undefined;
+}
+
 export function runEnd(address, id, out) {
-  const outcome = !out ? 'threw'
-    : out.rejected ? 'rejected'
-      : out.launchFailed ? 'launch-failed'
-        : out.isError ? 'error'
-          : 'ok';
+  const cancelled = !!(out && out.cancelled);
+  const outcome = cancelled ? 'cancelled'
+    : !out ? 'threw'
+      : out.rejected ? 'rejected'
+        : out.launchFailed ? 'launch-failed'
+          : out.isError ? 'error'
+            : 'ok';
   runsAppend(address, {
     run: id,
     ev: 'end',
     t: new Date().toISOString(),
     outcome,
-    cost_usd: (out && out.costUsd) || 0,
+    ...(cancelled ? {} : { cost_usd: (out && out.costUsd) || 0 }),
     error: out && out.isError ? String(out.result).slice(0, 300) : undefined,
   });
+  // Safe-event mirror (#41): outcome word and cost only — the raw error text
+  // runs.jsonl carries never reaches the events journal. cost_usd is present
+  // only when the cost was actually KNOWN (knownRunCostUsd): unknown cost is
+  // omitted, never mapped to 0; a known zero or positive is preserved.
+  appendEvent('run_ended', { agent: address, run: id, outcome, cost_usd: cancelled ? undefined : knownRunCostUsd(out) });
 }
 
 /// Pairs start/end lines back up. A start with no end is reported as

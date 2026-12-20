@@ -86,12 +86,10 @@ export function cmdTree({ scope = null } = {}) {
         }
       }
     }
-    if (json) {
-      emitJson({ root, nodes: [], root_failed_births: { calls: rootFb.calls, cost_usd: rootFb.cost }, root_unknown_orphans: rootOrphans, journal_degraded: degraded });
-    } else if (rootFb.calls === 0 && rootOrphans === 0) {
-      console.log('(no agents yet)');
-    }
-    return;
+      const document = { root, nodes: [], root_failed_births: { calls: rootFb.calls, cost_usd: rootFb.cost }, root_unknown_orphans: rootOrphans, journal_degraded: degraded };
+      if (json) emitJson(document);
+      else if (rootFb.calls === 0 && rootOrphans === 0) console.log('(no agents yet)');
+      return document;
   }
   // Display-only journal read (same reasoning as printSendResult): under
   // a live journal-mutex contender, degrade to passport-only output
@@ -172,9 +170,9 @@ export function cmdTree({ scope = null } = {}) {
   if (rootOrphans > 0) {
     say(`(root-level failed births with unknown cost: ${rootOrphans} — tree-wide budget caps can no longer be trusted)`);
   }
-  if (json) {
-    emitJson({ root, nodes, root_failed_births: { calls: rootFb.calls, cost_usd: rootFb.cost }, root_unknown_orphans: rootOrphans, journal_degraded: degraded });
-  }
+  const document = { root, nodes, root_failed_births: { calls: rootFb.calls, cost_usd: rootFb.cost }, root_unknown_orphans: rootOrphans, journal_degraded: degraded };
+  if (json) emitJson(document);
+  return document;
 }
 
 // Last `count` dialog.md exchanges as records (0 = all); `index` is the position in the whole dialog.
@@ -200,7 +198,7 @@ export function cmdStatus() {
       address, busy: busy !== '', liveness: busy.trim() || null,
       passport: meta, exchanges: dialogRecords(address, STATUS_EXCHANGES),
     });
-    return;
+    return { address, state: meta.state, busy: busyLabel(address) !== '' };
   }
   console.log(JSON.stringify(meta, null, 2));
   const busy = busyLabel(address);
@@ -209,6 +207,9 @@ export function cmdStatus() {
     const tail = readFileSync(dialogPath(address), 'utf8').slice(-1500);
     console.log('\n--- tail of dialog.md ---\n' + tail);
   }
+  // Schema-2 safe projection: address/state/busy only; the passport, raw
+  // dialog exchanges, and process/session identifiers stay out of the result.
+  return { address, state: meta.state, busy: busy !== '' };
 }
 
 // `--n` for every tail-style read (log, runs), in ONE place because the two had
@@ -257,7 +258,7 @@ export function cmdRuns({ scope = null } = {}) {
   rows.sort((a, b) => String(a.started || '').localeCompare(String(b.started || '')));
   const n = tailCount();
   const limited = n > 0 ? rows.slice(-n) : rows;
-  if (args.json) { console.log(JSON.stringify(limited, null, 2)); return; }
+  if (args.json) { emitJson({ scope: addressArg ?? scope ?? null, runs: limited }); return; }
   if (limited.length === 0) { console.log('(no backend calls recorded yet)'); return; }
   const head = ['agent', 'started', 'call', 'session', 'brief', 'outcome'];
   const cells = limited.map((r) => [

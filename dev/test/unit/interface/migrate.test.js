@@ -8,7 +8,7 @@ const root = sandbox();
 useAgentsRoot(root);
 const state = await import('../../../../skills/agent-new/assets/lib/foundation/state.js');
 const format = await import('../../../../skills/agent-new/assets/lib/coordination/format.js');
-const migrate = await import('../../../../skills/agent-new/assets/lib/views/migrate.js');
+const migrate = await import('../../../../skills/agent-new/assets/lib/views/cold/migrate.js');
 
 // Every format number below is derived from the engine constant: a bump moves them together.
 const TOP = format.ENGINE_FORMAT_VERSION;
@@ -66,6 +66,37 @@ test('applyMigration stamps the engine format, removes legacy cell lock.json, ke
   assert.equal(config.depth_max, 3);
   assert.equal(existsSync(join(metaRoot, 'alpha', 'lock.json')), false);
   assert.equal(existsSync(join(metaRoot, 'alpha', 'passport.json')), true);
+});
+
+test('format 5 -> 6 migrate warns on stderr and changes only the format stamp', () => {
+  reset();
+  node('alpha');
+  const promptPath = join(root, 'alpha', 'prompts', 'old.md');
+  const privatePromptPath = join(metaRoot, 'prompts', 'alpha', 'private.md');
+  writeFile(promptPath, 'legacy tracked prompt\n');
+  writeFile(privatePromptPath, 'private prompt\n');
+  writeConfig({ format_version: 5, depth_max: 3, prompt_journal: 'on' });
+  const configBefore = JSON.parse(readFileSync(configPath, 'utf8'));
+  const stderr = [];
+  const stdout = [];
+  const originalError = console.error;
+  const originalLog = console.log;
+  console.error = (line) => stderr.push(line);
+  console.log = (line) => stdout.push(line);
+  try {
+    migrate.cmdMigrate();
+  } finally {
+    console.error = originalError;
+    console.log = originalLog;
+  }
+  assert.equal(stderr.length, 1);
+  assert.match(stderr[0], /changes only _meta\/config\.json format_version; prompt files, other configuration settings, and Git history remain untouched/);
+  assert.match(stderr[0], /[Oo]ld tracked prompt copies may already exist in Git/);
+  assert.doesNotMatch(stderr[0], /delete|remove|historical commits/i);
+  assert.match(stdout[0], /^migrated tree format 5 -> 6:/);
+  assert.deepEqual(JSON.parse(readFileSync(configPath, 'utf8')), { ...configBefore, format_version: 6 });
+  assert.equal(readFileSync(promptPath, 'utf8'), 'legacy tracked prompt\n');
+  assert.equal(readFileSync(privatePromptPath, 'utf8'), 'private prompt\n');
 });
 
 test('a second migrate run is a no-op that leaves config bytes unchanged', () => {

@@ -155,17 +155,13 @@ It does not repair an invalid terminated tail; a later row makes it interior cor
 `readMeta` synthesizes legacy `sessions.main` in memory; writes preserve `session_id` as a mirror.
 Sessions use a null-prototype map. `postCallCellRetry` retries one mutex timeout. `runs.jsonl` records
 what the wrapper observed, so a missing end record does not prove the backend did not finish
-([metadata implementation][meta-impl], [runs ledger][meta-runs]). Machine-readable output: `tree`, `subtree`, `status`, `log`, `cost`, `send`, `up` and `relay` take `--json` (one schema-1 document; [shapes](../../../skills/agent/references/json-output.md), [code](../../../skills/agent-new/assets/lib/views/json.js)). It reports the same journal-derived figures and unknown-cost counts as the text and adds no writes of its own. The send-like documents carry the cost line as `cost_footer`, not in `warnings` (`printCostFooter`, `collectSendRun` in `json.js`).
+([metadata implementation][meta-impl], [runs ledger][meta-runs]). Machine-readable output: every `--json` command prints one schema-1 document, the list commands (`locks list`, `contacts list`, `task list`, `session list`, `runs`, `cost unresolved`) included (rows under one plural key, `scope` beside it; [shapes](../../../skills/agent/references/json-output.md), [code](../../../skills/agent-new/assets/lib/views/json.js)). It reports the same journal-derived figures and unknown-cost counts as the text and adds no writes of its own. The send-like documents carry the cost line as `cost_footer`, not in `warnings` (`printCostFooter`, `collectSendRun` in `json.js`).
 
-Tree format: `format_version` in `_meta/config.json` (engine 5; a missing field is format 0). Format 2 is the tree policy; format 3 is the shared project repository (cells have no `.git`, moved aside by `migrate` for 2→3, `lib/foundation/git/legacy.js`); format 4 accepts pending area requests; format 5 adds their `backend` and `backend_opts`, which a format 4 engine would approve as claude, so it refuses the tree. Both are stamp-only steps. `migrate` runs under the config mutex, refuses (exit 7) while a node lock is live or a git-suspected-orphan marker exists, and each step stamps last (`lib/coordination/format.js`, `lib/views/migrate.js`). On a tree below the engine format with a node, the wake commands (`new`, `send`, `up`, `relay`, `delegate`, `compact`, `session new`, `area approve`) refuse with exit 1. A first birth into an empty tree stamps the engine format; a birth into a tree with nodes never stamps.
+Tree format: `format_version` in `_meta/config.json` (engine 6; a missing field is format 0). Format 2 is the tree policy; format 3 is the shared project repository (cells have no `.git`, moved aside by `migrate` for 2→3, `lib/foundation/git/legacy.js`); format 4 accepts pending area requests; format 5 adds their `backend` and `backend_opts`, which a format 4 engine would approve as claude; format 6 adopts prompt-retention semantics because format-5 engines ignore `prompt_retention` and default `prompt_journal` to `on`. The 5→6 step changes only `_meta/config.json` `format_version`: prompt files, other config settings and Git history are untouched; old tracked prompt copies may already exist in Git. An older engine refuses the tree. `migrate` runs under the config mutex, refuses (exit 7) while a node lock is live or a git-suspected-orphan marker exists, and each step stamps last (`lib/coordination/format.js`, `lib/views/cold/migrate.js`). Existing trees require `migrate`; on a tree below the engine format with a node, wake commands refuse with exit 1. A first birth into an empty tree stamps the engine format; a birth into a tree with nodes never stamps.
 
-## Prompt journal
+## Prompt retention
 
-`work/prompts` copies each prompt sent through `send`, `up`, `relay` or `delegate task`, each area
-request and decision (kinds `area_request`, `area_decision`), and each ASK_SIBLING routed by `up`, into
-`prompts/YYYY-MM/DD/` of every node on the tree path, before the backend call ([writer][prompt-record],
-[chain rule][prompt-chain]). Copies are atomic, under each cell mutex, never overwritten; a failed copy
-is a warning; `prompt_journal=off` writes nothing. Public if the project repository is ([user guide][skill-journal]).
+`work/prompts` records each prompt before the backend call. New trees store copies privately below `.agents/_meta/<address>/prompt-journal/YYYY-MM/DD/`; for example, root `prompts` uses `_meta/prompts/prompt-journal/` and root `_prompt-journal` keeps its passport at `_meta/_prompt-journal/passport.json` with copies alongside under `prompt-journal/`. Raw prompt text and message-derived file names are ignored by Git. `off` writes none; `tracked` explicitly writes to cell `prompts/` and exposes both text and names to normal commits. Historical cell-local copies remain readable and untouched. Legacy `prompt_journal: on` maps in memory on config read to local; `off` maps to off, with a warning that old tracked history may exist. A read does not rewrite config: the normalized setting is persisted only by a subsequent explicit `config set`. Explicit task briefs/reports remain in tracked `tasks/` by contract and may contain raw prompt text.
 
 ## Node reach and delegation
 
@@ -180,6 +176,10 @@ Code: `lib/lifecycle/area/` (`request.js`, `decide.js`, `backend.js`, `list.js`,
 in the requester's passport (`pending_requests`, kind `area`, with `backend` and `backend_opts`) and exits 5. Backend: the requester's `main` session unless `--backend`/`--backend-opt` name one; explicit options replace the inherited ones, and inherited options apply only to the same backend. The owner's `policy-unenforced=ack` is never inherited or accepted in a request; only the owner passes it at approval (an agent decider is refused, naming the keys). A Claude id is the default model; another backend needs `--model`, unless the requester runs it. A request runs `preflightBirth` (the function `new` uses, [preflight][birth-preflight]) with the ack check deferred, and records nothing when refused. Approval calls `birthNode` ([birth][birth]) with every check re-run; a failed birth keeps the request. The owner decides always; an agent only as the requester's direct parent, never its own request; `--from` stays inside the requester's subtree. The requester learns the outcome from its `area_decision` copy and from `subtree`; nothing wakes it. `delegate area --json` prints the request; `area approve|refuse` have no JSON form.
 
 Hints: every hint that names the engine is built by `engineHint` ([hint.js][hint-code]), decided by the caller: an agent gets `node "$AGENT_TREE_ENGINE" … --cwd "$AGENT_TREE_PROJECT"`, the owner `node "<ENGINE>" … --cwd "<PROJECT>"`. Journal copies use the senior's form.
+
+## Area knowledge handoff state and commands
+
+`lib/lifecycle/area/handoff.js` is the private manifest/phase/receipt journal used by `delegate area --handoff`, `area approve --handoff`, and `area handoff`. Requests without the handoff flag remain on the existing path. The sender chooses a direct-child address, topic, an explicit concise overview (trimmed, at most 1000 characters), boundaries, first task and at most seven `notes/`-relative note paths; the operation records SHA-256 digests and verifies source bytes and links. `area handoff status` is model-free and private to the sender/recipient; it reads durable operation state only. The API has no operation-key idempotency: the journal records birth/task intent before external calls and refuses automatic replay when the outcome is unknown. A child receipt may persist reentrantly during the synchronous first-task call, but approval finalizes an early acceptance only after that call returns successfully and the `task_sent` phase is durable; an early rejection returns without publishing an owner map, and an uncertain call never finalizes or replays. Birth recovery accepts only an exact operation marker on the child passport. Selected note destinations and the owner map are exclusive and never replace conflicting existing data.
 
 ## Subtree view (read-only)
 
@@ -203,9 +203,9 @@ tests use temporary sandboxes and a local stub backend, never a user's agent tre
   `dev/test/process/postcall/`. The three adjudicated cases are in [runtime.pin-lock.test.js][pin-test] and [postcall-birth-session-compact.test.js][compact-test].
   Unit/injected coverage is not evidence that a process race was exercised.
 - **End-to-end:** lifecycle workflows with a local stub in [stub-engine.test.js][stub-e2e-test]; lock
-  display and force-release coverage is in [display-commands.test.js][display-test]. `--json` shapes and the stub-backed send/up/relay documents are in [json-output.test.js (unit)](../../test/unit/interface/json-output.test.js) and [json-output.test.js (e2e)](../../test/e2e/interface/json-output.test.js).
+  display and force-release coverage is in [display-commands.test.js][display-test]. `--json` shapes and the stub-backed send/up/relay documents are in [json-output.test.js (unit)](../../test/unit/interface/json-output.test.js) and [json-output.test.js (e2e)](../../test/e2e/interface/json-output.test.js); the list documents (rows, empty case, agent scope) in `dev/test/process/cost/cover-json-lists.test.js`.
 - **Subtree:** unit tests in [subtree.test.js][subtree-unit] (scope rule, digest and render rules, CLI shape, depth, refusals, read-only snapshot); end-to-end through the real entry in [subtree-cli.test.js][subtree-e2e].
-- **Prompt journal:** [prompt-journal.test.js][prompt-unit] (layout, slugs, chain, header, suffixes) and [prompt-journal-cli.test.js][prompt-e2e] (copies per chain shape, failed call, failed copy, off switch, knowledge).
+- **Prompt retention:** [prompt-journal.test.js][prompt-unit] and [prompt-journal-cli.test.js][prompt-e2e] cover local/private copies, mode changes, legacy compatibility and knowledge views.
 - **Delegation and reach:** [delegate.test.js][delegate-unit] (reach table, provenance, busy and unknown targets) and [delegate-cli.test.js][delegate-e2e] (owner call, agent call to a child, refusal outside the subtree).
 - **Area requests:** [area-rules.test.js][area-unit] (in process: decider rules, refusals, records, list visibility, approval and limit re-checks, failed birth, refusal), [area-cli.test.js][area-e2e] (real entry, stub backend, format gate) and [area-backend.test.js][area-backend-e2e] (backend default and override, ack rule, request-time refusal, old requests).
 - **Hints:** [caller-identity.test.js][caller-unit] (`engineHint` both forms; run and birth hints) and the parity baseline ([dispatch ASK][parity]).
@@ -217,7 +217,7 @@ One file (not run for this page): `node --test <file>`. `npm run test:unit` and 
 process tests; process files run sequentially, with `capc 10` on Windows ([process test instructions][process-run]).
 
 Historical: `b54ae1e` ran pin 4/4 and compact 3/3 under `capc 10` on Windows; no Node version, no Linux run ([reported history][process-history]).
-No tests, builds, linters, or runtime checks were run for this documentation edit.
+No tests, builds, linters, or runtime checks were run for this change.
 
 ## Updating this page
 
@@ -260,7 +260,7 @@ When admission, migration, or outbox behavior changes, update the money invarian
 [git-repository]: ../../../skills/agent-new/assets/lib/foundation/git/repository.js#L1-L8
 [tasks]: ../../../skills/agent-new/assets/lib/work/tasks/impl.js#L1-L14
 [display-locks]: ../../../skills/agent-new/assets/lib/views/locks-display/core.js#L16-L55
-[pin-test]: ../../test/process/locks/runtime.pin-lock.test.js#L61-L205
+[pin-test]: ../../test/process/locks/runtime.pin-lock.test.js#L61-L198
 [compact-test]: ../../test/process/postcall/postcall-birth-session-compact.test.js#L225-L302
 [process-readme]: ../../test/process/README.md#L3-L144
 [process-run]: ../../test/process/README.md#L18-L23
@@ -268,7 +268,7 @@ When admission, migration, or outbox behavior changes, update the money invarian
 [identity-test]: ../../test/unit/core/process/identity.test.js#L5-L34
 [locks-test]: ../../test/unit/core/process/locks.test.js#L16-L202
 [reclaim-test]: ../../test/unit/core/process/reclaim.test.js#L15-L66
-[journal-test]: ../../test/unit/core/journal-integration.test.js
+[journal-test]: ../../test/unit/core/coordination/journal-integration.test.js
 [meta-test]: ../../test/unit/lifecycle/meta.test.js
 [core-modules-test]: ../../test/unit/core/core-modules.test.js
 [budget-estimate-test]: ../../test/unit/core/budget-estimate.test.js#L7-L17

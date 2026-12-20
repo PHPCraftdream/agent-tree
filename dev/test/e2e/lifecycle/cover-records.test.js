@@ -1,6 +1,4 @@
-// In-process tests for the prompt journal writer (work/prompts/record.js), the send --json document
-// (views/json.js) and the subtree node facts (views/subtree/nodes.js). Each runs the real module on a
-// temporary tree; the spawned-engine tests of the same paths do not count for coverage.
+// In-process tests for prompt journaling under the new-tree local default, plus send --json and subtree facts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -31,7 +29,6 @@ function node(address) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'passport.json'), JSON.stringify({ address, children: [], sessions: {} }) + '\n');
 }
-// Every file under a node's prompts/ folder, by name.
 function copiesOf(address) {
   const found = [];
   const walk = (dir) => {
@@ -42,7 +39,7 @@ function copiesOf(address) {
       else found.push(path);
     }
   };
-  walk(join(agents, ...address.split('/'), 'prompts'));
+  walk(join(agents, '_meta', ...address.split('/'), 'prompt-journal'));
   return found;
 }
 function capture(fn) {
@@ -72,7 +69,7 @@ test('recordPrompt copies the message into every node on the path, with a header
   assert.deepEqual(result.chain, ['root/lead', 'root/lead/db']);
   assert.deepEqual(result.placed, ['root/lead', 'root/lead/db']);
   assert.deepEqual(result.failures, []);
-  const copy = readFileSync(join(agents, 'root', 'lead', 'prompts', '2026-12', '10', '09-30-15-root.lead-to-root.lead.db-fix-the-schema.md'), 'utf8');
+  const copy = readFileSync(join(agents, '_meta', 'root', 'lead', 'prompt-journal', '2026-12', '10', '09-30-15-root.lead-to-root.lead.db-fix-the-schema.md'), 'utf8');
   assert.match(copy, /^# Prompt send: root\.lead -> root\/lead\/db/m);
   assert.match(copy, /- chain: root\/lead, root\/lead\/db/);
   assert.match(copy, /- caller: agent root\/lead \(via env\)/);
@@ -99,8 +96,9 @@ test('a copy that cannot be written is a warning: the message is recorded on the
   rmSync(agents, { recursive: true, force: true });
   mkdirSync(agents, { recursive: true });
   cell('root'); cell('root/lead');
-  // A file where the prompts folder should be: the copy on root/lead cannot be made.
-  writeFileSync(join(agents, 'root', 'lead', 'prompts'), 'not a folder');
+  const privateRoot = join(agents, '_meta', 'root', 'lead', 'prompt-journal');
+  mkdirSync(join(privateRoot, '..'), { recursive: true });
+  writeFileSync(privateRoot, 'not a folder');
   const { result, err } = capture(() => record.recordPrompt({
     kind: 'send', from: null, to: 'root/lead', text: 'Status?', slugText: 'status', now: NOW, caller: null,
   }));
@@ -348,7 +346,7 @@ test('when the rewrite of a copy (to note a missing copy) fails, the failure is 
   rmSync(agents, { recursive: true, force: true });
   mkdirSync(agents, { recursive: true });
   cell('root'); cell('root/lead');
-  writeFileSync(join(agents, 'root', 'lead', 'prompts'), 'not a folder');
+  mkdirSync(join(agents, '_meta', 'root', 'lead'), { recursive: true }); writeFileSync(join(agents, '_meta', 'root', 'lead', 'prompt-journal'), 'not a folder');
   const saved = record.recordDeps.rename;
   let renames = 0;
   // The first publication (the root copy) is real; the second (its rewrite with the missing list) fails.
@@ -380,7 +378,10 @@ test('session list: text and --json rows, the main session first, backend option
     main: { backend: 'claude', calls: 1, cost_usd: 0.25, title: 'main', last_used: '2026-12-10T07:00:00.000Z' },
   } });
   setArgs(['list', 'root'], { json: true });
-  const rows = JSON.parse(capture(() => sessionCmd.cmdSession('list')).out.join('\n'));
+  const doc = JSON.parse(capture(() => sessionCmd.cmdSession('list')).out.join('\n'));
+  assert.equal(doc.schema, 1);
+  assert.equal(doc.scope, 'root');
+  const rows = doc.sessions;
   assert.deepEqual(rows.map((r) => r.session), ['main', 'side']);
   assert.equal(rows[1].forked_from, 'main');
   assert.deepEqual(rows[1].backend_opts, { timeout: '5m' });

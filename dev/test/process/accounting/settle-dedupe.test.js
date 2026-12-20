@@ -10,11 +10,11 @@
 // interleaving.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { makeSandbox, runEngine, runEngineAsync } from '../../helpers/backend-harness.js';
+import { makeSandbox, removeSandbox, runEngine, runEngineAsync } from '../../helpers/backend-harness.js';
 import { createChildTracker } from '../../helpers/process-cleanup.js';
 
 const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
@@ -142,7 +142,7 @@ describe('agent-tree runtime: two concurrent outbox replayers of the same settle
     } finally {
       await tracker.cleanup();
       sb.cleanup();
-      try { rmSync(sbParentDir, { recursive: true, force: true }); } catch {}
+      try { removeSandbox(sbParentDir); } catch {}
     }
   });
 });

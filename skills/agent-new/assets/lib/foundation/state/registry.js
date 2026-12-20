@@ -33,7 +33,8 @@ export async function discoverBackends(command, sub, deps = registryDeps) {
   // `area approve` births a node (birthNode), so it loads the backends a `new` can name.
   const wakes = ['new', 'send', 'up', 'relay', 'delegate', 'compact'].includes(command)
     || (command === 'session' && sub === 'new') || (command === 'area' && sub === 'approve');
-  if (!wakes || !deps.existsSync(BACKENDS_DIR)) return;
+  const profileConfigure = command === 'profile' && sub === 'configure';
+  if ((!wakes && !profileConfigure) || !deps.existsSync(BACKENDS_DIR)) return;
   for (const file of deps.readdirSync(BACKENDS_DIR)) {
     if (!file.endsWith('.js') || file === 'claude.js') continue;
     const name = file.slice(0, -3);

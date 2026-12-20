@@ -2,7 +2,7 @@
 // the passport chain, backend honor checks and the birth-time format guard.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { sandbox, useAgentsRoot } from '../../helpers/lifecycle/fixture.js';
 
@@ -12,6 +12,12 @@ const state = await import('../../../../skills/agent-new/assets/lib/foundation/s
 const meta = await import('../../../../skills/agent-new/assets/lib/coordination/meta.js');
 const registry = await import('../../../../skills/agent-new/assets/lib/foundation/state/registry.js');
 const format = await import('../../../../skills/agent-new/assets/lib/coordination/format.js');
+const retentionLayout = await import('../../../../skills/agent-new/assets/lib/work/prompts/layout.js');
+const retentionPrompts = await import('../../../../skills/agent-new/assets/lib/work/prompts/record.js');
+const retentionKnowledge = await import('../../../../skills/agent-new/assets/lib/views/subtree/knowledge.js');
+const retentionConfigView = await import('../../../../skills/agent-new/assets/lib/views/display/config.js');
+const retentionAddress = 'root/child';
+const retentionConfigPath = join(root, '_meta', 'config.json');
 
 const codeOf = (code, pattern) => (error) => error instanceof state.EngineDie && error.code === code && pattern.test(error.message);
 
@@ -55,6 +61,227 @@ test('readConfig merges policy per key over the defaults; a missing file is all 
   assert.equal(config.depth_max, 3);
 });
 
+test('legacy prompt retention migrates on to local and off to off, warning without modifying stored data', () => {
+  reset();
+  meta.writeConfig({ prompt_journal: 'on' });
+  const oldWrite = console.error;
+  let warning = '';
+  console.error = (text) => { warning += text; };
+  try {
+    assert.equal(meta.readConfig().prompt_retention, 'local');
+  } finally { console.error = oldWrite; }
+  assert.match(warning, /existing prompts\/ copies and history were left unchanged/);
+  assert.equal(meta.readConfig().prompt_retention, 'local');
+  meta.writeConfig({ prompt_journal: 'off' });
+  assert.equal(meta.readConfig().prompt_retention, 'off');
+  meta.writeConfig({ prompt_journal: 'on', prompt_retention: 'off' });
+  assert.equal(meta.readConfig().prompt_retention, 'off', 'explicit new setting wins');
+});
+
+test('existing config without retention warns and defaults privately; legacy values normalize without disk rewrite', () => {
+  reset();
+  meta.writeConfig({ depth_max: 2 });
+  const oldWrite = console.error;
+  let warning = '';
+  console.error = (text) => { warning += text; };
+  let config;
+  try { config = meta.readConfig(); } finally { console.error = oldWrite; }
+  assert.equal(config.prompt_retention, 'local');
+  assert.match(warning, /existing config has no prompt_retention setting; using private local retention/);
+  assert.deepEqual(JSON.parse(readFileSync(retentionConfigPath, 'utf8')), { depth_max: 2 });
+
+  meta.writeConfig({ prompt_journal: 'on' });
+  assert.equal(meta.readConfig().prompt_retention, 'local');
+  assert.deepEqual(JSON.parse(readFileSync(retentionConfigPath, 'utf8')), { prompt_journal: 'on' });
+  meta.writeConfig({ prompt_journal: 'off' });
+  assert.equal(meta.readConfig().prompt_retention, 'off');
+  meta.writeConfig({ prompt_journal: 'on', prompt_retention: 'tracked' });
+  assert.equal(meta.readConfig().prompt_retention, 'tracked');
+  meta.writeConfig({ prompt_journal: 'legacy-invalid' });
+  assert.throws(() => meta.readConfig(), codeOf(1, /unsupported legacy prompt_journal/));
+});
+
+function captureRetention(fn) {
+  const oldLog = console.log, oldError = console.error;
+  let output = '', error = '';
+  console.log = (text) => { output += `${text}\n`; };
+  console.error = (text) => { error += `${text}\n`; };
+  try { return { value: fn(), output, error }; } finally { console.log = oldLog; console.error = oldError; }
+}
+function setRetentionArgs(values) {
+  for (const key of Object.keys(state.args)) delete state.args[key];
+  Object.assign(state.args, { _: ['config', 'set'], ...values });
+}
+
+test('config set refuses nonempty format-5 trees until migration, preserving legacy shape for old-engine refusal', () => {
+  reset();
+  meta.writeConfig({ format_version: 5, prompt_journal: 'on', depth_max: 3 });
+  writeNode('legacy');
+  const before = readFileSync(retentionConfigPath, 'utf8');
+
+  // A format-5 engine ignores prompt_retention and therefore must refuse a
+  // tree stamped format 6, rather than reading the new config shape.
+  assert.throws(() => format.checkTreeFormat('config', { readFormat: () => 6, engineVersion: 5 }),
+    codeOf(1, /format 6, newer than this engine \(format 5\)/));
+
+  setRetentionArgs({ 'depth-max': '4' });
+  assert.throws(() => retentionConfigView.cmdConfig('set'), codeOf(1, /config set requires an existing tree to be migrated.*migrate --check.*migrate/));
+  assert.equal(readFileSync(retentionConfigPath, 'utf8'), before, 'ordinary config changes cannot normalize format-5 legacy config');
+  assert.equal(meta.readConfig().prompt_retention, 'local', 'config get/read compatibility remains available');
+
+  // Migration's format stamp is the compatibility boundary; after it lands,
+  // normal config updates are permitted and retain format 6.
+  meta.writeConfig({ ...JSON.parse(before), format_version: 6 });
+  setRetentionArgs({ 'depth-max': '4' });
+  captureRetention(() => retentionConfigView.cmdConfig('set'));
+  const stored = JSON.parse(readFileSync(retentionConfigPath, 'utf8'));
+  assert.equal(stored.format_version, 6);
+  assert.equal(stored.depth_max, 4);
+  assert.equal(stored.prompt_retention, 'local');
+  assert.equal(Object.hasOwn(stored, 'prompt_journal'), false);
+});
+
+test('legacy --prompt-journal aliases refuse format-5 config writes before locking or changing bytes', () => {
+  for (const value of ['on', 'off']) {
+    reset();
+    meta.writeConfig({ format_version: 5, prompt_journal: value, depth_max: 3 });
+    writeNode('legacy');
+    const before = readFileSync(retentionConfigPath, 'utf8');
+    setRetentionArgs({ 'prompt-journal': value });
+
+    assert.throws(() => retentionConfigView.cmdConfig('set'), codeOf(1, /config set requires an existing tree to be migrated.*migrate --check.*migrate/));
+    assert.equal(readFileSync(retentionConfigPath, 'utf8'), before, `legacy --prompt-journal ${value} leaves config bytes unchanged`);
+    assert.equal(existsSync(join(root, '_meta', 'locks', '_config.mutex')), false, `legacy --prompt-journal ${value} refusal creates no config lock`);
+  }
+});
+
+test('config set accepts an empty tree and first birth stamps the current format', () => {
+  reset();
+  setRetentionArgs({ 'depth-max': '4' });
+  captureRetention(() => retentionConfigView.cmdConfig('set'));
+  assert.equal(meta.readConfig().depth_max, 4);
+  assert.equal(format.treeHasNodes(), false);
+
+  format.stampFirstBirth('first-birth');
+  assert.equal(meta.readConfig().format_version, format.ENGINE_FORMAT_VERSION);
+});
+
+test('config set accepts all retention modes, warns on tracked, and rejects invalid modes without persistence', () => {
+  reset();
+  meta.writeConfig({ format_version: format.ENGINE_FORMAT_VERSION });
+  for (const mode of ['local', 'off', 'tracked']) {
+    setRetentionArgs({ 'prompt-retention': mode });
+    const oldLog = console.log, oldError = console.error;
+    let output = '', error = '';
+    console.log = (text) => { output += `${text}\n`; };
+    console.error = (text) => { error += `${text}\n`; };
+    try { retentionConfigView.cmdConfig('set'); } finally { console.log = oldLog; console.error = oldError; }
+    assert.match(output, new RegExp(`"prompt_retention": "${mode}"`));
+    assert.equal(JSON.parse(readFileSync(retentionConfigPath, 'utf8')).prompt_retention, mode);
+    if (mode === 'tracked') assert.match(error, /tracked prompt retention writes raw prompts/);
+  }
+  const before = readFileSync(retentionConfigPath, 'utf8');
+  setRetentionArgs({ 'prompt-retention': 'sometimes' });
+  assert.throws(() => retentionConfigView.cmdConfig('set'), codeOf(1, /takes local, off or tracked/));
+  assert.equal(readFileSync(retentionConfigPath, 'utf8'), before);
+});
+
+test('recordPrompt routes off, local and tracked modes; listing combines histories chronologically', () => {
+  reset();
+  rmSync(join(root, '_meta'), { recursive: true, force: true });
+  rmSync(join(root, ...retentionAddress.split('/'), 'prompts'), { recursive: true, force: true });
+  const options = { kind: 'send', from: null, to: retentionAddress, text: 'mode routing', chainOverride: [retentionAddress], now: new Date(2026, 11, 9, 16, 59, 35) };
+  assert.equal(retentionPrompts.recordPrompt({ ...options, retention: 'off' }), null);
+  assert.equal(existsSync(retentionLayout.privatePromptRoot(retentionAddress)), false);
+  assert.equal(retentionPrompts.recordPrompt({ ...options, retention: 'local' }).placed[0], retentionAddress);
+  const privateFiles = retentionLayout.collectPromptFiles(retentionLayout.privatePromptRoot(retentionAddress));
+  assert.equal(privateFiles.length, 1);
+  assert.match(privateFiles[0], /_meta[\\/]root[\\/]child[\\/]prompt-journal/);
+  assert.match(readFileSync(privateFiles[0], 'utf8'), /mode routing/);
+
+  const old = { ...options, now: new Date(2026, 11, 8, 12, 0, 0) };
+  retentionPrompts.recordPrompt({ ...old, retention: 'tracked' });
+  const trackedFiles = retentionLayout.collectPromptFiles(retentionLayout.promptDir(retentionAddress, '2026-12/08'));
+  assert.equal(trackedFiles.length, 1);
+  assert.match(readFileSync(trackedFiles[0], 'utf8'), /mode routing/);
+  assert.deepEqual(retentionLayout.listPromptFiles(retentionAddress), [...trackedFiles, ...privateFiles]);
+});
+
+test('private prompt journals are node-scoped and root passports remain intact', () => {
+  reset();
+  const rootPrompt = { kind: 'send', from: null, to: 'prompts', text: 'root journal', now: new Date(2026, 11, 10, 9, 0, 0), retention: 'local' };
+  assert.doesNotThrow(() => state.assertValidBirthAddress('prompts'));
+  assert.doesNotThrow(() => state.assertValidBirthAddress('_prompt-journal'));
+  retentionPrompts.recordPrompt(rootPrompt);
+  const rootMeta = join(root, '_meta', 'prompts');
+  assert.doesNotThrow(() => state.assertValidBirthAddress('prompts/child'));
+  writeNode('prompts');
+  const promptsPassport = readFileSync(join(rootMeta, 'passport.json'), 'utf8');
+  retentionPrompts.recordPrompt({ ...rootPrompt, to: 'prompts/child', chainOverride: ['prompts/child'], text: 'child private journal' });
+  assert.equal(readFileSync(join(rootMeta, 'passport.json'), 'utf8'), promptsPassport, 'private journal leaves the actual passport intact');
+  writeNode('_prompt-journal');
+  const legacyMeta = join(root, '_meta', '_prompt-journal');
+  const legacyPassport = readFileSync(join(legacyMeta, 'passport.json'), 'utf8');
+  retentionPrompts.recordPrompt({ ...rootPrompt, to: '_prompt-journal', chainOverride: ['_prompt-journal'], text: 'legacy-name journal' });
+  assert.equal(readFileSync(join(legacyMeta, 'passport.json'), 'utf8'), legacyPassport, 'legacy root passport remains intact');
+  assert.equal(retentionKnowledge.promptSummary('prompts').count, 1);
+  assert.equal(retentionKnowledge.promptSummary('prompts/child').count, 1);
+  assert.equal(retentionKnowledge.promptSummary('_prompt-journal').count, 1);
+  const listed = retentionLayout.listPromptFiles('prompts');
+  assert.equal(listed.length, 1, 'the parent does not recursively include the child journal');
+  assert.match(readFileSync(listed[0], 'utf8'), /root journal/);
+  assert.equal(meta.readMeta('prompts').address, 'prompts');
+  assert.equal(retentionLayout.listPromptFiles('prompts/child').length, 1);
+  assert.equal(retentionLayout.listPromptFiles('_prompt-journal').length, 1);
+});
+test('prompt-journal child path admission closes the private metadata namespace collision', () => {
+  reset();
+  assert.doesNotThrow(() => state.assertValidBirthAddress('root'));
+  assert.throws(() => state.assertValidBirthAddress('root/prompt-journal'), codeOf(1, /child name "prompt-journal".*reserved path "prompt-journal"/));
+
+  // Model an imported legacy child whose metaDir is the parent's private journal.
+  writeNode('root');
+  const now = new Date(2026, 11, 11, 9, 0, 0);
+  retentionPrompts.recordPrompt({ kind: 'send', from: null, to: 'root', text: 'parent private copy', now, retention: 'local' });
+  writeNode('root/prompt-journal', { born_from: 'legacy' });
+  retentionPrompts.recordPrompt({ kind: 'send', from: 'root/prompt-journal', to: 'root', text: 'legacy child private copy', chainOverride: ['root/prompt-journal'], now, retention: 'local' });
+
+  const parentFiles = retentionLayout.listPromptFiles('root');
+  assert.equal(parentFiles.length, 1, 'the parent excludes the imported child private journal');
+  assert.ok(parentFiles.every((file) => !readFileSync(file, 'utf8').includes('legacy child private copy')));
+  const childFiles = retentionLayout.listPromptFiles('root/prompt-journal');
+  assert.equal(childFiles.length, 1, 'the imported child sees its own private journal');
+  assert.match(readFileSync(childFiles[0], 'utf8'), /legacy child private copy/);
+});
+test('private path helpers preserve nested addresses and date folders', () => {
+  assert.equal(retentionLayout.privatePromptDir('root/child', '2026-12/09'), join(root, '_meta', 'root', 'child', 'prompt-journal', '2026-12', '09'));
+  assert.equal(retentionLayout.privatePromptRoot('root/child'), join(root, '_meta', 'root', 'child', 'prompt-journal'));
+});
+
+test('recordPrompt rejects an unknown retention mode without writing', () => {
+  reset();
+  const oldError = console.error;
+  let warning = '';
+  console.error = (text) => { warning += text; };
+  try {
+    assert.equal(retentionPrompts.recordPrompt({ kind: 'send', to: 'root', text: 'private', retention: 'unknown' }), null);
+  } finally { console.error = oldError; }
+  assert.match(warning, /unknown retention mode "unknown"; nothing recorded/);
+});
+
+test('unknown legacy prompt_journal fails closed rather than enabling retention', () => {
+  reset();
+  meta.writeConfig({ prompt_journal: 'maybe' });
+  assert.throws(() => meta.readConfig(), codeOf(1, /unsupported legacy prompt_journal/));
+});
+
+test('readConfig rejects invalid stored prompt_retention values', () => {
+  reset();
+  for (const prompt_retention of ['sometimes', null, 3]) {
+    meta.writeConfig({ prompt_retention });
+    assert.throws(() => meta.readConfig(), codeOf(1, /invalid prompt_retention/), JSON.stringify(prompt_retention));
+  }
+});
 test('resolvePolicy: nearest ancestor override per key, else the tree default, own overrides first', () => {
   reset();
   meta.writeConfig({ policy: { agent_push: 'allow' } });

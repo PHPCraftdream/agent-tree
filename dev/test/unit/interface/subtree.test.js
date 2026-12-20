@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { makeAgent, runCli, withTempProject, writeCostJournal, writeText } from '../../helpers/interface/cli.js';
+import { makeAgent, runCli, runDirect, withTempProject, writeCostJournal, writeText } from '../../helpers/interface/cli.js';
 import { inSubtree, resolveSubtreeStart } from '../../../../skills/agent-new/assets/lib/views/subtree/scope.js';
 import { digestNote, SUMMARY_CHARS } from '../../../../skills/agent-new/assets/lib/views/subtree/knowledge.js';
 import { renderText } from '../../../../skills/agent-new/assets/lib/views/subtree/render.js';
+import { cmdProfileRestore } from '../../../../skills/agent-new/assets/lib/work/profile-restore.js';
 
 const now = '2026-01-01T00:00:00.000Z';
 const NODE_FIELDS = [
@@ -35,7 +36,19 @@ function asCaller(value, fn) {
 function owner(project, command) {
   return asCaller(undefined, () => runCli(project, command));
 }
-
+function restoreProfile(agents, address, profile = {}) {
+  const cell = join(agents, ...address.split('/'));
+  mkdirSync(cell, { recursive: true });
+  writeFileSync(join(cell, 'node.json'), JSON.stringify({ schema_version: 1, id: profile.id ?? '12345678-1234-4234-8234-123456789abc', role: profile.role ?? 'worker', state: profile.state ?? 'active' }));
+}
+// `extra` carries object flags (e.g. { apply: false }); `publishLink` is the
+// injection seam — flag objects were the second argument once, which broke
+// every call that passed flags.
+function restore(agents, extra = {}, publishLink) {
+  let output;
+  cmdProfileRestore({ _: ['restore'], 'agents-root': agents, apply: true, 'confirm-root': agents, ...extra }, (value) => { output = value; }, publishLink ? { publishLink } : undefined);
+  return output;
+}
 function snapshot(dir) {
   const files = {};
   const walk = (current) => {
@@ -201,6 +214,45 @@ test('agent caller higher up the tree sees its whole subtree, siblings of the ag
   ]);
 }));
 
+test('restored profile appears in subtree and paid/session commands stop before backend execution', () => withTempProject((project) => {
+  const agents = join(project, '.agents');
+  restoreProfile(agents, 'restored');
+  restore(agents);
+  const subtree = owner(project, 'subtree --json');
+  assert.equal(subtree.status, 0, subtree.stderr);
+  assert.equal(JSON.parse(subtree.stdout).nodes[0].address, 'restored');
+  const paid = owner(project, 'send restored');
+  assert.equal(paid.status, 1);
+  assert.match(paid.stderr, /no complete local configuration/);
+}));
+
+test('relay refuses retired and unconfigured restored senders before any backend call', () => withTempProject((project) => {
+  const agents = join(project, '.agents');
+  restoreProfile(agents, 'retired-sender', { id: '22345678-1234-4234-8234-123456789abc', state: 'retired' });
+  restoreProfile(agents, 'active-sender');
+  restore(agents);
+  for (const sender of ['retired-sender', 'active-sender']) {
+    const passport = join(agents, '_meta', sender, 'passport.json');
+    const meta = JSON.parse(readFileSync(passport, 'utf8'));
+    meta.children = ['peer'];
+    writeFileSync(passport, JSON.stringify(meta));
+    makeAgent(project, `${sender}/peer`);
+  }
+
+  for (const [sender, status, message] of [
+    ['retired-sender', 6, /is retired/],
+    ['active-sender', 1, /no complete local configuration/],
+  ]) {
+    const out = runDirect(project,
+      join(process.cwd(), 'skills', 'agent-new', 'assets', 'lib', 'lifecycle', 'wake', 'commands.js'),
+      'cmdRelay', `relay ${sender} --to peer`, 'question',
+      "mod.setCommandDeps({ wakeImpl: () => { throw new Error('backend must not be called'); } });");
+    assert.equal(out.status, status, out.stderr);
+    assert.match(out.stderr, message);
+    assert.doesNotMatch(out.stderr, /backend must not be called/);
+  }
+}));
+
 test('a retired node is listed and marked', () => withTempProject((project) => {
   seedTree(project);
   const doc = JSON.parse(owner(project, 'subtree root --json').stdout);
@@ -209,7 +261,6 @@ test('a retired node is listed and marked', () => withTempProject((project) => {
   assert.equal(text.status, 0, text.stderr);
   assert.match(text.stdout, /^ {2}root\/old \(legacy\)  \[retired, \$0\.0000, 0 calls, 1 sessions/m);
 }));
-
 test('text output is an indented tree, one status line per node', () => withTempProject((project) => {
   seedTree(project);
   const out = owner(project, 'subtree');
@@ -303,4 +354,135 @@ test('a migrated journal gives the journal figures, still without writing', () =
   assert.equal(doc.nodes[0].cost_usd, 0.5);
   assert.equal(doc.nodes[0].calls, 1);
   assert.deepEqual(snapshot(join(project, '.agents')), before);
+}));
+
+// Clean-clone restore regression: no manual _meta/config.json anywhere.
+test('clean _meta clone: check is read-only and plans the config bootstrap; apply creates format 6 and live passports', () => withTempProject((project) => {
+  const agents = join(project, '.agents');
+  restoreProfile(agents, 'entry', { id: '12345678-1234-4234-8234-123456789abc' });
+  restoreProfile(agents, 'entry/leaf', { id: '22345678-1234-4234-8234-123456789abc' });
+  const check = owner(project, `profile restore --check --agents-root ${agents}`);
+  assert.equal(check.status, 0, check.stderr);
+  const checked = JSON.parse(check.stdout);
+  assert.deepEqual(checked.nodes.map((n) => n.status), ['would-restore-active', 'would-restore-active']);
+  assert.deepEqual(checked.config_bootstrap, { format_version: 6, prompt_retention: 'local', status: 'planned' });
+  assert.equal(existsSync(join(agents, '_meta')), false, 'check never writes');
+
+  const apply = owner(project, `profile restore --apply --agents-root ${agents} --confirm-root ${agents}`);
+  assert.equal(apply.status, 0, apply.stderr);
+  const done = JSON.parse(apply.stdout);
+  assert.deepEqual(done.nodes.map((n) => n.status), ['restored-active', 'restored-active']);
+  assert.deepEqual(done.config_bootstrap, { format_version: 6, prompt_retention: 'local', status: 'created' });
+  const config = JSON.parse(readFileSync(join(agents, '_meta', 'config.json'), 'utf8'));
+  assert.deepEqual(config, { format_version: 6, prompt_retention: 'local' });
+  const parent = JSON.parse(readFileSync(join(agents, '_meta', 'entry', 'passport.json'), 'utf8'));
+  assert.equal(parent.state, 'live');
+  assert.deepEqual(parent.children, ['leaf']);
+  assert.deepEqual(JSON.parse(readFileSync(join(agents, '_meta', 'entry', 'leaf', 'passport.json'), 'utf8')).children, []);
+
+  const again = JSON.parse(owner(project, `profile restore --apply --agents-root ${agents} --confirm-root ${agents}`).stdout);
+  assert.deepEqual(again.nodes.map((n) => n.status), ['unchanged', 'unchanged']);
+  const tree = JSON.parse(owner(project, 'subtree --json').stdout);
+  assert.deepEqual(tree.nodes.map((n) => [n.address, n.state]), [['entry', 'active'], ['entry/leaf', 'active']]);
+}));
+
+// Paid boundary is injected, never spawned: the session-new backend call runs
+// through setSessionDeps({ backendCall }) inside runDirect, so the test can
+// NEVER invoke a real Claude CLI, even if the pre-configuration guard ever
+// regresses — there is no PATH alias, no stub binary, and no child process on
+// any PATH that could resolve one. The only child processes are node itself.
+// This makes the paid step a unit/injected-backend path, not a true real-CLI
+// paid invocation; the real CLI is still exercised end-to-end for restore
+// check/apply, configure, and the pre-configuration refusal.
+test('clean-clone flow: restore check+apply and configure via real CLI; session new refused pre-config with zero backend calls; after configure admitted exactly once through the injected deterministic backend stub', () => withTempProject((project) => {
+  const agents = join(project, '.agents');
+  restoreProfile(agents, 'entry');
+  const sessionModule = join(process.cwd(), 'skills', 'agent-new', 'assets', 'lib', 'lifecycle', 'session-lifecycle', 'sessions.js');
+  const countPath = join(project, 'stub-calls');
+  const cli = (command) => runCli(project, command);
+
+  const check = cli(`profile restore --check --agents-root ${agents}`);
+  assert.equal(check.status, 0, check.stderr);
+  assert.equal(JSON.parse(check.stdout).config_bootstrap.status, 'planned');
+  const apply = cli(`profile restore --apply --agents-root ${agents} --confirm-root ${agents}`);
+  assert.equal(apply.status, 0, apply.stderr);
+  assert.equal(JSON.parse(apply.stdout).config_bootstrap.status, 'created');
+
+  // Real CLI refusal before configuration: session new dies at the
+  // completeness check, before any backend boundary is reached.
+  const refused = cli('session new entry fresh');
+  assert.equal(refused.status, 1, refused.stderr);
+  assert.match(refused.stderr, /no complete local configuration/);
+  assert.equal(existsSync(countPath), false, 'injected backend count is 0 before configuration');
+  assert.deepEqual(JSON.parse(readFileSync(join(agents, '_meta', 'entry', 'passport.json'), 'utf8')).sessions, {});
+
+  const configured = cli('profile configure entry --backend claude --model claude-sonnet-4-5 --depth-max 4 --fanout-max 6 --budget 1');
+  assert.equal(configured.status, 0, configured.stderr);
+  assert.equal(JSON.parse(readFileSync(join(agents, '_meta', 'config.json'), 'utf8')).format_version, 6, 'still format 6, never migrated by session new');
+
+  // Paid boundary: runDirect invokes sessionNew with a deterministic stubbed
+  // backendCall — the real Claude resolver in callBackend is never reached,
+  // so no real Claude install can be launched under any circumstances.
+  const created = runDirect(project, sessionModule, 'sessionNew', 'session new entry fresh', '',
+    `const fs = await import('node:fs'); let calls = 0; mod.setSessionDeps({ backendCall: () => { calls += 1; fs.appendFileSync(${JSON.stringify(countPath)}, String(calls)); return { result: 'stub wake', sessionId: 'stub-1', costUsd: 0, costAvailable: true, cacheReadTokens: 0, isError: false }; }, cellGitOrphan: () => false, commit: () => ({ ok: true }) });`);
+  assert.equal(created.status, 0, created.stderr);
+  assert.match(created.stdout, /stub wake/, 'stub output satisfies the backendCall contract');
+  assert.match(created.stderr, /session: stub-1/);
+  assert.equal(readFileSync(countPath, 'utf8'), '1', 'exactly one injected backend invocation after configuration');
+  assert.equal(JSON.parse(readFileSync(join(agents, '_meta', 'entry', 'passport.json'), 'utf8')).sessions.fresh.backend, 'claude');
+}));
+
+test('birth under a restored parent with no local activation is refused with zero backend calls; after configure it is admitted', () => withTempProject((project) => {
+  const agents = join(project, '.agents');
+  restoreProfile(agents, 'lead');
+  restore(agents);
+  const birthModule = join(process.cwd(), 'skills', 'agent-new', 'assets', 'lib', 'lifecycle', 'birth', 'impl.js');
+
+  const refused = runDirect(project, birthModule, 'cmdNew', 'new lead/child --role worker --backend claude', '',
+    "mod.setBirthDeps({ backendCall: () => { throw new Error('backend must not be called'); }, initGit: () => {}, settle: () => {}, postCall: (a, w, fn) => ({ ok: true, value: fn() }) });");
+  assert.equal(refused.status, 6, refused.stderr);
+  assert.match(refused.stderr, /no local activation/);
+  assert.doesNotMatch(refused.stderr, /backend must not be called/, 'injected backend count stayed 0');
+  assert.equal(existsSync(join(agents, '_meta', 'lead', 'child')), false);
+
+  const configured = owner(project, 'profile configure lead --backend claude --model claude-sonnet-4-5 --depth-max 4 --fanout-max 6 --budget 1');
+  assert.equal(configured.status, 0, configured.stderr);
+  const born = runDirect(project, birthModule, 'cmdNew', 'new lead/child --role worker --backend claude --model claude-sonnet-4-5', '',
+    "mod.setBirthDeps({ backendCall: () => ({ result: 'stub birth', sessionId: 'stub-birth', costUsd: 0, costAvailable: true, cacheReadTokens: 0, isError: false }), initGit: () => {}, settle: () => {}, postCall: (a, w, fn) => ({ ok: true, value: fn() }) });");
+  assert.equal(born.status, 0, born.stderr);
+  assert.match(born.stdout, /stub birth/);
+  assert.equal(JSON.parse(readFileSync(join(agents, '_meta', 'lead', 'child', 'passport.json'), 'utf8')).state, 'live');
+  assert.deepEqual(JSON.parse(readFileSync(join(agents, '_meta', 'lead', 'passport.json'), 'utf8')).children, ['child']);
+}));
+
+test('absent config over existing local metadata is refused in both modes, before any write', () => withTempProject((project) => {
+  const agents = join(project, '.agents');
+  restoreProfile(agents, 'entry');
+  mkdirSync(join(agents, '_meta', 'ledger'), { recursive: true });
+  writeFileSync(join(agents, '_meta', 'ledger', 'runs.jsonl'), '{}\n');
+  const before = snapshot(join(agents, '_meta'));
+  assert.throws(() => restore(agents), /cannot prove/);
+  assert.deepEqual(snapshot(join(agents, '_meta')), before);
+  const check = owner(project, `profile restore --check --agents-root ${agents}`);
+  assert.notEqual(check.status, 0);
+  assert.match(check.stderr, /cannot prove/);
+  assert.deepEqual(snapshot(join(agents, '_meta')), before);
+}));
+
+test('a passport appearing between preflight and publish fails closed unless byte-identical; retry stays idempotent', () => withTempProject((project) => {
+  const agents = join(project, '.agents');
+  restoreProfile(agents, 'solo');
+  mkdirSync(join(agents, '_meta'), { recursive: true }); writeFileSync(join(agents, '_meta', 'config.json'), '{"format_version":6,"prompt_retention":"local"}\n');
+  assert.throws(() => restore(agents, { apply: true, 'confirm-root': agents }, (temp, dest) => {
+    writeFileSync(dest, JSON.stringify({ address: 'solo', role: 'impostor', state: 'live' }));
+    throw new Error('appeared during publish');
+  }), /appeared during publish/);
+  const foreign = readFileSync(join(agents, '_meta', 'solo', 'passport.json'));
+  assert.throws(() => restore(agents, { apply: true, 'confirm-root': agents }), /Conflicting local passport/);
+  assert.deepEqual(readFileSync(join(agents, '_meta', 'solo', 'passport.json')), foreign, 'foreign data is never overwritten');
+
+  const identical = { address: 'solo', node_id: '12345678-1234-4234-8234-123456789abc', role: 'worker', competencies: [], boundaries: [], model: null, effort: null, parent: null, born: null, born_from: 'profile-restore', children: [], contacts: [], sessions: {}, limits: {}, pending_requests: [], ledger: { calls: 0, cost_usd: 0, unknown_cost_calls: 0, failed_calls: 0 }, state: 'live', restored_from_profile: true, restored_portable_state: 'active' };
+  writeFileSync(join(agents, '_meta', 'solo', 'passport.json'), `${JSON.stringify(identical, null, 2)}\n`);
+  const retry = JSON.parse(restore(agents, { apply: true, 'confirm-root': agents }));
+  assert.deepEqual(retry.nodes.map((n) => n.status), ['unchanged'], 'byte-identical retry reports unchanged, never restored-*');
 }));

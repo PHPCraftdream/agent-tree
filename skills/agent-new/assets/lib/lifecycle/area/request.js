@@ -9,12 +9,16 @@ import {
 } from '../../foundation/state.js';
 import { parentAddress, updateMeta } from '../../coordination/meta.js';
 import { jsonRequested, emitJson } from '../../views/json.js';
+import { observeOutcome } from '../../foundation/backend-call/outcome.js';
+import { appendEvent } from '../../events/capture.js';
 import { treePath } from '../../work/prompts/chain.js';
 import { preflightBirth } from '../birth/preflight.js';
 import { assertForkSourceInReach, journalArea, noteDialog, seniorOf, seniorCaller } from './store.js';
+import { cmdDelegateAreaHandoff } from './handoff.js';
 import { mainSessionOf, backendFlags, requestModel, refuseAckInRequest } from './backend.js';
 
 export function cmdDelegateArea({ caller } = {}) {
+  if (args.handoff !== undefined) return cmdDelegateAreaHandoff({ caller });
   const agent = caller?.agent ?? null;
   if (!agent) {
     die('delegate area is for an agent asking for a node below itself. The tree owner decides directly: new <address> --role "..." creates the node.', 1);
@@ -39,6 +43,11 @@ export function cmdDelegateArea({ caller } = {}) {
 
   const who = seniorOf(agent);
   const { address } = request;
+  observeOutcome({ type: 'machine_outcome', document: {
+    outcome: 'success', reason_code: 'area_request_pending', exit_code: 5, work_started: false,
+    partial: false, paid_stage: 'not_started', ids: { address },
+    safe_next_action: 'wait_for_senior_decision_no_retry',
+  } });
   if (json) {
     emitJson({
       address, session: null, answer: null, cost_usd: 0, exit: 5, asks: [], partial: false,
@@ -103,5 +112,8 @@ function recordRequest(caller, agent) {
     text, slugText: `area ${address}: ${role}`, caller,
   });
   noteDialog(agent, `area request: ${address} (${role}) — ${reason}`);
+  // Safe-event capture (#41): pending request identity only — no role/reason
+  // text, no backend options. Best-effort.
+  appendEvent('area_request', { requester: agent, address, status: 'pending' });
   return { request, chain: chainOfRequest };
 }

@@ -44,6 +44,7 @@ export function cmdSubtree({ caller = resolveCaller() } = {}) {
     start, depth_max: depthMax, knowledge, lines: knowledge ? lines : null,
     journal_degraded: figures.degraded, nodes,
   };
-  if (json) { emitJson(doc); return; }
+  if (json) { emitJson(doc); return doc; }
   for (const line of renderText(doc)) console.log(line);
+  return doc;
 }

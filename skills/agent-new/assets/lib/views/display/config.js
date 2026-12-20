@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, appendFileSync, existsSync, unlinkSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  LIMIT_FIELDS, CELL_COMMITS_VALUES, PROMPT_JOURNAL_VALUES,
+  LIMIT_FIELDS, CELL_COMMITS_VALUES, PROMPT_RETENTION_VALUES, PROMPT_JOURNAL_VALUES,
   EngineDie, die, MutexTimeoutError,
   parseNumberArg, parseBudgetArg, parseLimitFieldValue, parseTaskVars, parsePolicyArgv,
   args, sub,
@@ -11,6 +11,7 @@ import {
   metaDir, dialogPath, lockPath, writeJsonAtomic,
 } from '../../foundation/state.js';
 import { withConfigMutex, tokenPid, withCellMutex } from '../../coordination/locks-core.js';
+import { readTreeFormat, treeHasNodes, ENGINE_FORMAT_VERSION } from '../../coordination/format.js';
 import { lockEntries, rootLockGuardEntries, busyLabel, sessionBusyLabel } from '../locks-display.js';
 import { readMeta, updateMeta, readConfig, writeConfig, segCount, walkMeta, stamp, runsPath, readRuns, foldFailedBirthCost, assertPolicyFormat } from '../../coordination/meta.js';
 import {
@@ -46,14 +47,23 @@ export function cmdConfig(subcommand = sub) { // the subcommand: a seam for test
     // scope) truthy assignment guard below — switching only this one to
     // !== undefined without also fixing that assignment would let
     // `--hand-worker ""` alone pass this guard and then silently no-op.
-    if (args['depth-max'] === undefined && args['fanout-max'] === undefined && args.budget === undefined && !args['hand-worker'] && args.policy === undefined && args['cell-commits'] === undefined && args['prompt-journal'] === undefined) {
-      die('config set requires at least one of: --depth-max N, --fanout-max N, --budget N|off, --hand-worker <alias>, --policy key=value, --cell-commits current|off, --prompt-journal on|off', 1);
+    if (args['depth-max'] === undefined && args['fanout-max'] === undefined && args.budget === undefined && !args['hand-worker'] && args.policy === undefined && args['cell-commits'] === undefined && args['prompt-retention'] === undefined && args['prompt-journal'] === undefined) {
+      die('config set requires at least one of: --depth-max N, --fanout-max N, --budget N|off, --hand-worker <alias>, --policy key=value, --cell-commits current|task|off, --prompt-retention local|off|tracked', 1);
     }
     // Validated before the mutex: a bad key/value dies with nothing written.
     const policyChanges = parsePolicyArgv(process.argv.slice(3));
-    if (args.policy !== undefined) assertPolicyFormat(readConfig());
     const cellCommits = args['cell-commits'] === undefined ? undefined : parseCellCommits(args['cell-commits']);
-    const promptJournal = args['prompt-journal'] === undefined ? undefined : parsePromptJournal(args['prompt-journal']);
+    const promptRetention = args['prompt-retention'] === undefined ? undefined : parsePromptRetention(args['prompt-retention']);
+    const legacyJournal = args['prompt-journal'] === undefined ? undefined : parsePromptJournal(args['prompt-journal']);
+    if (promptRetention !== undefined && legacyJournal !== undefined) die('Use only one of --prompt-retention and legacy --prompt-journal.', 1);
+    // Refuse before taking a mutex: refusal must not create local lock files or
+    // alter config, including for policy updates that need the existing config.
+    const format = readTreeFormat();
+    if (format < ENGINE_FORMAT_VERSION && treeHasNodes()) {
+      die(`Refused: config set requires an existing tree to be migrated to format ${ENGINE_FORMAT_VERSION} first. `
+        + 'Run "migrate --check", then "migrate" (after active locks clear).', 1);
+    }
+    if (args.policy !== undefined) assertPolicyFormat(readConfig());
     // Read-modify-write under one mutex: two concurrent `config set`
     // calls both reading the same starting state used to let the
     // second writeConfig clobber the first's change (a lost update).
@@ -67,30 +77,38 @@ export function cmdConfig(subcommand = sub) { // the subcommand: a seam for test
       if (args['hand-worker']) c.hand_worker = String(args['hand-worker']);
       if (args.policy !== undefined) c.policy = { ...c.policy, ...policyChanges };
       if (cellCommits !== undefined) c.cell_commits = cellCommits;
-      if (promptJournal !== undefined) c.prompt_journal = promptJournal;
+      if (promptRetention !== undefined) c.prompt_retention = promptRetention;
+      if (legacyJournal !== undefined && promptRetention === undefined) {
+        c.prompt_retention = legacyJournal === 'on' ? 'local' : 'off';
+        console.error(`[agent-tree] --prompt-journal is deprecated; mapped ${legacyJournal} to prompt-retention=${c.prompt_retention}.`);
+      }
       writeConfig(c);
       return c;
     });
     console.log(JSON.stringify(cfg, null, 2));
     return;
   }
-  die('Usage: config get | config set [--depth-max N] [--fanout-max N] [--budget N|off] [--hand-worker <alias>] [--policy key=value] [--cell-commits current|off] [--prompt-journal on|off]  (budget is off by default)', 1);
+  die('Usage: config get | config set [--depth-max N] [--fanout-max N] [--budget N|off] [--hand-worker <alias>] [--policy key=value] [--cell-commits current|task|off] [--prompt-retention local|off|tracked] (tracked publishes raw prompts to Git)', 1);
 }
 
-// `on` (default): every prompt sent through the tree is copied into the prompts/ folder of each node on its path.
-// `off`: no prompt copies are written. Prompts are tracked by the project repository (public if it is).
+function parsePromptRetention(raw) {
+  if (!PROMPT_RETENTION_VALUES.includes(raw)) die(`--prompt-retention takes local, off or tracked, not ${JSON.stringify(raw)}.`, 1);
+  if (raw === 'tracked') console.error('[agent-tree] tracked prompt retention writes raw prompts, including text-revealing file names, into ordinary project Git commits.');
+  return raw;
+}
+
 function parsePromptJournal(raw) {
-  if (!PROMPT_JOURNAL_VALUES.includes(raw)) {
-    die(`--prompt-journal takes on or off, not ${JSON.stringify(raw)}.`, 1);
-  }
+  if (!PROMPT_JOURNAL_VALUES.includes(raw)) die(`--prompt-journal takes legacy on or off, not ${JSON.stringify(raw)}.`, 1);
   return raw;
 }
 
 // `current`: each cell commits to the checked-out branch of the project repo.
+// `task`: per-turn commits are deferred; a task's own brief files commit when
+// that task closes, scoped to the task's two paths.
 // `off`: the engine never commits there; the files stay for the owner.
 function parseCellCommits(raw) {
   if (!CELL_COMMITS_VALUES.includes(raw)) {
-    die(`--cell-commits takes current or off, not ${JSON.stringify(raw)}.`, 1);
+    die(`--cell-commits takes current, task or off, not ${JSON.stringify(raw)}.`, 1);
   }
   return raw;
 }

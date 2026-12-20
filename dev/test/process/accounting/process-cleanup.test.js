@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
+import { removeSandbox } from '../../helpers/backend-harness.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -29,7 +30,7 @@ function fixture() {
     },
     async cleanup() {
       await tracker.cleanup();
-      rmSync(dir, { recursive: true, force: true });
+      removeSandbox(dir);
     },
   };
 }
@@ -168,7 +169,7 @@ describe('owned process cleanup helper', { concurrency: false, timeout: 20000 },
         if (close) await close;
       } finally {
         process.removeListener('unhandledRejection', onUnhandled);
-        rmSync(dir, { recursive: true, force: true });
+        removeSandbox(dir);
       }
     }
   });

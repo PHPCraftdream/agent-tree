@@ -10,6 +10,8 @@ const wake = await import('../../../../../skills/agent-new/assets/lib/lifecycle/
 const meta = await import('../../../../../skills/agent-new/assets/lib/coordination/meta.js?wake-meta-unit');
 const git = await import('../../../../../skills/agent-new/assets/lib/foundation/git.js?wake-git-unit');
 const state = await import('../../../../../skills/agent-new/assets/lib/foundation/state.js');
+const promptLayout = await import('../../../../../skills/agent-new/assets/lib/work/prompts/layout.js');
+const lifecycle = await import('../../../../../skills/agent-new/assets/lib/lifecycle/session-lifecycle.js?wake-session-admission-unit');
 
 test('wake exposes the stable command facade', () => {
   for (const name of ['wake', 'cmdSend', 'cmdUp', 'cmdRelay', 'consultPeer']) {
@@ -62,11 +64,13 @@ test('wake backend injection exercises the successful bookkeeping path', () => {
   git.initCellGit(address, { isBirth: true });
   const out = wake.wake(address, meta.readMeta(address), 'hello', {
     resume: true,
+    prompt: { kind: 'send', from: null },
     backendCall: () => ({ isError: false, result: 'answer:hello', sessionId: 'next', costUsd: 0.1, costAvailable: true }),
   });
   assert.equal(out.result, 'answer:hello');
   assert.equal(meta.readMeta(address).sessions.main.id, 'next');
   assert.equal(meta.readMeta(address).sessions.main.calls, 1);
+  assert.equal(promptLayout.listPromptFiles(address).length, 1, 'foreground wake records its prompt via readConfig');
 });
 
 test('wake backend injection records a failed turn before refusing it', () => {
@@ -237,7 +241,35 @@ test('wake records pending settlement when the settlement writer throws', () => 
   assert.equal(out.result, 'settled answer');
 });
 
-test('up handles invalid, missing, and refused ASK_SIBLING targets', () => {
+test('up refuses retired and locally unconfigured restored nodes before any parent backend call', () => {
+  const parent = 'up-restore-parent';
+  const retired = `${parent}/retired`;
+  const unconfigured = `${parent}/unconfigured`;
+  const configured = `${parent}/configured`;
+  meta.writeMeta(parent, { address: parent, role: 'worker', parent: null, children: ['retired', 'unconfigured', 'configured'], contacts: [], ledger: {}, sessions: { main: { id: 'm', state: 'open' } } });
+  const restoredNode = (address, extra = {}) => ({ address, role: 'worker', parent, children: [], contacts: [], ledger: {}, sessions: {}, restored_from_profile: true, restored_portable_state: 'active', state: 'active', ...extra });
+  meta.writeMeta(retired, restoredNode(retired, { state: 'retired', restored_portable_state: 'retired' }));
+  meta.writeMeta(unconfigured, restoredNode(unconfigured));
+  meta.writeMeta(configured, restoredNode(configured, { model: 'local-model', local_activation: { backend: 'claude', model: 'local-model', depth_max: 2, fanout_max: 3, budget_usd: 1 } }));
+  const previous = state.args._;
+  let calls = 0;
+  try {
+    wake.setCommandDeps({ wakeImpl: () => { calls++; return { result: 'ok', sessionId: 'm', costUsd: 0 }; } });
+    state.args._ = [retired];
+    assert.throws(() => wake.cmdUp('question'), /retired/);
+    state.args._ = [unconfigured];
+    assert.throws(() => wake.cmdUp('question'), /profile configure/);
+    assert.equal(calls, 0);
+    state.args._ = [configured];
+    wake.cmdUp('question');
+    assert.equal(calls, 1);
+  } finally {
+    wake.setCommandDeps();
+    state.args._ = previous;
+  }
+});
+
+ test('up handles invalid, missing, and refused ASK_SIBLING targets', () => {
   const parent = 'ask-parent';
   const child = parent + '/child';
   const sibling = parent + '/sibling';
@@ -416,4 +448,46 @@ test('relay converts a second-hop admission refusal into a partial result', () =
     if (previousTo === undefined) delete state.args.to;
     else state.args.to = previousTo;
   }
+});
+
+test('restored profile session admission requires local configuration and pins backend and model', () => {
+  const sessionBackend = (callMeta, _message, { backendName }) => {
+    calls++;
+    assert.equal(backendName, 'claude');
+    assert.equal(callMeta.model, callMeta.restored_from_profile ? 'claude-sonnet-4-5' : 'passport-model');
+    return { isError: false, result: 'ok', sessionId: `sid-${calls}`, costUsd: 0, costAvailable: true };
+  };
+  const restored = (address, stateValue = 'active', activation = undefined) => {
+    meta.writeMeta(address, { address, role: 'worker', parent: null, children: [], contacts: [], restored_from_profile: true,
+      state: stateValue, node_id: '12345678-1234-4234-8234-123456789abc', model: activation?.model ?? null, effort: activation ? 'low' : null, local_activation: activation,
+      limits: activation ? { depth_max: 2, fanout_max: 3, budget_usd: 1 } : {}, sessions: {}, ledger: {} });
+    mkdirSync(state.cellDir(address), { recursive: true });
+  };
+  const oldArgs = state.args._; const oldBackend = state.args.backend; let calls = 0;
+  try {
+    lifecycle.setSessionDeps({ backendCall: sessionBackend });
+    restored('restored-no-config');
+    state.args._ = ['new', 'restored-no-config', 'first'];
+    assert.throws(() => lifecycle.sessionNew(), /profile configure/);
+    assert.equal(calls, 0);
+    assert.deepEqual({ ...meta.readMeta('restored-no-config').sessions }, {});
+    restored('restored-retired', 'retired');
+    state.args._ = ['new', 'restored-retired', 'first'];
+    assert.throws(() => lifecycle.sessionNew(), /retired/);
+    restored('restored-configured', 'active', { backend: 'claude', model: 'claude-sonnet-4-5', depth_max: 2, fanout_max: 3, budget_usd: 1 });
+    state.args.backend = 'rush';
+    state.args._ = ['new', 'restored-configured', 'first'];
+    assert.throws(() => lifecycle.sessionNew(), /conflicting --backend/);
+    assert.equal(calls, 0);
+    delete state.args.backend;
+    meta.writeMeta('ordinary-model', { address: 'ordinary-model', role: 'worker', parent: null, children: [], contacts: [], model: 'passport-model', sessions: {}, ledger: {} });
+    mkdirSync(state.cellDir('ordinary-model'), { recursive: true });
+    state.args._ = ['new', 'ordinary-model', 'first']; // --model is not a session new flag; passport-local model applies
+    lifecycle.sessionNew();
+    assert.equal(calls, 1);
+    state.args._ = ['new', 'restored-configured', 'first'];
+    lifecycle.sessionNew();
+    assert.equal(calls, 2);
+    assert.equal(meta.readMeta('restored-configured').sessions.first.backend, 'claude');
+  } finally { lifecycle.setSessionDeps(); state.args._ = oldArgs; if (oldBackend === undefined) delete state.args.backend; else state.args.backend = oldBackend; }
 });

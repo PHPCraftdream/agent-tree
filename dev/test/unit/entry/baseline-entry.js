@@ -186,7 +186,7 @@ export function runBaseline(b) {
       case 'task': cmdTask(); break;
       case 'runs': cmdRuns(); break;
       default:
-        die('Commands: new, send, up, relay, delegate, area, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, migrate', 1);
+        die('Commands: new, send, up, relay, delegate, area, specialist, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, events, migrate, move, profile', 1);
     }
   } catch (e) {
     if (e instanceof EngineDie) {

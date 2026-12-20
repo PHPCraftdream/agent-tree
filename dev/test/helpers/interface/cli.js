@@ -1,6 +1,7 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const ROOT = join(process.cwd(), 'skills', 'agent-new', 'assets');
@@ -21,7 +22,7 @@ export function runCli(project, command, input = '') {
 }
 
 export function runDirect(project, modulePath, exportName, command, input = '', setup = '') {
-  const source = `const mod = await import(${JSON.stringify(modulePath)}); ${setup} try { mod[${JSON.stringify(exportName)}](); } catch (error) { if (error && typeof error.code === 'number') { if (error.message) console.error(error.message); process.exit(error.code); } else throw error; }`;
+  const source = `const mod = await import(${JSON.stringify(isAbsolute(modulePath) ? pathToFileURL(modulePath).href : modulePath)}); ${setup} try { mod[${JSON.stringify(exportName)}](); } catch (error) { if (error && typeof error.code === 'number') { if (error.message) console.error(error.message); process.exit(error.code); } else throw error; }`;
   const commandArgs = command.trim().split(/\s+/);
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', source, 'direct', ...commandArgs, '--agents-root', join(project, '.agents')], {
     cwd: process.cwd(), input, encoding: 'utf8',
@@ -52,6 +53,8 @@ export function makeAgent(project, address, overrides = {}) {
   const base = join(project, '.agents', '_meta', ...address.split('/'));
   mkdirSync(join(project, '.agents', ...address.split('/'), 'tasks'), { recursive: true });
   writeJson(join(base, 'passport.json'), meta);
+  const config = join(project, '.agents', '_meta', 'config.json');
+  if (!existsSync(config)) writeJson(config, { format_version: 6, prompt_retention: 'local' });
   return meta;
 }
 

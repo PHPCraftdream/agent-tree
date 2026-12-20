@@ -100,7 +100,7 @@ describe('cost display derives from the journal (round 15)', { timeout: 900000 }
 
       const json = runEngine(sb.dir, ['cost', 'unresolved', '--json']);
       assert.equal(json.status, 0, plain(json.stderr));
-      const rows = JSON.parse(json.stdout);
+      const rows = JSON.parse(json.stdout).entries;
       assert.equal(rows.length, 1);
       // Existing fields stay (additive change only):
       assert.equal(rows[0].unknown, true);

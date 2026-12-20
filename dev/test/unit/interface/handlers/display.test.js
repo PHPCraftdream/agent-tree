@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import {
   makeAgent, runDirect, withTempProject, writeCostJournal, writeDialog,
   writeJson, writeLock, writeRuns, writeText,
-} from '../../helpers/interface/cli.js';
+} from '../../../helpers/interface/cli.js';
 
 const root = './skills/agent-new/assets/lib/views/';
 const now = '2026-01-01T00:00:00.000Z';
@@ -56,7 +56,7 @@ test('locks, sessions, contacts, and tasks handlers directly render data', () =>
   const contacts = runDirect(project, `${root}display/contacts.js`, 'cmdContacts', 'contacts list --json');
   assert.equal(contacts.status, 0); assert.match(contacts.stdout, /peer/);
   const tasks = runDirect(project, `${root}display/tasks.js`, 'cmdTask', 'task list --json');
-  assert.equal(tasks.status, 0); assert.deepEqual(JSON.parse(tasks.stdout), []);
+  assert.equal(tasks.status, 0); assert.deepEqual(JSON.parse(tasks.stdout), { schema: 1, scope: null, briefs: [] });
   assert.equal(runDirect(project, `${root}display/config.js`, 'cmdConfig', 'config bogus').status, 1);
   assert.equal(runDirect(project, `${root}display/locks.js`, 'cmdLocks', 'locks bogus').status, 1);
   assert.equal(runDirect(project, `${root}display/session.js`, 'cmdSession', 'session bogus').status, 1);
@@ -80,13 +80,11 @@ test('locks and task handlers report deterministic fault-injection outcomes', ()
   writeJson(marker, { agentsRoot: join(project, '.agents'), address: 'root' });
   const clear = runDirect(project, `${root}display/locks.js`, 'cmdLocks', 'locks clear-git-orphan root --force', '', "mod.setLocksDisplayDepsForTests({ clearCellGitOrphanSuspected: () => {} });");
   assert.equal(clear.status, 1); assert.match(clear.stderr, /still flagged/);
-
   writeLock(project, 'root', 'race', { call: 'send', started_at: now, token: null });
   writeLock(project, 'root', 'race', {}, '.json.reclaim');
   const raceSetup = "import { unlinkSync as realUnlink } from 'node:fs'; mod.setLocksDisplayDepsForTests({ unlinkSync: p => { if (p.endsWith('race.json') || p.endsWith('race.json.reclaim')) { const e = new Error('gone'); e.code = 'ENOENT'; throw e; } return realUnlink(p); } });";
   const race = runDirect(project, `${root}display/locks.js`, 'cmdLocks', 'locks release root race --force', '', raceSetup);
   assert.equal(race.status, 0); assert.match(race.stderr, /already gone/);
-
   writeText(join(project, '.agents', 'root', 'tasks', 'review.md'), 'brief');
   writeText(join(project, '.agents', 'root', 'tasks', 'done', 'review.md'), 'closed');
   const taskSetup = "mod.setTaskDisplayDepsForTests({ existsSync: p => !p.endsWith('review.md') || p.includes('done') });";

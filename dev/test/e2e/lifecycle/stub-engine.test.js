@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { cpSync, mkdirSync, readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { sandbox, assetsRoot } from '../../helpers/lifecycle/fixture.js';
 
@@ -23,12 +24,28 @@ function setup() {
     "  return { isError: false, result, sessionId: resumeSessionId || 'stub-session', costUsd, costAvailable: true };",
     "}",
   ].join('\n'));
+  // Replace only the COPIED temp-engine claude.js with a deterministic in-process stub adapter,
+  // so a backend-selection regression can never reach a real Claude executable. The real
+  // checked-in assets bundle file is untouched; the 'stub' backend continues to exist.
+  writeFileSync(join(engine, 'backends', 'claude.js'), [
+    "// TEST-SANDBOX-STUB-CLAUDE: deterministic adapter, no process/shell/network.",
+    "export const name = 'claude';",
+    "export const permissionModel = 'sandbox'; export const policyEnforced = ['agent_engine', 'agent_push'];",
+    "export function timeoutMs() { return 5000; }",
+    "export function validateOpts(opts) {",
+    "  for (const key of Object.keys(opts)) if (!['cost'].includes(key)) throw new Error('unknown stub-claude option');",
+    "}",
+    "export function call({ resumeSessionId, message }) {",
+    "  return { isError: false, result: resumeSessionId ? 'stub-claude resumed' : 'stub-claude born',",
+    "    sessionId: resumeSessionId || 'stub-claude-session', costUsd: 0, costAvailable: true };",
+    "}",
+  ].join('\n'));
   const project = join(root, 'project');
   const agents = join(project, '.agents');
   mkdirSync(project, { recursive: true });
   const run = (args, input = '') => spawnSync(process.execPath, [join(engine, 'agent-tree.js'), ...args,
     '--cwd', project, '--agents-root', agents], { input, encoding: 'utf8' });
-  return { run, agents };
+  return { run, agents, engine };
 }
 
 test('lifecycle commands complete in a temp sandbox with a local stub backend', () => {
@@ -89,4 +106,85 @@ test('budget admission and failed backend paths leave durable records', () => {
   assert.match(out.stderr, /stub failure|failed/i);
   const runs = join(agents, '_meta', 'failed', 'runs.jsonl');
   assert.ok(readFileSync(runs, 'utf8').includes('"ev":"end"'));
+});
+
+test('full CLI restore/configure/session-new flow on a clean clone uses only the stub backend', () => {
+  const { run, agents, engine: root_engine } = setup();
+  // Seed portable profiles (fs only, into the existing sandbox): active parent + child.
+  const seed = (address, role) => {
+    mkdirSync(join(agents, ...address.split('/')), { recursive: true });
+    writeFileSync(join(agents, ...address.split('/'), 'node.json'),
+      `${JSON.stringify({ schema_version: 1, id: randomUUID(), role, state: 'active' }, null, 2)}\n`);
+  };
+  seed('restore-root', 'tester');
+  seed('restore-root/child', 'worker');
+  const confirmRoot = resolve(agents);
+
+  // --check: plan only, no local metadata is created.
+  let out = run(['profile', 'restore', '--check']);
+  assert.equal(out.status, 0, out.stderr);
+  const plan = JSON.parse(out.stdout);
+  assert.equal(plan.dry_run, true);
+  assert.deepEqual(
+    // Sort tuples by address; a plain string sort would order 'restore-root/child:...'
+    // before 'restore-root:...' because '/' sorts before ':'.
+    plan.nodes.map((n) => [n.address, n.status]).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0),
+    [['restore-root', 'would-restore-active'], ['restore-root/child', 'would-restore-active']]);
+  assert.ok(!existsSync(join(agents, '_meta')), 'profile restore --check must not create _meta');
+
+  // --apply: bootstraps a format-6 config and publishes live passports.
+  out = run(['profile', 'restore', '--apply', '--confirm-root', confirmRoot]);
+  assert.equal(out.status, 0, out.stderr);
+  const applied = JSON.parse(out.stdout);
+  assert.equal(applied.config_bootstrap.status, 'created');
+  assert.deepEqual(applied.nodes.map((n) => n.status).sort(), ['restored-active', 'restored-active']);
+  const configPath = join(agents, '_meta', 'config.json');
+  const config = readFileSync(configPath, 'utf8');
+  assert.equal(JSON.parse(config).format_version, 6);
+  const passport = (address) => JSON.parse(readFileSync(join(agents, '_meta', ...address.split('/'), 'passport.json'), 'utf8'));
+  const rootPassport = passport('restore-root');
+  assert.equal(rootPassport.state, 'live');
+  assert.equal(rootPassport.restored_from_profile, true);
+  assert.deepEqual(rootPassport.sessions, {});
+
+  // Repeated --apply is a no-op: unchanged nodes, config untouched.
+  out = run(['profile', 'restore', '--apply', '--confirm-root', confirmRoot]);
+  assert.equal(out.status, 0, out.stderr);
+  const repeat = JSON.parse(out.stdout);
+  assert.equal(repeat.config_bootstrap, undefined);
+  assert.ok(repeat.nodes.every((n) => n.status === 'unchanged'), out.stdout);
+  assert.equal(readFileSync(configPath, 'utf8'), config);
+
+  // subtree --json: nodes live with zero sessions.
+  out = run(['subtree', '--json']);
+  assert.equal(out.status, 0, out.stderr);
+  const tree = JSON.parse(out.stdout);
+  const addresses = tree.nodes.map((n) => n.address);
+  assert.ok(addresses.includes('restore-root') && addresses.includes('restore-root/child'), out.stdout);
+  assert.ok(tree.nodes.every((n) => n.sessions === 0), out.stdout);
+
+  // session new before configure refuses without any backend call (no runs.jsonl, no session record).
+  out = run(['session', 'new', 'restore-root', 'main']);
+  assert.notEqual(out.status, 0);
+  assert.match(out.stderr, /profile configure/);
+  assert.ok(!existsSync(join(agents, '_meta', 'restore-root', 'runs.jsonl')), 'no backend call before configure');
+  assert.deepEqual(passport('restore-root').sessions, {});
+
+  // Guard: the sandbox's claude adapter is the test stub, not a real executable shim.
+  assert.ok(readFileSync(join(assetsRoot(), 'backends', 'claude.js'), 'utf8')
+    !== readFileSync(join(root_engine, 'backends', 'claude.js'), 'utf8'));
+  // Configure, then session new succeeds through the copied stub backend only.
+  out = run(['profile', 'configure', 'restore-root', '--backend', 'stub', '--model', 'stub-model',
+    '--depth-max', '2', '--fanout-max', '3', '--budget', '1']);
+  assert.equal(out.status, 0, out.stderr);
+  out = run(['session', 'new', 'restore-root', 'main']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /stub born/);
+  const afterNew = passport('restore-root');
+  assert.equal(afterNew.sessions.main.backend, 'stub');
+  assert.equal(afterNew.sessions.main.id, 'stub-session');
+  assert.equal(afterNew.sessions.main.state, 'open');
+  assert.equal(afterNew.local_activation.backend, 'stub');
+  assert.equal(afterNew.local_activation.model, 'stub-model');
+  assert.equal(JSON.parse(readFileSync(configPath, 'utf8')).format_version, 6);
 });

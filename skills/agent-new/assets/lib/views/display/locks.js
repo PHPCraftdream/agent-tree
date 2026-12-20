@@ -27,6 +27,8 @@ import {
 } from '../../work/tasks.js';
 import { sessionNew, sessionClose } from '../../lifecycle/session-lifecycle.js';
 
+import { emitJson } from '../json.js';
+
 let unlinkSyncImpl = unlinkSync;
 let clearCellGitOrphanSuspectedImpl = clearCellGitOrphanSuspected;
 
@@ -46,6 +48,11 @@ export function cmdLocks({ scope = null } = {}) {
   if (sub === 'release') return locksRelease();
   if (sub === 'clear-git-orphan') return locksClearGitOrphan();
   die('Usage: locks list [address] [--json] | locks release <address> <session> --force | locks clear-git-orphan <address> --force   (a session name ending in .mutex clears that mutex\'s stranded reclaim guard; use address "(root)" for the root-level mutexes)', 1);
+}
+
+// One listed lock. JSON keys are these (see json-output.md); paths is null when the lock has none.
+function lockRow(agent, e) {
+  return { agent, session: e.session, call: e.call, age_min: e.ageMin, pid: e.pid ?? null, status: e.status, paths: e.paths ?? null };
 }
 
 // Same table convention as taskList/sessionList: two-space-padded
@@ -80,24 +87,18 @@ function locksList(scope = null) {
       if (addressArg && !rootOnly) die(`Agent "${addr}" not found.`, 3);
       continue;
     }
-    for (const e of entries) {
-      const row = { agent: addr, session: e.session, call: e.call, ageMin: e.ageMin, pid: e.pid, status: e.status };
-      if (e.paths) row.paths = e.paths;
-      rows.push(row);
-    }
+    for (const e of entries) rows.push(lockRow(addr, e));
   }
   // Round 16 (P2): root-level `_meta/locks/` guards, under the
   // pseudo-address `(root)` — the same address `locks release (root)
   // <mutex> --force` takes.
-  if (!addressArg || rootOnly) {
-    for (const e of rootLockGuardEntries()) {
-      rows.push({ agent: '(root)', session: e.session, call: e.call, ageMin: e.ageMin, pid: e.pid, status: e.status });
-    }
+  if (!scope && (!addressArg || rootOnly)) {
+    for (const e of rootLockGuardEntries()) rows.push(lockRow('(root)', e));
   }
-  if (args.json) { console.log(JSON.stringify(rows, null, 2)); return; }
+  if (args.json) { emitJson({ scope: addressArg ?? scope ?? null, locks: rows }); return; }
   if (rows.length === 0) { console.log('(no locks present)'); return; }
   const head = ['agent', 'session', 'call', 'age(min)', 'pid', 'status'];
-  const cells = rows.map((r) => [r.agent, r.session, r.call, String(r.ageMin), r.pid == null ? '-' : String(r.pid), r.status]);
+  const cells = rows.map((r) => [r.agent, r.session, r.call, String(r.age_min), r.pid == null ? '-' : String(r.pid), r.status]);
   const w = head.map((h, i) => Math.max(h.length, ...cells.map((c) => c[i].length)));
   console.log(head.map((h, i) => h.padEnd(w[i])).join('  '));
   cells.forEach((c) => console.log(c.map((v, j) => v.padEnd(w[j])).join('  ')));

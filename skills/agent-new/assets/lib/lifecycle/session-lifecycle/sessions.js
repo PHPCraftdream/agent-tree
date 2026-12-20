@@ -21,6 +21,7 @@ import {
 } from '../../coordination/journal.js';
 import { commitCell, refuseIfCellGitOrphanSuspected, cellGitOrphanSuspected } from '../../foundation/git.js';
 import { callBackend } from '../../foundation/backend-call.js';
+import { memoryMessage } from './memory.js';
 import { wake } from '../wake.js';
 
 let sessionBackendCall = callBackend;
@@ -46,13 +47,33 @@ export function sessionNew() {
   const address = args._[1];
   const name = args._[2];
   if (!address || !name || args.from === true) { // bare --from parses as `true`
-    die('Usage: session new <address> <name> [--from <existing-session>] [--title "..."] [--backend <name>] [--backend-opt key=value]', 1);
+    die('Usage: session new <address> <name> [--from <existing-session>] [--memory] [--title "..."] [--backend <name>] [--backend-opt key=value]', 1);
+  }
+
+  // Task #37: --memory launches a brand-new backend session from the cell's file
+  // memory. It is the explicit opposite of --from: no backend-owned session id
+  // is resumed or forked, so none can leak to another backend either.
+  // A bare flag value ("--memory false") is refused, never silently truthy.
+  if (args.memory !== undefined && args.memory !== true) {
+    die('--memory is a switch — pass it bare. A value ("--memory false") is refused so it can never silently become a memory launch.', 1);
+  }
+  const memoryLaunch = args.memory !== undefined;
+  if (memoryLaunch && args.from !== undefined) {
+    die('--memory launches a fresh session from the cell\'s file memory; it cannot be combined with --from, which forks an existing backend conversation.', 1);
   }
 
   assertValidName(name);
   const meta = readMeta(address);
   if (!meta) die(`Agent "${address}" not found.`, 3);
-  if (meta.state === 'retired') die(`Agent "${address}" is retired — cannot be woken.`, 6); // mirrors send
+  if (meta.state === 'retired' || (meta.restored_from_profile === true && meta.restored_portable_state === 'retired')) die(`Agent "${address}" is retired — cannot be woken.`, 6); // mirrors send and portable retired permanence
+  const restored = meta.restored_from_profile === true;
+  const activation = meta.local_activation;
+  if (restored && (!activation || typeof activation.backend !== 'string' || !activation.backend
+    || typeof activation.model !== 'string' || !activation.model || meta.model !== activation.model
+    || !Number.isInteger(activation.depth_max) || !Number.isInteger(activation.fanout_max)
+    || typeof activation.budget_usd !== 'number' || !Number.isFinite(activation.budget_usd) || activation.budget_usd < 0)) {
+    die(`Restored profile "${address}" has no complete local configuration; owner must run profile configure before session new.`, 1);
+  }
 
   refuseIfCellGitOrphanSuspected(address);
 
@@ -61,13 +82,18 @@ export function sessionNew() {
   const caseClash = caseInsensitiveNameClash(Object.keys(meta.sessions), name);
   if (caseClash) die(`Session "${name}" collides with existing session "${caseClash}" on "${address}" — names must differ beyond case: lock files are case-insensitive on Windows, so both would share one lock.`, 1);
 
-  const backendName = requireFlagValue('backend', '--backend requires a name: --backend <name>') || 'claude';
-  resolveBackendModule(backendName);
-  const backendOpts = parseBackendOpts(process.argv.slice(3));
-  validateBackendOpts(backendName, backendOpts);
-  const policy = admitCallPolicy(backendName, address, readConfig()); // before any lock or billed work
-  assertRestrictionsEnforced(backendName, policy, backendOpts);
-
+  const requestedBackend = requireFlagValue('backend', '--backend requires a name: --backend <name>');
+  if (restored && requestedBackend && requestedBackend !== activation.backend) {
+    die(`Restored profile "${address}" is locally configured for backend "${activation.backend}"; conflicting --backend override refused.`, 1);
+  }
+  // Task #37: a --memory launch with no explicit --backend preserves the node's
+  // current backend (main's recorded backend, else any session's) — falling back
+  // to the claude default only when the node has no prior backend to preserve —
+  // so a fresh launch never silently changes the executor. An EXPLICIT backend
+  // choice stays owner-only (see state/caller.js ownerOnlyName).
+  const priorBackend = (sessions) => sessions.main?.backend
+    || Object.values(sessions).map((s) => s.backend).find(Boolean)
+    || null;
   let from = null;
   let src = null;
   if (args.from !== undefined) {
@@ -82,7 +108,34 @@ export function sessionNew() {
     if (src.state === 'closed') {
       die(`Source session "${from}" of "${address}" is closed — cannot be forked from it.`, 6);
     }
+    // Task #37 review: a forked session id is backend-owned — it must never be
+    // handed to a different backend. The fork's EFFECTIVE target backend is
+    // computed here — a restored profile's locally configured activation
+    // backend, else an explicit --backend, else the source's recorded backend —
+    // and the fork is refused unless it matches the source's recorded backend,
+    // before any lock, journal, budget reservation or backend call. (A restored
+    // profile configured for beta must not fork an alpha-owned session id into
+    // beta even with no explicit --backend; a stale/corrupted restored passport
+    // cannot steer the id cross-backend.) A source with no recorded backend
+    // also refuses: fail closed, never guess.
+    if (typeof src.backend !== 'string' || !src.backend) {
+      die(`Source session "${from}" of "${address}" has no recorded backend — refusing the fork: a backend-owned session id is never passed to an unverified backend. The source session is unchanged.`, 1);
+    }
+    const forkTargetBackend = restored ? activation.backend : (requestedBackend || src.backend);
+    if (forkTargetBackend !== src.backend) {
+      die(`Source session "${from}" of "${address}" is recorded on backend "${src.backend}", but this fork would run on "${forkTargetBackend}"${restored ? ' — the restored profile\'s locally configured backend' : requestedBackend ? ` (--backend "${requestedBackend}")` : ''} — refusing: a forked session id is never passed to a different backend. The source session is unchanged.`, 1);
+    }
   }
+  const backendName = restored ? activation.backend
+    : from ? src.backend
+    : memoryLaunch && !requestedBackend
+      ? (priorBackend(meta.sessions) || 'claude')
+      : (requestedBackend || 'claude');
+  resolveBackendModule(backendName);
+  const backendOpts = parseBackendOpts(process.argv.slice(3));
+  validateBackendOpts(backendName, backendOpts);
+  const policy = admitCallPolicy(backendName, address, readConfig()); // before any lock or billed work
+  assertRestrictionsEnforced(backendName, policy, backendOpts);
 
   const config = readConfig();
 
@@ -94,7 +147,9 @@ export function sessionNew() {
   let sourceLockMarkedOrphan = false; // round 15 (Finding 1): set when the SOURCE (--from) lock was flagged suspectedOrphan instead of released
   let out;
 
-  const message = from
+  const message = memoryLaunch
+    ? memoryMessage(address, meta, name)
+    : from
     ? `You have just been forked from your own session "${from}" into a new session "${name}" — same memory, separate path from this moment. Confirm with one short message.`
     : `You have just been woken in a brand-new session "${name}" (a fresh context, separate from your other sessions) under address ${address}, role: ${meta.role}. Confirm you're awake with one short message.`;
 
@@ -109,7 +164,10 @@ export function sessionNew() {
 
     const freshForTarget = readMeta(address);
     if (!freshForTarget) die(`Agent "${address}" disappeared while preparing this session.`, 1);
-    if (freshForTarget.state === 'retired') die(`Agent "${address}" is retired — cannot be woken.`, 6);
+    if (freshForTarget.state === 'retired' || (restored && freshForTarget.restored_portable_state === 'retired')) die(`Agent "${address}" is retired — cannot be woken.`, 6);
+    if (restored && (freshForTarget.restored_from_profile !== true || !freshForTarget.local_activation
+      || freshForTarget.local_activation.backend !== backendName
+      || freshForTarget.local_activation.model !== meta.model || freshForTarget.model !== meta.model)) die(`Restored profile "${address}" local configuration changed; refusing session new.`, 1);
 
     if (freshForTarget.sessions[name]) die(`Session "${name}" already exists on "${address}" — names are unique forever, even after close.`, 1);
     const freshCaseClash = caseInsensitiveNameClash(Object.keys(freshForTarget.sessions), name);
@@ -125,6 +183,17 @@ export function sessionNew() {
       if (freshSrc.state === 'closed') {
         die(`Source session "${from}" of "${address}" is closed — cannot be forked from it.`, 6);
       }
+      // Task #37 review: re-verified UNDER the source lock, after re-reading the
+      // passport: the fresh source still exists and is open (above) and its
+      // recorded backend is known and still matches the selected backendName —
+      // before any journal, budget or backend work. Fail closed if unknown or
+      // changed mid-flight; the source id is never passed cross-backend.
+      if (typeof freshSrc.backend !== 'string' || !freshSrc.backend) {
+        die(`Source session "${from}" of "${address}" no longer records a backend — refusing the fork. The source session is unchanged.`, 1);
+      }
+      if (freshSrc.backend !== backendName) {
+        die(`Source session "${from}" of "${address}" is recorded on backend "${freshSrc.backend}", not the selected "${backendName}" — refusing the fork: a forked session id is never passed to a different backend. The source session is unchanged.`, 1);
+      }
     }
 
     const jScope = { call: 'session-new', address, session: name, parent: meta.parent ?? null };
@@ -136,7 +205,10 @@ export function sessionNew() {
     const runId = runStart(address, { call: 'session-new', session: name });
     try {
 
-      out = sessionBackendCall(meta, message, { resumeSessionId: from ? freshSrc.id : undefined, fork: !!from, backendName, backendOpts, runId, policy });
+      const callMeta = restored ? { ...meta, model: meta.model } : meta;
+      // Task #37: only a --memory launch selects the constrained system prompt
+      // (backend-call/invoke.js); ordinary sends and session starts are unchanged.
+      out = sessionBackendCall(callMeta, message, { resumeSessionId: from ? freshSrc.id : undefined, fork: !!from, backendName, backendOpts, runId, policy, memoryLaunch });
     } finally {
 
       if (isOrphanSuspectResult(out)) {
@@ -197,6 +269,7 @@ export function sessionNew() {
       state: 'open',
     };
     if (from) sess.forked_from = from;
+    if (memoryLaunch) sess.memory_launch = true;
     sess.backend = backendName;
     if (Object.keys(backendOpts).length > 0) sess.backendOpts = backendOpts;
 
@@ -248,5 +321,5 @@ export function sessionNew() {
   }
   appendDialog(address, 'router', address, message, out.result);
   console.log(out.result);
-  console.error(`[session new: ${address}/${name}${from ? ` (forked from ${from})` : ''} | session: ${out.sessionId} | cost: $${(out.costUsd || 0).toFixed(4)}]`);
+  console.error(`[session new: ${address}/${name}${from ? ` (forked from ${from})` : ''}${memoryLaunch ? ' (fresh from file memory)' : ''} | session: ${out.sessionId} | cost: $${(out.costUsd || 0).toFixed(4)}]`);
 }

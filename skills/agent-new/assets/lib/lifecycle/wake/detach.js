@@ -14,6 +14,7 @@ import {
   newRunId, readRunDescriptor, writeRunDescriptor, updateRunDescriptor, removeRunDescriptor, validRunId,
 } from '../../foundation/state/runs.js';
 import { readMeta, readConfig, appendDialog, admitCallPolicy } from '../../coordination/meta.js';
+import { processFingerprint } from '../../coordination/locks-core.js';
 import { refuseIfCellGitOrphanSuspected } from '../../foundation/git.js';
 import { recordWakePrompt } from '../../work/prompts/record.js';
 import { collectSendRun, sendJsonDocument, jsonRequested, emitJson } from '../../views/json.js';
@@ -75,7 +76,7 @@ export function startDetachedRun({
   const runId = newRunId();
   writeRunDescriptor(runId, {
     schema: 1, run_id: runId, address, session, call, caller: caller?.agent ?? null,
-    state: 'starting', pid: null, started_at: new Date().toISOString(), ended_at: null, exit: null,
+    state: 'starting', pid: null, pid_fingerprint: null, started_at: new Date().toISOString(), ended_at: null, exit: null,
     brief: null, dispatched: null, extra, result: null, document: null, warnings: [], error: null,
   });
   const child = detachDeps.spawn(process.execPath, [ENGINE_ENTRY, ...childArgv(runId)], {
@@ -86,7 +87,8 @@ export function startDetachedRun({
     removeRunDescriptor(runId);
     die(`Could not start the detached child process for "${address}"; nothing was sent.`, 4);
   }
-  updateRunDescriptor(runId, (d) => ({ ...d, pid: child.pid }));
+  // The start-time fingerprint (null where the platform has none) lets `runs cancel` tell this child from a reused pid.
+  updateRunDescriptor(runId, (d) => ({ ...d, pid: child.pid, pid_fingerprint: processFingerprint(child.pid) ?? null }));
 
   const admission = waitForDescriptor(runId, (d) => d.state !== 'starting', waitBudget(30 * 1000));
   if (!admission) {
@@ -103,7 +105,7 @@ export function startDetachedRun({
   try {
     message = typeof dispatch === 'function' ? dispatch() : dispatch;
     brief = prompt && prompt.brief ? prompt.brief() : null;
-    if (prompt) recordWakePrompt(address, prompt, message, { enabled: readConfig().prompt_journal !== 'off', session });
+    if (prompt) recordWakePrompt(address, prompt, message, { enabled: true, session });
   } catch (error) {
     updateRunDescriptor(runId, (d) => ({ ...d, state: 'abort', error: error.message, exit: error instanceof EngineDie ? error.code : 1 }));
     throw error;
@@ -112,7 +114,7 @@ export function startDetachedRun({
 
   if (json) emitJson({ run_id: runId, address, session, status: 'started' });
   else console.log(`run ${runId} started on ${address}`);
-  return { run_id: runId, address, session };
+  return { run_id: runId, address, session, status: 'started' };
 }
 
 // Child side: wait for the starter's "go" (or its "abort"). Runs inside wake's message thunk,

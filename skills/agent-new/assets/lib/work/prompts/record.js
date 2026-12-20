@@ -6,7 +6,8 @@ import { basename, dirname, join } from 'node:path';
 import { resolveCaller } from '../../foundation/state.js';
 import { withCellMutex } from '../../coordination/locks-core.js';
 import { treePath } from './chain.js';
-import { localStamp, endpointName, promptSlug, slugOfBrief, promptFileName, promptDir } from './layout.js';
+import { localStamp, endpointName, promptSlug, slugOfBrief, promptFileName, promptDir, privatePromptDir } from './layout.js';
+import { readConfig } from '../../coordination/meta.js';
 
 const reasonOf = (e) => (e && e.message ? e.message : String(e));
 
@@ -59,9 +60,9 @@ export function freeName(dir, base) {
   }
 }
 
-function placeCopy(address, folder, base, makeContent) {
+function placeCopy(address, folder, base, makeContent, retention) {
   return withCellMutex(address, 'prompt journal', () => {
-    const dir = promptDir(address, folder);
+    const dir = retention === 'tracked' ? promptDir(address, folder) : privatePromptDir(address, folder);
     mkdirSync(dir, { recursive: true });
     const path = join(dir, freeName(dir, base));
     writeAtomic(path, makeContent([]));
@@ -73,9 +74,16 @@ function placeCopy(address, folder, base, makeContent) {
 // which differs only for an ASK_SIBLING consultation (origin = the child that sent `up`).
 // `chainOverride`: the explicit chain, for a message whose recipient is not a node (a root request sent to the user).
 // Returns { chain, placed, failures }, or null when recording is off or failed as a whole.
-export function recordPrompt({ kind, from = null, origin, to, session = 'main', text, slugText, brief = null, caller, delegatedBy = null, enabled = true, now = new Date(), chainOverride = null }) {
+export function recordPrompt({ kind, from = null, origin, to, session = 'main', text, slugText, brief = null, caller, delegatedBy = null, enabled = true, retention, now = new Date(), chainOverride = null }) {
   if (!enabled) return null;
   try {
+    const mode = retention ?? readConfig().prompt_retention;
+    if (mode === 'off') return null;
+    if (!['local', 'tracked'].includes(mode)) {
+      console.error(`[agent-tree] prompt journal: unknown retention mode ${JSON.stringify(mode)}; nothing recorded.`);
+      return null;
+    }
+
     const chain = chainOverride ?? treePath(origin === undefined ? from : origin, to);
     const local = localStamp(now);
     const slug = brief ? slugOfBrief(brief) : promptSlug(slugText ?? text);
@@ -89,7 +97,7 @@ export function recordPrompt({ kind, from = null, origin, to, session = 'main', 
     const failures = [];
     for (const node of chain) {
       try {
-        placed.push({ node, path: placeCopy(node, local.folder, base, makeContent) });
+        placed.push({ node, path: placeCopy(node, local.folder, base, makeContent, mode) });
       } catch (e) {
         failures.push({ node, reason: reasonOf(e) });
       }

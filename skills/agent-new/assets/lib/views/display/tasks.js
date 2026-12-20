@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, appendFileSync, existsSync, unlinkSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
+import { emitJson } from '../json.js';
 import {
   LIMIT_FIELDS,
   EngineDie, die, MutexTimeoutError,
@@ -7,6 +8,7 @@ import {
   args, sub,
   META_ROOT,
   isSafeShortName, assertValidAddress, assertValidName, caseInsensitiveNameClash, requireFlagValue,
+  resolveCaller, CALLER_ENV,
   tasksDir, tasksDoneDir,
   metaDir, dialogPath, lockPath, writeJsonAtomic,
 } from '../../foundation/state.js';
@@ -19,7 +21,7 @@ import {
   ensureJournalMigratedLocked, journalEntriesLocked, readCostJournalLocked, journalAppendLocked,
   nodeLedgerFromJournal, journalPath,
 } from '../../coordination/journal.js';
-import { commitCell, cellGitOrphanSuspected, cellGitOrphanActiveMarkerPaths, clearCellGitOrphanSuspected } from '../../foundation/git.js';
+import { commitCell, commitTaskCell, cellCommitsMode, cellGitOrphanSuspected, cellGitOrphanActiveMarkerPaths, clearCellGitOrphanSuspected, bindTaskFiles, taskTrackProblem, splitTrackRef, readTrackingStore, TASK_TRACK_LIMITS } from '../../foundation/git.js';
 import {
   TaskBriefCollision, TaskMutexBusy, withTaskMutex,
   writeTaskBriefLocked, composeBrief, listTaskBriefs, resolveTaskFile, assertNoOpenSlugClash,
@@ -27,17 +29,60 @@ import {
 import { sessionNew, sessionClose } from '../../lifecycle/session-lifecycle.js';
 
 let taskPathExists = existsSync;
+let taskReadStdin = () => readFileSync(0, 'utf8');
 
-export function setTaskDisplayDepsForTests({ existsSync: exists = existsSync } = {}) {
+export function setTaskDisplayDepsForTests({ existsSync: exists = existsSync, readStdin = null } = {}) {
   const previous = taskPathExists;
+  const previousStdin = taskReadStdin;
   taskPathExists = exists;
-  return () => { taskPathExists = previous; };
+  if (readStdin) taskReadStdin = readStdin;
+  return () => { taskPathExists = previous; taskReadStdin = previousStdin; };
 }
 
+// --track names cell-relative files bound to the opened task (cell_commits=task):
+// their changes, if unambiguous AND confirmed at close (--confirm <path>@<sha256>),
+// commit with this task at "task done".
 const TASK_USAGE = 'Usage: task list [address] [--json] '
-  + '| task open <address> --slug <slug> [--task-var k=v ...]   (brief body comes from stdin) '
+  + '| task open <address> --slug <slug> [--task-var k=v ...] [--track <cell-relative-file>]...   (brief body comes from stdin) '
   + '| task resolve <address> <brief-name-or-slug> '
-  + '| task done <address> <brief-name-or-slug>   (report comes from stdin)';
+  + '| task done <address> <brief-name-or-slug> [--confirm <cell-relative-file>@<sha256>]...   (report comes from stdin)';
+
+/// Repeatable --track <path> for `task open`, parsed the same way
+/// parseTaskVars is (scan argv, bypassing parseArgs — a repeatable flag whose
+/// values are free-form paths would collide with parseArgs' known-key set).
+function parseTaskTracks(argv) {
+  const out = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] !== '--track') continue;
+    const next = argv[i + 1];
+    if (next === undefined || next.startsWith('--')) die('--track requires a value: --track <cell-relative path>', 1);
+    out.push(next);
+    i++;
+  }
+  return out;
+}
+
+/// Repeatable `--confirm <path>@<sha256>` for `task done` (task mode), parsed
+/// the same way parseTaskTracks is. H7: a tracked file commits at close only
+/// when the close CONFIRMS its exact final bytes — the open-time hash proves
+/// only the baseline, so a manual owner edit after a clean-at-open bind is
+/// never committed without this explicit consent (and a deletion can never
+/// be confirmed at all). Duplicate paths are deduped when the hashes agree
+/// and refused when they differ.
+function parseTaskConfirms(argv) {
+  const out = {};
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] !== '--confirm') continue;
+    const next = argv[i + 1];
+    if (next === undefined || next.startsWith('--')) die('--confirm requires a value: --confirm <cell-relative path>@<sha256>', 1);
+    const { path, hash, problem } = splitTrackRef(next);
+    if (problem) die(`--confirm "${next}" refused: ${problem}`, 1);
+    if (out[path] !== undefined && out[path] !== hash) die(`--confirm "${next}" refused: the path is confirmed twice with different hashes`, 1);
+    out[path] = hash;
+    i++;
+  }
+  return out;
+}
 
 /// COLD: print the one open brief a name-or-fragment refers to, and
 /// nothing else.
@@ -82,8 +127,24 @@ function taskOpen() {
   if (meta.state === 'retired') die(`Agent "${address}" is retired — it cannot be woken, so a brief for it could never be dispatched or closed.`, 6);
   const slug = requireFlagValue('slug', '--slug requires a value: --slug <slug>');
   if (slug === undefined) die('task open requires --slug <slug>', 1);
-  const body = readFileSync(0, 'utf8').trim();
+  const body = taskReadStdin().trim();
   if (!body) die('refusing to open an empty brief — pipe the brief body on stdin', 1);
+  // Explicit binding for the close commit (cell_commits=task): each --track
+  // names a note/charter file the task may commit at close, IF its content
+  // changed since this open. Validated BEFORE the brief write, so a bad path
+  // dies with nothing written at all.
+  const trackedPaths = parseTaskTracks(process.argv);
+  // Binding is a task-mode feature only: under current/off the close is a
+  // whole-cell commit that needs no binding, and a recorded one would go
+  // stale. Refused BEFORE any write (brief, store, note).
+  if (trackedPaths.length && cellCommitsMode() !== 'task') die('--track applies only under cell_commits=task', 1);
+  // Counted AFTER dedupe: bindTaskFiles dedupes before its cap check, so 9
+  // repeats of one path are one bound file and must not die here.
+  if ([...new Set(trackedPaths)].length > TASK_TRACK_LIMITS.files) die(`at most ${TASK_TRACK_LIMITS.files} files can be tracked per task (--track is repeatable)`, 1);
+  for (const p of trackedPaths) {
+    const problem = taskTrackProblem(address, p);
+    if (problem) die(`--track "${p}" refused: ${problem}`, 1);
+  }
 
   let rel;
   try {
@@ -99,14 +160,35 @@ function taskOpen() {
     // seen, not just the identical HHMM name).
     rel = withTaskMutex(address, () => {
       assertNoOpenSlugClash(address, slug);
-      return writeTaskBriefLocked(address, slug, composeBrief(address, body, parseTaskVars(process.argv)));
+      const written = writeTaskBriefLocked(address, slug, composeBrief(address, body, parseTaskVars(process.argv)));
+      // Bind AFTER the brief write, under the same mutex: the recorded sha256
+      // must be taken once, atomically with the brief's birth, or a concurrent
+      // edit could slip between hash and open. If the binding itself fails on
+      // an fs error (the path checks above already ran), the brief EXISTS but
+      // tracking was NOT recorded — say so, loudly, before dying: the task
+      // will close brief-only (no tracked files) unless re-opened.
+      if (trackedPaths.length) {
+        try { bindTaskFiles(address, written.slice('tasks/'.length), trackedPaths); }
+        catch (e) { die(`task open: the brief ${written} was written, but file tracking was NOT recorded (${e.message}) — this task will close without committing tracked files.`, 1); }
+      }
+      return written;
     });
   } catch (e) {
     if (e instanceof TaskBriefCollision) die(e.message, 2);
     if (e instanceof TaskMutexBusy) die(e.message, 7);
     throw e;
   }
-  commitCell(address, `task open: ${rel.slice('tasks/'.length)}`);
+  // R1: in task mode `task open` commits NOTHING — the binding recorded above
+  // is the only effect; the commit happens once, at close, where provenance
+  // can actually be proven. current/off keep the whole-cell commitCell.
+  if (cellCommitsMode() === 'task' && trackedPaths.length) {
+    console.error(`[task open: ${address} | ${rel} | tracking ${trackedPaths.join(', ')} — their changes, if unambiguous, commit with this task at "task done" once the close confirms their final bytes (--confirm <path>@<sha256>)]`);
+  } else if (cellCommitsMode() === 'task') {
+    console.error(`[task open: ${address} | ${rel} | cell_commits=task: nothing commits now — changes land at task done (tracked files need --confirm at the close)]`);
+  }
+  if (cellCommitsMode() !== 'task') {
+    commitCell(address, `task open: ${rel.slice('tasks/'.length)}`);
+  }
   console.log(rel);
   console.error(`[task open: ${address} | ${rel} | 0 backend calls — dispatch with: send ${address} --task-file ${rel}]`);
 }
@@ -125,8 +207,38 @@ export function cmdTask() {
   // which sends the router hunting for briefs that were never the problem.
   if (!readMeta(address)) die(`Agent "${address}" not found.`, 3);
 
+  // H7: --confirm is a task-mode flag (mirroring the --track rule), refused
+  // BEFORE any write; under task mode each named path must be tracked by the
+  // CLOSING brief's own open binding (core() matches the hash against the
+  // CURRENT content), checked after resolveTaskFile names the brief — a
+  // hand-edited store entry cannot throw here, and another brief's tracked
+  // file cannot be confirmed by a close that is not its own.
+  const confirms = parseTaskConfirms(process.argv);
+  // Confirming file contents claims the tree owner's consent (H7): an agent
+  // caller (a parent confirming a child's task) may close plain — the close
+  // then reports every changed tracked file as unconfirmed — but never passes
+  // --confirm. Refused BEFORE the tracking-store pre-check and before any
+  // mutex or write, mirroring the dispatcher's owner-only refusals.
+  if (Object.keys(confirms).length) {
+    const caller = resolveCaller();
+    if (caller.agent) {
+      const how = caller.via === 'env' ? CALLER_ENV : 'its working directory';
+      die(`Refused: --confirm is owner-only — "${caller.agent}" is an agent (identified by ${how}) and cannot confirm file contents for a task commit. Close without --confirm; the tree owner confirms the final bytes.`, 1);
+    }
+  }
+  if (Object.keys(confirms).length && cellCommitsMode() !== 'task') die('--confirm applies only under cell_commits=task', 1);
+
   const name = resolveTaskFile(address, needle);
-  const report = readFileSync(0, 'utf8').trim();
+  if (Object.keys(confirms).length) {
+    const bound = readTrackingStore(address)[name];
+    const tracked = new Set(Array.isArray(bound)
+      ? bound.filter((e) => e && typeof e.path === 'string').map((e) => e.path) : []);
+    for (const p of Object.keys(confirms)) {
+      if (!tracked.has(p)) die(`--confirm "${p}" refused: no open task of this cell tracks "${p}"`, 1);
+    }
+  }
+
+  const report = taskReadStdin().trim();
   if (!report) die('refusing to close a task with an empty report — pipe the report on stdin', 1);
 
   // Same mutex as writeTaskBrief/appendTaskFollowup: a plain
@@ -136,6 +248,19 @@ export function cmdTask() {
   // file with no record of which state it was in. writeJsonAtomic makes
   // the report write itself crash-safe even if the process dies before
   // the rename runs.
+  // LOCK ORDER: withCellMutex's second argument is only a lock-FILE LABEL
+  // ('task', 'git') — there is ONE _cell.mutex and withMutexAt is not
+  // re-entrant. This close holds the cell mutex via withTaskMutex (label
+  // 'task'), so the commit joins that hold via cellMutexHeld: true instead of
+  // acquiring the same mutex again under the 'git' label — that inner
+  // acquisition would deadlock every close (MutexTimeoutError, exit 7). The
+  // commit still takes the git mutex inside the cell mutex, so the chain stays
+  // cell → git — the same order every commit uses, and nothing takes the task
+  // label inside the cell or git mutex, so it cannot invert.
+  // Holding the task mutex through the commit is what makes the binding
+  // read/remove and the spec build atomic with the move: a concurrent open of
+  // the same cell cannot bind a path this close is about to commit.
+  let outcome = null;
   try {
     withTaskMutex(address, () => {
       const src = join(tasksDir(address), name);
@@ -171,15 +296,65 @@ export function cmdTask() {
         writeJsonAtomic(src, `${body}\n\n---\n\n## Report (${stamp()})\n\n${report}\n`);
       }
       renameSync(src, dstPath);
+      // R5: the commit layer reports the truth — committed / empty / skipped /
+      // failed — instead of the caller assuming success. current/off keep the
+      // whole-cell commitCell and the historical stderr line, byte-for-byte.
+      if (cellCommitsMode() === 'task') {
+        outcome = commitTaskCell(address, `task done: ${name}`, { brief: name, cellMutexHeld: true, confirms });
+      } else {
+        commitCell(address, `task done: ${name}`, { cellMutexHeld: true });
+      }
     });
   } catch (e) {
     if (e instanceof TaskBriefCollision) die(e.message, 2);
     if (e instanceof TaskMutexBusy) die(e.message, 7);
     throw e;
   }
-  commitCell(address, `task done: ${name}`);
   console.log(`tasks/done/${name}`);
-  console.error(`[task done: ${address} | ${name} | committed to the project repository]`);
+  if (outcome) {
+    // Diagnostics shared by the committed and failed/skipped branches: what
+    // the close did NOT take, and why. These stay on disk either way.
+    const extras = [];
+    if (outcome.unboundDirty && outcome.unboundDirty.length) extras.push(`uncommitted, not bound to this task: ${outcome.unboundDirty.join(', ')}`);
+    for (const a of outcome.ambiguous || []) extras.push(`ambiguous, left for the owner: ${a.path} (${a.reason})`);
+    // H4: the contested bindings that stayed in the store — named so the owner
+    // knows the shared files are still uncommitted and why.
+    if (outcome.contested && outcome.contested.length) {
+      extras.push(`contested, kept uncommitted (close another task or commit by hand): ${outcome.contested.join(', ')}`);
+    }
+    // H7: changed tracked files the close could not confirm (no --confirm, a
+    // hash mismatch, or a deletion) are never committed; their retained
+    // bindings stay in the store unconfirmed.
+    for (const d of outcome.unconfirmedDetail || []) {
+      extras.push(`unconfirmed, left for the owner: ${d.path} (${d.reason})`);
+    }
+    if (outcome.unconfirmed && outcome.unconfirmed.length) {
+      extras.push(`unconfirmed by the close, kept uncommitted (commit by hand or re-bind in a new task): ${outcome.unconfirmed.join(', ')}`);
+    }
+    for (const u of outcome.unpublished || []) extras.push(`unpublishable, left for the owner: ${u.path} (${u.reason})`);
+    if (outcome.unchanged && outcome.unchanged.length) extras.push(`bound but unchanged since open: ${outcome.unchanged.join(', ')}`);
+    if (outcome.retried) extras.push(`retried pending commits: ${outcome.retried}`);
+    if (outcome.unaligned && outcome.unaligned.length) extras.push(`index not aligned for: ${outcome.unaligned.join(', ')} — see the diagnostics above`);
+    if (outcome.result === 'committed') {
+      // The wording derives from what the commit actually took: tracked files
+      // only ride along when the binding had changed ones (trackedCommitted).
+      const took = outcome.trackedCommitted ? 'brief, report and tracked files' : 'brief and report';
+      console.error(`[task done: ${address} | ${name} | committed (cell_commits=task: ${took})]`);
+    } else if (outcome.result === 'empty') {
+      console.error(`[task done: ${address} | ${name} | closed; nothing to commit]`);
+    } else if (outcome.undetermined) {
+      console.error(`[task done: ${address} | ${name} | publication unknown (${outcome.reason}) — not recorded for retry; inspect HEAD and the index before taking action]`);
+    } else if (outcome.pendingRecorded === true) {
+      console.error(`[task done: ${address} | ${name} | NOT committed (${outcome.reason}) — the change stays uncommitted on disk; the next task close of this cell retries it]`);
+    } else if (outcome.refused === true && /no commits yet/.test(outcome.reason)) {
+      console.error(`[task done: ${address} | ${name} | NOT committed (${outcome.reason}) — no retry intent could be recorded; the data stays uncommitted until the owner makes the repository's first commit]`);
+    } else {
+      console.error(`[task done: ${address} | ${name} | NOT committed (${outcome.reason}) — not recorded for retry; the data stays uncommitted — commit by hand]`);
+    }
+    extras.forEach((line) => console.error(`[task done: ${address} | ${line}]`));
+  } else {
+    console.error(`[task done: ${address} | ${name} | committed to the project repository]`);
+  }
 }
 
 /// COLD read of the call ledger — "did that dispatch finish?", answered
@@ -201,7 +376,7 @@ function taskList() {
     if (!readMeta(addr)) die(`Agent "${addr}" not found.`, 3);
     rows.push(...listTaskBriefs(addr));
   }
-  if (args.json) { console.log(JSON.stringify(rows, null, 2)); return; }
+  if (args.json) { emitJson({ scope: addressArg ?? null, briefs: rows }); return; }
   if (rows.length === 0) { console.log('(no task briefs yet)'); return; }
   const head = ['agent', 'brief', 'state', 'follow-ups'];
   const cells = rows.map((r) => [r.agent, r.brief, r.state, String(r.followups)]);

@@ -222,11 +222,14 @@ test('config set --cell-commits: a bad value is refused and off/current round-tr
   const env = { ...process.env };
   delete env.AGENT_TREE_CALLER; // an owner's shell, even when this test runs inside an agent
   const engine = (args) => spawnSync(process.execPath, [engineEntry, ...args, '--agents-root', agents, '--cwd', proj], { encoding: 'utf8', windowsHide: true, env });
+  mkdirSync(join(agents, '_meta'), { recursive: true });
+  writeFileSync(join(agents, '_meta', 'config.json'), JSON.stringify({ format_version: 6, prompt_retention: 'local' }) + '\n');
   const bad = engine(['config', 'set', '--cell-commits', 'sometimes']);
   assert.equal(bad.status, 1);
-  assert.match(bad.stderr, /--cell-commits takes current or off/);
+  assert.match(bad.stderr, /--cell-commits takes current, task or off/);
   assert.equal(engine(['config', 'set', '--cell-commits', 'off']).status, 0);
   assert.equal(JSON.parse(engine(['config', 'get']).stdout).cell_commits, 'off');
   assert.equal(engine(['config', 'set', '--cell-commits', 'current']).status, 0);
   assert.equal(JSON.parse(engine(['config', 'get']).stdout).cell_commits, 'current');
+  rmSync(join(agents, '_meta', 'config.json'), { force: true });
 });

@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, appendFileSync, existsSync, unlinkSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
+import { emitJson } from '../json.js';
 import {
   LIMIT_FIELDS,
   EngineDie, die, MutexTimeoutError,
@@ -30,7 +31,7 @@ export function cmdSession(subcommand = sub) {
   if (subcommand === 'list') return sessionList();
   if (subcommand === 'new') return sessionNew();
   if (subcommand === 'close') return sessionClose();
-  die('Usage: session list [address] | session new <address> <name> [--from <existing-session>] [--title "..."] [--backend <name>] [--backend-opt key=value] | session close <address> <name>', 1);
+  die('Usage: session list [address] | session new <address> <name> [--from <existing-session>] [--memory] [--title "..."] [--backend <name>] [--backend-opt key=value] | session close <address> <name>', 1);
 }
 
 // COLD read — zero backend calls; the ONLY mutation allowed here is
@@ -69,20 +70,23 @@ function sessionList() {
   });
   if (args.json) {
     // Built field-by-field so forked_from stays OMITTED when absent.
-    console.log(JSON.stringify(rows.map((r) => {
-      const o = {
-        agent: r.agent, session: r.session, title: r.title, state: r.state,
-        backend: r.backend,
-        calls: r.calls, cost_usd: r.cost_usd, last_used: r.last_used,
-      };
-      if (r.forked_from) o.forked_from = r.forked_from;
-      if (r.backend_opts) o.backend_opts = r.backend_opts;
-      o.lock = r.lock;
-      return o;
-    }), null, 2));
+    emitJson({
+      scope: addressArg ?? null,
+      sessions: rows.map((r) => {
+        const o = {
+          agent: r.agent, session: r.session, title: r.title, state: r.state,
+          backend: r.backend,
+          calls: r.calls, cost_usd: r.cost_usd, last_used: r.last_used,
+        };
+        if (r.forked_from) o.forked_from = r.forked_from;
+        if (r.backend_opts) o.backend_opts = r.backend_opts;
+        o.lock = r.lock;
+        return o;
+      }),
+    });
     return;
   }
-  if (rows.length === 0) { console.log('(no agents yet)'); return; }
+  if (rows.length === 0) { console.log('(no agents yet)'); return { scope: addressArg ?? null, sessions: [] }; }
   const fmtLastUsed = (iso) => (iso ? iso.replace('T', ' ').slice(0, 16) : '(never)');
   const head = ['agent', 'session', 'state', 'backend', 'calls', 'cost', 'last used'];
   const cells = rows.map((r) => [
@@ -91,6 +95,14 @@ function sessionList() {
   const w = head.map((h, i) => Math.max(h.length, ...cells.map((c) => c[i].length)));
   console.log(head.map((h, i) => h.padEnd(w[i])).join('  '));
   rows.forEach((r, i) => console.log(cells[i].map((v, j) => v.padEnd(w[j])).join('  ') + r._label));
+  // Schema-2 safe projection: known fields only; backend_opts (private
+  // backend invocation options) and lock process/run handles are excluded.
+  return { scope: addressArg ?? null, sessions: rows.map((r) => ({
+    agent: r.agent, session: r.session, title: r.title, state: r.state,
+    backend: r.backend, calls: r.calls, cost_usd: r.cost_usd, last_used: r.last_used,
+    ...(r.forked_from ? { forked_from: r.forked_from } : {}),
+    lock: r.lock ? { live: r.lock.live === true, stale: r.lock.stale === true } : null,
+  })) };
 }
 
 

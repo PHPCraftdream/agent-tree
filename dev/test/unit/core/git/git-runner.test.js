@@ -18,7 +18,7 @@ test('gitCell translates a supervisor report and pins automatic commits', () => 
   const oldSpawn = gitCellDeps.spawnSync;
   gitCellDeps.spawnSync = (_exe, args, options) => {
     const cfg = JSON.parse(options.env.AT_GIT_SUPERVISOR_CFG);
-    calls.push(cfg.args);
+    calls.push(cfg);
     writeFileSync(cfg.outPath, JSON.stringify({ pid: 42, status: 0, signal: null, stdout: 'ok', stderr: '', error: null, killConfirmed: true }));
     return { status: 0, signal: null, stderr: '' };
   };
@@ -26,9 +26,37 @@ test('gitCell translates a supervisor report and pins automatic commits', () => 
     const result = gitCell('a', ['commit', '-m', 'message']);
     assert.equal(result.status, 0);
     assert.equal(result.killConfirmed, true);
-    assert.deepEqual(calls[0].slice(0, 4), ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=']);
+    assert.deepEqual(calls[0].args.slice(0, 4), ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=']);
     // The author is the node, passed per invocation: the owner's repo config is never written.
-    assert.deepEqual(calls[0].slice(4, 8), ['-c', 'user.name=a', '-c', 'user.email=a@agent-tree.local']);
+    assert.deepEqual(calls[0].args.slice(4, 8), ['-c', 'user.name=a', '-c', 'user.email=a@agent-tree.local']);
+  } finally {
+    gitCellDeps.spawnSync = oldSpawn;
+  }
+});
+
+test('gitCell routes opts.stdin through cfg.stdin and pins commit-tree with the identity only', () => {
+  const cfgs = [];
+  const oldSpawn = gitCellDeps.spawnSync;
+  gitCellDeps.spawnSync = (_exe, _args, options) => {
+    const cfg = JSON.parse(options.env.AT_GIT_SUPERVISOR_CFG);
+    cfgs.push(cfg);
+    writeFileSync(cfg.outPath, JSON.stringify({ pid: 1, status: 0, signal: null, stdout: '', stderr: '', error: null }));
+    return { status: 0, signal: null, stderr: '' };
+  };
+  try {
+    // mktree's tree lines reach the child verbatim through the supervisor config.
+    gitCell('a', ['mktree', '-z'], { stdin: 'x' });
+    assert.equal(cfgs[0].stdin, 'x', 'opts.stdin travels as cfg.stdin');
+    // commit-tree carries ONLY the identity pin: it runs no hooks and never
+    // signs, so no gpgsign/hooksPath pins apply (mirrors runner.js exactly).
+    gitCell('a', ['commit-tree', 'tree-id', '-p', 'HEAD', '-m', 'm']);
+    assert.deepEqual(cfgs[1].args.slice(0, 4), ['-c', 'user.name=a', '-c', 'user.email=a@agent-tree.local']);
+    assert.equal(cfgs[1].args.includes('commit.gpgsign=false'), false);
+    assert.equal(cfgs[1].args.includes('core.hooksPath='), false);
+    // Any other command carries no pin at all and no stdin.
+    gitCell('a', ['status']);
+    assert.deepEqual(cfgs[2].args, ['status']);
+    assert.equal(cfgs[2].stdin, undefined);
   } finally {
     gitCellDeps.spawnSync = oldSpawn;
   }

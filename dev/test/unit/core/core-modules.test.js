@@ -4,9 +4,12 @@ import assert from 'node:assert/strict';
 import {
   parseArgs, parseNumberArg, parseBudgetArg, parseLimitFieldValue,
   parseBackendOpts, parseTaskVars, unsafeSegmentReason, isSafeShortName,
-  assertValidAddress, normalizeSlug, taskFileName, setBackendMalformed,
+  assertValidAddress, assertValidBirthAddress, normalizeSlug, taskFileName, setBackendMalformed,
   clearBackendMalformed, restoreBackendMalformedFlag,
+  CHILD_RESERVED_PATHS, reservedChildPathName, reservedRootPathName, childPathCollision,
+  existingAddressCollision,
 } from '../../../../skills/agent-new/assets/lib/foundation/state.js';
+import { collisionDiagnostic } from '../../../../skills/agent-new/assets/lib/views/cold/migrate.js';
 import { systemPrompt } from '../../../../skills/agent-new/assets/lib/foundation/backend-call.js';
 import {
   subtreeCost, subtreeHasUnknownCost, journalEntryTaints,
@@ -51,6 +54,50 @@ test('address and filename helpers enforce platform-safe names', () => {
   throwsCode(() => assertValidAddress('ok/_meta/no'), 1);
   assert.equal(normalizeSlug(' Fix me! '), 'fix-me');
   assert.match(taskFileName('unit test'), /^\d{4}-\d{2}-\d{2}-\d{4}-unit-test\.md$/);
+});
+
+test('parent-cell reserved child names are case- and Windows-insensitive while roots stay legal', () => {
+  assert.deepEqual([...CHILD_RESERVED_PATHS], ['charter.md', 'notes', 'tasks', 'prompts', 'preamble.md', 'node.json', '.git', '.gitignore', 'prompt-journal']);
+  for (const name of CHILD_RESERVED_PATHS) {
+    assert.equal(reservedChildPathName(name), name);
+    assert.equal(reservedChildPathName(name.toUpperCase()), name);
+    assert.equal(reservedChildPathName(`${name}.`), name);
+  }
+  assert.equal(reservedChildPathName('worker'), null);
+  assert.equal(childPathCollision('notes'), null, 'a root named notes is safe');
+  assert.equal(childPathCollision('notes/child'), null);
+  assert.deepEqual(childPathCollision('backend/notes'), { index: 1, parent: 'backend', segment: 'notes', reserved: 'notes' });
+  assert.deepEqual(childPathCollision('a/b/Charter.MD'), { index: 2, parent: 'a/b', segment: 'Charter.MD', reserved: 'charter.md' });
+  assert.deepEqual(childPathCollision('backend/worker'), null);
+  assert.deepEqual(childPathCollision('legacy/notes/worker'), { index: 1, parent: 'legacy', segment: 'notes', reserved: 'notes' }, 'a safe final name cannot bypass a collided ancestor');
+  assert.deepEqual(existingAddressCollision('legacy/notes/worker'), { index: 1, parent: 'legacy', segment: 'notes', reserved: 'notes' }, 'diagnosis reports the first collided ancestor');
+  assert.deepEqual(existingAddressCollision('CONFIG.JSON'), { index: 0, parent: '', segment: 'CONFIG.JSON', reserved: 'config.json' });
+  assert.deepEqual(existingAddressCollision('_META'), { index: 0, parent: '', segment: '_META', reserved: '_meta' });
+  assert.deepEqual(existingAddressCollision('.GIT'), { index: 0, parent: '', segment: '.GIT', reserved: '.git' });
+  assert.deepEqual(existingAddressCollision('a/_META'), { index: 1, parent: 'a', segment: '_META', reserved: '_meta' });
+  assert.equal(existingAddressCollision('notes'), null, 'safe root names are not diagnosed');
+  assert.equal(existingAddressCollision('.gitignore'), null);
+  assert.equal(collisionDiagnostic({ address: 'CONFIG.JSON', index: 0, reserved: 'config.json', segment: 'CONFIG.JSON' }).startsWith('root-name collision:'), true);
+  assert.equal(collisionDiagnostic({ address: 'x/_META', index: 1, reserved: '_meta', segment: '_META' }).startsWith('service-path collision:'), true);
+  assert.equal(collisionDiagnostic({ address: 'legacy/notes/worker', index: 1, parent: 'legacy', reserved: 'notes', segment: 'notes' }).includes('legacy/notes'), true);
+
+  assert.equal(reservedRootPathName('.GIT'), '.git');
+  assert.equal(reservedRootPathName('CONFIG.JSON'), 'config.json');
+  assert.equal(reservedRootPathName('.gitignore'), null);
+  // Read/path helpers stay case-sensitive/exact so legacy POSIX root cells remain readable.
+  for (const legacy of ['.git', '.GIT', 'CONFIG.JSON', 'Preamble.MD', '_META', 'a/_Meta', 'legacy/notes']) {
+    assert.doesNotThrow(() => assertValidAddress(legacy), legacy);
+  }
+  for (const bad of ['_meta', 'config.json', 'a/_meta']) {
+    throwsCode(() => assertValidAddress(bad), 1);
+  }
+  // Shared birth admission refuses the case-folded/Windows-aware collisions.
+  for (const bad of ['.git', '.GIT', 'CONFIG.JSON', 'Preamble.MD', '_meta', '_META', 'a/_Meta', 'backend/notes', 'legacy/notes', 'parent/prompt-journal', 'parent/Prompt-Journal']) {
+    throwsCode(() => assertValidBirthAddress(bad), 1);
+  }
+  for (const good of ['notes', 'tasks', 'prompts', 'prompt-journal', '_prompt-journal', 'charter.md', 'node.json', '.gitignore', 'legacy/worker', 'x/config.json']) {
+    assert.doesNotThrow(() => assertValidBirthAddress(good), good);
+  }
 });
 
 test('malformed backend state setters round-trip their safety signal', async () => {

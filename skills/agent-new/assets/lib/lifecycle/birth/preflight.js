@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   EngineDie, die, resolveBackendModule, validateBackendOpts, assertRestrictionsEnforced, charterPath, metaDir, engineHint,
+  assertValidBirthAddress,
 } from '../../foundation/state.js';
 import {
   readMeta, parentAddress, segCount, resolveLimit, readConfig, admitPolicyAtBirth,
@@ -34,6 +35,7 @@ export function fanoutRefusal(parent, count, fanoutMax) {
 // `deferEnforcement`: an area request skips only the owner-decided acknowledgement (the restrictive
 // keys the backend cannot enforce); the approval runs every check, with the owner's ack if given.
 export function preflightBirth({ address, backendName, backendOpts, forkFrom = null, policyArgv = [], deferEnforcement = false }) {
+  assertValidBirthAddress(address);
   if (readMeta(address)) die(`Agent "${address}" already exists.`, 1);
   const parent = parentAddress(address);
   const parentMeta = parent ? readMeta(parent) : null;
@@ -42,6 +44,20 @@ export function preflightBirth({ address, backendName, backendOpts, forkFrom = n
   // parent could never be reached from above, and only the birth's price would have shown it.
   if (parentMeta && parentMeta.state === 'retired') {
     die(`Refused: parent "${parent}" is retired — cannot be woken, so a child born under it could never reach it ("up" from "${address}" would always be refused). Create "${address}" under a live parent.`, 6);
+  }
+  // An imported restored parent may only pay for a child after the owner
+  // selected backend/model/limits locally (profile configure). Refused here —
+  // before any backend invocation — so a restored node can never spend money
+  // on a birth it was never locally admitted for.
+  if (parentMeta && parentMeta.restored_from_profile === true && parentMeta.restored_portable_state !== 'retired') {
+    const activation = parentMeta.local_activation;
+    const complete = activation && typeof activation.backend === 'string' && activation.backend
+      && typeof activation.model === 'string' && activation.model && parentMeta.model === activation.model
+      && Number.isInteger(activation.depth_max) && Number.isInteger(activation.fanout_max)
+      && typeof activation.budget_usd === 'number' && Number.isFinite(activation.budget_usd) && activation.budget_usd >= 0;
+    if (!complete) {
+      die(`Refused: parent "${parent}" is an imported restored profile with no local activation — a restored node cannot pay for a child until backend, model and limits are selected. Run "profile configure ${parent} --backend <name> --model <name> --depth-max N --fanout-max N --budget N" first.`, 6);
+    }
   }
   const config = readConfig();
   // depth: relative to the nearest ancestor (or session root) that pinned depth_max.

@@ -72,7 +72,7 @@ function config(extra) {
   meta.writeConfig({ depth_max: 4, fanout_max: 6, budget_usd: null, ...extra });
 }
 
-// Every prompt copy in a node's cell, as text.
+// Every prompt copy in a node's private journal, as text.
 function promptCopies(address) {
   const found = [];
   const walk = (dir) => {
@@ -83,7 +83,7 @@ function promptCopies(address) {
       else if (entry.name.endsWith('.md')) found.push(readFileSync(path, 'utf8'));
     }
   };
-  walk(join(agentsRoot, ...address.split('/'), 'prompts'));
+  walk(join(agentsRoot, '_meta', ...address.split('/'), 'prompt-journal'));
   return found;
 }
 
@@ -98,16 +98,17 @@ function bornBy(result) {
 const BORN = { isError: false, result: 'born', sessionId: 'born-session', costUsd: 0.5, costAvailable: true };
 
 test('the area commands are wired: flags, reach and the wake gate', () => {
-  assert.deepEqual(state.COMMAND_FLAGS.delegate.area, ['role', 'model', 'effort', 'from', 'reason', 'backend', 'backend-opt', 'json']);
-  assert.deepEqual(state.COMMAND_FLAGS.area.approve, ['model', 'effort', 'backend', 'backend-opt']);
-  assert.deepEqual(Object.keys(state.COMMAND_FLAGS.area).sort(), ['approve', 'list', 'refuse']);
+  assert.deepEqual(state.COMMAND_FLAGS.delegate.area, ['role', 'model', 'effort', 'from', 'reason', 'backend', 'backend-opt', 'json', 'handoff', 'topic', 'overview', 'boundaries', 'notes', 'operation']);
+  assert.deepEqual(state.COMMAND_FLAGS.area.approve, ['model', 'effort', 'backend', 'backend-opt', 'handoff']);
+  assert.deepEqual(Object.keys(state.COMMAND_FLAGS.area).sort(), ['approve', 'handoff', 'list', 'refuse', 'return']);
   assert.deepEqual(state.reachOf('delegate', 'area', { _: ['area', 'x/y'] }), { verb: 'delegate area', address: 'x/y', mode: 'strict' });
   assert.equal(state.reachOf('area', 'approve', { _: ['approve', 'x/y'] }).mode, 'strict');
   assert.equal(state.reachOf('area', 'list', { _: ['list'] }).mode, 'self');
   assert.equal(format.wakesANode('area', 'approve'), true);
   assert.equal(format.wakesANode('area', 'list'), false);
-  assert.equal(format.ENGINE_FORMAT_VERSION, 5);
-  assert.equal(format.MIGRATION_STEPS.at(-1).to, 5);
+  assert.equal(format.ENGINE_FORMAT_VERSION, 6);
+  assert.equal(format.MIGRATION_STEPS.at(-1).from, 5);
+  assert.equal(format.MIGRATION_STEPS.at(-1).to, 6);
   assert.equal(format.refuseWakeOnOldTree('area', 'list', { readFormat: () => 3, hasNodes: () => true }), undefined);
   assert.equal(exitOf(() => format.refuseWakeOnOldTree('area', 'approve', { readFormat: () => 3, hasNodes: () => true })).code, 1);
 });
@@ -397,7 +398,7 @@ test('area request --json: one document carrying the pending request, with the b
 });
 
 test('area request --json: a stderr line the request wrote (a copy that cannot be made) is kept in warnings', () => {
-  config({ depth_max: 4, fanout_max: 6 });
+  config({ depth_max: 4, fanout_max: 6, prompt_retention: 'tracked' });
   node('wrn');
   mkdirSync(join(agentsRoot, 'wrn'), { recursive: true });
   writeFileSync(join(agentsRoot, 'wrn', 'prompts'), 'a file where the prompts folder belongs');
@@ -406,4 +407,92 @@ test('area request --json: a stderr line the request wrote (a copy that cannot b
   const doc = JSON.parse(out);
   assert.equal(doc.exit, 5);
   assert.ok(doc.warnings.some((line) => /prompt journal: no copy written on wrn/.test(line)), JSON.stringify(doc.warnings));
+});
+
+test('new, delegate area and legacy area approval refuse reserved child names against populated memory', () => {
+  config({ depth_max: 4, fanout_max: 6 });
+  node('mem');
+  const memDir = join(agentsRoot, 'mem');
+  mkdirSync(join(memDir, 'notes'), { recursive: true });
+  writeFileSync(join(memDir, 'notes', 'keep.md'), 'precious notes');
+  mkdirSync(join(memDir, 'tasks'), { recursive: true });
+  writeFileSync(join(memDir, 'tasks', 'open.md'), 'open brief');
+  mkdirSync(join(memDir, 'prompts'), { recursive: true });
+  writeFileSync(join(memDir, 'prompts', 'keep.md'), 'prompt copy');
+  writeFileSync(join(memDir, 'charter.md'), '# contract');
+  writeFileSync(join(memDir, 'preamble.md'), 'Rule');
+  writeFileSync(join(memDir, 'node.json'), '{}');
+  mkdirSync(join(memDir, '.git'), { recursive: true });
+  writeFileSync(join(memDir, '.gitignore'), '*.tmp-*\n');
+  const promptCount = promptCopies('mem').length;
+  let calls = 0;
+  birth.setBirthDeps({ backendCall: () => { calls++; throw new Error('backend must not run'); } });
+  try {
+    for (const name of ['notes', 'TASKS', 'Prompts', 'Charter.MD', 'PREAMBLE.md', 'node.json', '.GIT', '.gitignore']) {
+      const spec = {
+        address: `mem/${name}`, role: 'x', model: 'claude-haiku-4-5', effort: 'low', forkFrom: null,
+        backendName: 'claude', backendOpts: {}, limits: {}, policyArgv: [],
+      };
+      assert.equal(exitOf(() => birth.birthNode(spec))?.code, 1, `new ${name}`);
+      setArgs(['area', `mem/${name}`], { role: 'x' });
+      assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('mem') }))?.code, 1, `delegate area ${name}`);
+    }
+    assert.equal(calls, 0, 'no backend ran');
+    assert.deepEqual(pendingOf('mem'), [], 'no request recorded');
+    assert.equal(promptCopies('mem').length, promptCount, 'no prompt copy written');
+    assert.equal(meta.readMeta('mem/notes'), null);
+    assert.equal(existsSync(join(agentsRoot, '_meta', 'mem', 'notes')), false, 'no meta dir for refused child');
+    assert.equal(readFileSync(join(memDir, 'notes', 'keep.md'), 'utf8'), 'precious notes');
+
+    meta.updateMeta('mem', (m) => {
+      m.pending_requests = [{
+        kind: 'area', address: 'mem/notes', role: 'legacy', model: 'claude-haiku-4-5', effort: 'low',
+        source: null, reason: 'legacy pending request', time: '2026-12-09T00:00:00.000Z', requester: 'mem',
+        backend: 'claude', backend_opts: {},
+      }];
+    });
+    setArgs(['approve', 'mem/notes']);
+    assert.equal(exitOf(() => decide.cmdArea({ caller: null }))?.code, 1, 'legacy approval refused');
+    assert.equal(pendingOf('mem').length, 1, 'legacy request stays pending');
+    assert.equal(meta.readMeta('mem/notes'), null);
+    assert.equal(existsSync(join(agentsRoot, '_meta', 'mem', 'notes')), false);
+    assert.equal(calls, 0);
+    assert.equal(readFileSync(join(memDir, 'notes', 'keep.md'), 'utf8'), 'precious notes');
+  } finally {
+    birth.setBirthDeps();
+  }
+});
+
+test('all birth routes refuse a safe child beneath a legacy collided ancestor', () => {
+  config({ depth_max: 4, fanout_max: 6 });
+  node('legacy');
+  node('legacy/notes');
+  let calls = 0;
+  birth.setBirthDeps({ backendCall: () => { calls++; throw new Error('must not call backend'); } });
+  try {
+    const spec = {
+      address: 'legacy/notes/worker', role: 'worker', model: 'claude-haiku-4-5', effort: 'low', forkFrom: null,
+      backendName: 'claude', backendOpts: {}, limits: {}, policyArgv: [],
+    };
+    assert.equal(exitOf(() => birth.birthNode(spec))?.code, 1, 'new');
+
+    setArgs(['area', 'legacy/notes/worker'], { role: 'worker' });
+    assert.equal(exitOf(() => request.cmdDelegateArea({ caller: AGENT('legacy/notes') }))?.code, 1, 'delegate area');
+    assert.deepEqual(pendingOf('legacy/notes'), [], 'delegate records no pending request');
+
+    meta.updateMeta('legacy/notes', (m) => {
+      m.pending_requests = [{
+        kind: 'area', address: 'legacy/notes/worker', role: 'worker', model: 'claude-haiku-4-5', effort: 'low',
+        source: null, reason: 'legacy pending request', time: '2026-12-09T00:00:00.000Z', requester: 'legacy/notes',
+        backend: 'claude', backend_opts: {},
+      }];
+    });
+    setArgs(['approve', 'legacy/notes/worker']);
+    assert.equal(exitOf(() => decide.cmdArea({ caller: null }))?.code, 1, 'area approve');
+    assert.equal(pendingOf('legacy/notes').length, 1, 'legacy request stays pending');
+    assert.equal(calls, 0, 'no backend calls');
+    assert.equal(meta.readMeta('legacy/notes/worker'), null, 'no worker passport');
+  } finally {
+    birth.setBirthDeps();
+  }
 });

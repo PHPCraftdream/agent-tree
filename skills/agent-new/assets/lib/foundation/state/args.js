@@ -9,7 +9,7 @@ export { EngineDie, die } from './errors.js';
 // so the import gate right after can use them instead of re-slicing
 // process.argv.
 export const command = process.argv[2];
-export const sub = process.argv[3]; // used only by `config <get|set>`, `limits approve`, `session <list|new|close>`, `contacts <add|remove|list>`
+export const sub = process.argv[3]; // used by config, limits, session, contacts and profile subcommands
 
 // Only for commands that can wake something — a cold read has no reason to
 // import third-party code. `session` alone is not a safe proxy for that:
@@ -48,10 +48,14 @@ export const CELL_MUTEX_STALE_MS = 2 * 60 * 1000;
 // null means "no cap" everywhere it's read — never treat as 0 (refuses every
 // call).
 // policy: tree-wide agent permissions (state/policy.js). Nodes may override per key at birth.
-// cell_commits: `current` commits each cell to the project repo's checked-out branch; `off` never touches it.
-// prompt_journal: `on` copies every prompt sent through the tree into each chain cell's prompts/ folder; `off` writes none.
-export const CONFIG_DEFAULTS = { depth_max: 4, fanout_max: 6, budget_usd: null, hand_worker: 'hl', policy: { ...POLICY_DEFAULTS }, cell_commits: 'current', prompt_journal: 'on' };
-export const CELL_COMMITS_VALUES = Object.freeze(['current', 'off']);
+// cell_commits: `current` commits each cell to the project repo's checked-out
+// branch; `task` defers per-turn commits to each task's close (scoped to that
+// task's own brief paths); `off` never touches git.
+// prompt_retention: `local` stores raw prompts under ignored _meta; `off` stores none;
+// `tracked` explicitly publishes raw prompts through ordinary cell commits.
+export const CONFIG_DEFAULTS = { depth_max: 4, fanout_max: 6, budget_usd: null, hand_worker: 'hl', policy: { ...POLICY_DEFAULTS }, cell_commits: 'current', prompt_retention: 'local' };
+export const CELL_COMMITS_VALUES = Object.freeze(['current', 'task', 'off']);
+export const PROMPT_RETENTION_VALUES = Object.freeze(['local', 'off', 'tracked']);
 export const PROMPT_JOURNAL_VALUES = Object.freeze(['on', 'off']);
 export const LIMIT_FIELDS = ['depth_max', 'fanout_max', 'budget_usd'];
 
@@ -191,21 +195,27 @@ export const COMMAND_FLAGS = {
   relay: ['to', 'session', 'json'],
   delegate: {
     task: ['task', 'task-var', 'session', 'json', 'detach', 'run-detached'],
-    area: ['role', 'model', 'effort', 'from', 'reason', 'backend', 'backend-opt', 'json'],
+    area: ['role', 'model', 'effort', 'from', 'reason', 'backend', 'backend-opt', 'json', 'handoff', 'topic', 'overview', 'boundaries', 'notes', 'operation'],
   },
   area: {
     list: ['json'],
-    approve: ['model', 'effort', 'backend', 'backend-opt'],
+    approve: ['model', 'effort', 'backend', 'backend-opt', 'handoff'],
     refuse: ['reason'],
+    // diagnose is a read-only diagnostics action; --json selects the schema-1 document.
+    handoff: ['reason', 'json'],
+    // #47: return accepts --json for every action (validateCommandFlags gates --json
+    // only for `area handoff` non-diagnose).
+    return: ['notes', 'operation', 'to', 'topic', 'reason', 'on-conflict', 'resolve', 'json'],
   },
   tree: ['json'],
+  specialist: { search: ['json'] },
   subtree: ['depth', 'knowledge', 'lines', 'json'],
   status: ['json'],
   log: ['n', 'json'],
   cost: { '': ['json'], unresolved: ['json'], acknowledge: ['cost', 'unknown-accepted'] },
   config: {
     get: [],
-    set: ['depth-max', 'fanout-max', 'budget', 'hand-worker', 'policy', 'cell-commits', 'prompt-journal'],
+    set: ['depth-max', 'fanout-max', 'budget', 'hand-worker', 'policy', 'cell-commits', 'prompt-retention', 'prompt-journal'],
   },
   contacts: {
     add: ['name', 'peer'],
@@ -225,22 +235,41 @@ export const COMMAND_FLAGS = {
   compact: ['session', 'backend-opt'],
   session: {
     list: ['json'],
-    new: ['from', 'title', 'backend', 'backend-opt'],
+    new: ['from', 'title', 'backend', 'backend-opt', 'memory'],
     close: [],
   },
   task: {
     list: ['json'],
-    open: ['slug', 'task-var'],
+    open: ['slug', 'task-var', 'track'],
     resolve: [],
-    done: [],
+    done: ['confirm'],
   },
   // A flat list on purpose: `runs <address>` must still reach a ledger of an address with no
   // passport (a failed birth), which a nested subcommand table would refuse. `--timeout` belongs to
   // `runs wait` only and is refused elsewhere by the dispatcher.
   runs: ['n', 'json', 'timeout'],
+  // `move` verbs as a per-verb table (preview read-only #45; apply/rollback #46, owner-only,
+  // they DO change the tree). `--resume` is a first-class flag of `move apply` ONLY; the
+  // dispatcher's validateCommandFlags refuses it on `move preview`/`move rollback` (and a
+  // dev/scripts/artifacts.js checkCommandTable run validates SKILL.md rows against this
+  // table, so a documented `move apply --resume` needs the verb-scoped entry).
+  move: {
+    preview: ['json'],
+    apply: ['json', 'resume'],
+    rollback: ['json'],
+  },
+  // Cold read of the safe-event journal (#41): --limit is 1..100 and --cursor is the
+  // opaque page cursor a previous page returned. Schema-2 only (--output-format json-v2).
+  events: ['limit', 'cursor'],
   migrate: ['check'],
+  profile: {
+    export: ['apply', 'confirm-root', 'dry-run'],
+    restore: ['check', 'apply', 'confirm-root'],
+    configure: ['backend', 'model', 'depth-max', 'fanout-max', 'budget'],
+    update: ['competencies', 'boundaries', 'json'],
+  },
 };
-export const GLOBAL_FLAGS = ['cwd', 'agents-root'];
+export const GLOBAL_FLAGS = ['cwd', 'agents-root', 'output-format'];
 
 // REPEATABLE, but parseArgs() keeps only the LAST value of a repeated flag —
 // routing through there would silently drop every pair but one. Reads raw

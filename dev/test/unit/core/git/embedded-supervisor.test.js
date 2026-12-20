@@ -21,7 +21,8 @@ function runSupervisor({ platform = 'win32', cfg = {}, spawnError = null, events
   git.stdout = new EventEmitter();
   git.stderr = new EventEmitter();
   git.stdin = new EventEmitter();
-  git.stdin.end = () => {};
+  let stdinEnd;
+  git.stdin.end = (bytes) => { stdinEnd = bytes; };
   let aliveIndex = 0;
   const fakeProcess = {
     platform,
@@ -70,8 +71,16 @@ function runSupervisor({ platform = 'win32', cfg = {}, spawnError = null, events
     if (event.type === 'close') git.emit('close', event.code, event.signal);
     if (event.type === 'timer') timers[event.index ?? 0]?.();
   }
-  return { reports, kills, timers, git, exitCode: fakeProcess.exitCode };
+  return { reports, kills, timers, git, stdinEnd, exitCode: fakeProcess.exitCode };
 }
+
+test('stdin routing: cfg.stdinB64 decodes to the EXACT bytes on git.stdin.end; plain cfg.stdin is utf8; none means empty EOF', () => {
+  const bin = runSupervisor({ cfg: { stdinB64: Buffer.from([0x00, 0xff, 0x61]).toString('base64') }, events: [{ type: 'close', code: 0, signal: null }] });
+  assert.ok(Buffer.isBuffer(bin.stdinEnd) && bin.stdinEnd.equals(Buffer.from([0x00, 0xff, 0x61])), 'binary-safe base64 decode');
+  const text = runSupervisor({ cfg: { stdin: 'tree lines' }, events: [{ type: 'close', code: 0, signal: null }] });
+  assert.ok(Buffer.isBuffer(text.stdinEnd) && text.stdinEnd.equals(Buffer.from('tree lines', 'utf8')));
+  assert.equal(runSupervisor({ events: [{ type: 'close', code: 0, signal: null }] }).stdinEnd, undefined);
+});
 
 test('embedded supervisor records normal close, spawn error, and output overflow', () => {
   const ok = runSupervisor({ events: [{ type: 'close', code: 0, signal: null }] });

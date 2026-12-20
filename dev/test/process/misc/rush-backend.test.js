@@ -7,14 +7,14 @@
 // only the grandchild they started (its pid comes from their own pidfile).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import * as rush from '../../../../skills/agent-new/assets/backends/rush.js';
 import { resetModelCache } from '../../../../skills/agent-new/assets/backends/rush/call.js';
 import { installFakeRush, fakeRushEnv } from '../../helpers/fake-rush.js';
-import { makeSandbox, runEngine, sessionListJson } from '../../helpers/backend-harness.js';
-import { trackPid, probePid, stopTrackedPid } from '../../helpers/process-cleanup.js';
+import { makeSandbox, removeSandbox, runEngine, sessionListJson } from '../../helpers/backend-harness.js';
+import { trackPid, probePid, stopTrackedPid, waitUntil } from '../../helpers/process-cleanup.js';
 
 const MODEL = 'openai-codex/gpt-6-luna';
 const POLICY = { agent_engine: 'deny', agent_push: 'deny', initiative: 'reactive' };
@@ -39,7 +39,7 @@ function fixture() {
         if (saved[k] === undefined) delete process.env[k];
         else process.env[k] = saved[k];
       }
-      rmSync(root, { recursive: true, force: true });
+      removeSandbox(root);
     },
   };
 }
@@ -170,7 +170,7 @@ test('timeout kills the whole tree: the grandchild is gone and the kill is confi
     assert.equal(out.orphanPossible, false, 'a confirmed tree kill is the explicit verdict');
     assert.equal(out.launchFailed, undefined);
     // A killed process stays visible to signal 0 until its parent or init reaps it: wait for that.
-    for (let i = 0; i < 100 && probePid(ref).alive; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    await waitUntil(() => !probePid(ref).alive);
     assert.equal(probePid(ref).alive, false, 'the grandchild did not survive the tree kill');
   } finally {
     // Owned grandchild only: a no-op when the kill worked, the cleanup if it did not.
@@ -246,7 +246,7 @@ function birthFixture() {
     sb, fake,
     cleanup() {
       sb.cleanup();
-      rmSync(fakeRoot, { recursive: true, force: true });
+      removeSandbox(fakeRoot);
     },
   };
 }

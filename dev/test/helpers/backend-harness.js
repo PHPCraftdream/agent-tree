@@ -53,7 +53,8 @@ export function call({ resumeSessionId, message }) {
 
 // A detached engine child can still be exiting while its sandbox is removed; Windows then answers EBUSY or
 // EPERM. Retry for up to half a minute instead of failing the test on a race that is not the test's subject.
-function removeSandbox(dir) {
+/** Remove a tree; retries EBUSY/EPERM/ENOTEMPTY for up to 30 s (an exiting child may still hold it). */
+export function removeSandbox(dir) {
   const busy = new Set(['EBUSY', 'EPERM', 'ENOTEMPTY']);
   for (let attempt = 0; ; attempt++) {
     try {
@@ -180,5 +181,5 @@ export function statusPassport(sandboxDir, address) {
 }
 
 export function sessionListJson(sandboxDir, address) {
-  return JSON.parse(runEngine(sandboxDir, ['session', 'list', address, '--json']).stdout);
+  return JSON.parse(runEngine(sandboxDir, ['session', 'list', address, '--json']).stdout).sessions;
 }

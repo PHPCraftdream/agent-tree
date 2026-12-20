@@ -1,13 +1,37 @@
 // `migrate` — upgrade the on-disk tree format. `--check` only reads.
 // Node locks are never taken over: a live one refuses the whole run (exit 7).
-import { args, die } from '../foundation/state.js';
-import { withConfigMutex } from '../coordination/locks-core.js';
+import { args, die, existingAddressCollision } from '../../foundation/state.js';
+import { walkMeta } from '../../coordination/meta.js';
+import { withConfigMutex } from '../../coordination/locks-core.js';
 import {
   ENGINE_FORMAT_VERSION, readTreeFormat, migrationPlan, runMigrationStep, treeAddresses, newerTreeMessage,
-} from '../coordination/format.js';
-import { lockEntriesReadOnly } from './locks-display.js';
+} from '../../coordination/format.js';
+import { lockEntriesReadOnly } from '../locks-display.js';
 
-// A row is live when it is not stale, or when it is a suspected-orphan lock
+// Read-only diagnosis of node addresses that already collide with a reserved
+// root/service path name or a parent cell's reserved physical path (a root
+// named CONFIG.JSON/_META/.GIT, or a node named notes under its parent, for
+// example). Nothing is renamed or changed; the report only names them.
+export function childPathCollisions() {
+  const found = [];
+  for (const address of walkMeta('', 'passport.json')) {
+    const collision = existingAddressCollision(address);
+    if (collision) found.push({ address, ...collision });
+  }
+  return found;
+}
+
+export function collisionDiagnostic(c) {
+  if (c.index === 0) {
+    return `root-name collision: node "${c.address}" uses reserved root name "${c.reserved}" (segment "${c.segment}") — read-only diagnosis; nothing was renamed or changed.`;
+  }
+  if (c.reserved === '_meta') {
+    return `service-path collision: node "${c.address}" uses reserved service path "_meta" (segment "${c.segment}") — read-only diagnosis; nothing was renamed or changed.`;
+  }
+  return `child-name collision: node "${c.address}" uses the parent cell's reserved path "${c.parent}/${c.reserved}" (segment "${c.segment}") — read-only diagnosis; nothing was renamed or changed.`;
+}
+
+
 // (stale is false there too). The cell-level git-suspected-orphan marker is
 // stale:true but still means a process may be mutating the cell's files.
 export function liveNodeLocks(addresses) {
@@ -50,7 +74,14 @@ export function cmdMigrate() {
     console.log(`tree format: ${tree}`);
     console.log(`engine format: ${ENGINE_FORMAT_VERSION}`);
     if (tree > ENGINE_FORMAT_VERSION) die(newerTreeMessage(tree), 1);
+    const collisions = childPathCollisions();
+    for (const c of collisions) console.log(collisionDiagnostic(c));
     if (tree === ENGINE_FORMAT_VERSION) {
+      if (collisions.length) {
+        const onlyChild = collisions.every((c) => c.index > 0 && c.reserved !== '_meta');
+        const kind = onlyChild ? 'child-name' : 'path-name';
+        die(`${kind} collision(s) found: ${collisions.length} existing node address(es) use a reserved root name, service path, or parent cell's reserved path — nothing was renamed or changed; move or rename them manually before creating more nodes.`, 1);
+      }
       console.log('up to date: no migration needed');
       return;
     }
@@ -61,6 +92,9 @@ export function cmdMigrate() {
   if (!result.steps.length) {
     console.log(`tree format is ${result.to} (engine ${ENGINE_FORMAT_VERSION}): nothing to migrate`);
     return;
+  }
+  if (result.steps.some((step) => step.from === 5 && step.to === 6)) {
+    console.error('Warning: format 5 -> 6 migration changes only _meta/config.json format_version; prompt files, other configuration settings, and Git history remain untouched. Old tracked prompt copies may already exist in Git.');
   }
   console.log(`migrated tree format ${result.from} -> ${result.to}: ${result.steps.map((step) => step.name).join('; ')}`);
 }

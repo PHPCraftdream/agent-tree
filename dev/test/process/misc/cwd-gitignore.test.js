@@ -8,7 +8,7 @@
 //   3. (static) all .gitignore writes go through the atomic helper.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, isAbsolute, relative as pathRelative, resolve as pathResolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -18,6 +18,21 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..'
 // The implementations live in foundation/git/repository.js, not a facade.
 const ENGINE_SRC = join(REPO_ROOT, 'skills', 'agent-new', 'assets', 'lib', 'foundation', 'git', 'repository.js');
 const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
+
+// Every path under `root` with its type and (for files) content, sorted; proves a diagnosis left the tree untouched.
+function snapshot(root) {
+  const rows = [];
+  const walk = (dir, prefix = '') => {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) { rows.push(`d:${rel}`); walk(full, rel); }
+      else rows.push(`f:${rel}:${readFileSync(full, 'utf8')}`);
+    }
+  };
+  walk(root);
+  return rows;
+}
 
 const RECORDER_STUB = `// test recorder stub: logs the addDir / agentsRootAbs the engine hands the backend
 import { appendFileSync } from 'node:fs';
@@ -125,6 +140,161 @@ describe('agent-tree runtime: --cwd resolution, gitignore, reserved root names',
     for (const [name, fnSrcText] of [['ensureProjectGitignore', ensure], ['ensureCellGitignore', cellIgnore]]) {
       assert.ok(!fnSrcText.includes('writeFileSync('), `${name} must not use plain writeFileSync`);
       assert.ok(fnSrcText.includes('writeJsonAtomic('), `${name} must write via writeJsonAtomic`);
+    }
+  });
+
+  it('populated parent-cell reserved paths refuse new, delegate area and legacy area approve before writes or backend calls', () => {
+    const sb = makeSandbox();
+    try {
+      const made = runEngine(sb.dir, ['new', 'backend', '--role', 'lead'], { stdin: 'brief' });
+      assert.equal(made.status, 0, plain(made.stderr));
+      const parentCell = join(sb.agentsRoot, 'backend');
+      mkdirSync(join(parentCell, 'notes'), { recursive: true });
+      writeFileSync(join(parentCell, 'notes', 'keep.md'), 'notes memory');
+      mkdirSync(join(parentCell, 'tasks'), { recursive: true });
+      writeFileSync(join(parentCell, 'tasks', 'open.md'), 'open brief');
+      mkdirSync(join(parentCell, 'prompts'), { recursive: true });
+      writeFileSync(join(parentCell, 'prompts', 'copy.md'), 'prompt copy');
+      writeFileSync(join(parentCell, 'preamble.md'), 'Rule');
+      writeFileSync(join(parentCell, 'node.json'), '{}');
+      mkdirSync(join(parentCell, '.git'), { recursive: true });
+      const startsBefore = readStubCalls(sb.dir).filter((x) => x.ev === 'start').length;
+      const passportPath = join(sb.agentsRoot, '_meta', 'backend', 'passport.json');
+
+      for (const name of ['notes', 'TASKS', 'Prompts', 'Charter.MD', 'PREAMBLE.md', 'node.json', '.GIT', '.gitignore']) {
+        const refused = runEngine(sb.dir, ['new', `backend/${name}`, '--role', 'x'], { stdin: 'brief' });
+        assert.equal(refused.status, 1, `${name}: ${plain(refused.stderr)}`);
+        assert.match(plain(refused.stderr), /reserved|collides/i, name);
+        assert.equal(existsSync(join(sb.agentsRoot, '_meta', 'backend', name, 'passport.json')), false, name);
+      }
+      assert.equal(readStubCalls(sb.dir).filter((x) => x.ev === 'start').length, startsBefore, 'new refused before billing');
+      assert.equal(JSON.parse(readFileSync(passportPath, 'utf8')).children.length, 0);
+
+      const asked = runEngine(sb.dir, ['delegate', 'area', 'backend/notes', '--role', 'x'], {
+        env: { AGENT_TREE_CALLER: 'backend' },
+      });
+      assert.equal(asked.status, 1, plain(asked.stderr));
+      assert.match(plain(asked.stderr), /reserved|collides/i);
+      assert.equal(JSON.parse(readFileSync(passportPath, 'utf8')).pending_requests.length, 0, 'delegate area recorded nothing');
+
+      const meta = JSON.parse(readFileSync(passportPath, 'utf8'));
+      meta.pending_requests = [{
+        kind: 'area', address: 'backend/notes', role: 'legacy', model: 'claude-haiku-4-5', effort: 'low',
+        source: null, reason: 'legacy pending', time: '2026-12-09T00:00:00.000Z', requester: 'backend',
+        backend: 'claude', backend_opts: {},
+      }];
+      writeFileSync(passportPath, JSON.stringify(meta, null, 2) + '\n');
+      const before = snapshot(sb.agentsRoot);
+      const approved = runEngine(sb.dir, ['area', 'approve', 'backend/notes']);
+      assert.equal(approved.status, 1, plain(approved.stderr));
+      assert.match(plain(approved.stderr), /reserved|collides/i);
+      assert.equal(JSON.parse(readFileSync(passportPath, 'utf8')).pending_requests.length, 1, 'legacy request stays pending');
+      assert.equal(existsSync(join(sb.agentsRoot, '_meta', 'backend', 'notes', 'passport.json')), false);
+      assert.equal(readStubCalls(sb.dir).filter((x) => x.ev === 'start').length, startsBefore, 'no backend invoked');
+      assert.equal(readFileSync(join(parentCell, 'notes', 'keep.md'), 'utf8'), 'notes memory');
+      assert.deepEqual(snapshot(sb.agentsRoot), before, 'refusal writes nothing');
+    } finally {
+      sb.cleanup();
+    }
+  });
+
+  it('safe reserved child names are still allowed as root names; root .git and case aliases are refused', () => {
+    const sb = makeSandbox();
+    try {
+      for (const name of ['notes', 'tasks', 'prompts', 'charter.md', 'node.json', '.gitignore']) {
+        const made = runEngine(sb.dir, ['new', name, '--role', 'root'], { stdin: 'brief' });
+        assert.equal(made.status, 0, `${name}: ${plain(made.stderr)}`);
+        assert.ok(existsSync(join(sb.agentsRoot, name, 'charter.md')), `${name} root cell exists`);
+      }
+      const starts = readStubCalls(sb.dir).filter((x) => x.ev === 'start').length;
+      // The engine's existing _meta/config.json is the physical service fixture;
+      // never create a case-alias directory beside it.
+      for (const name of ['.git', '.GIT', 'CONFIG.JSON', '_META']) {
+        const refused = runEngine(sb.dir, ['new', name, '--role', 'root'], { stdin: 'brief' });
+        assert.equal(refused.status, 1, `${name}: ${plain(refused.stderr)}`);
+        assert.match(plain(refused.stderr), /reserved/i, name);
+      }
+      assert.equal(readStubCalls(sb.dir).filter((x) => x.ev === 'start').length, starts, 'root refusals happen before billing');
+    } finally {
+      sb.cleanup();
+    }
+  });
+
+  it('diagnoses pre-existing collisions read-only and keeps unaffected nodes readable', () => {
+    const sb = makeSandbox();
+    try {
+      assert.equal(runEngine(sb.dir, ['new', 'backend', '--role', 'lead'], { stdin: 'brief' }).status, 0);
+      assert.equal(runEngine(sb.dir, ['new', 'backend/worker', '--role', 'worker'], { stdin: 'brief' }).status, 0);
+      const parentCell = join(sb.agentsRoot, 'backend');
+      writeFileSync(join(parentCell, 'notes', 'memory.md'), 'parent notes stay');
+      const legacyDir = join(sb.agentsRoot, '_meta', 'backend', 'notes');
+      mkdirSync(legacyDir, { recursive: true });
+      writeFileSync(join(legacyDir, 'passport.json'), JSON.stringify({
+        address: 'backend/notes', role: 'legacy notes', parent: 'backend', children: [], contacts: [],
+        pending_requests: [], state: 'live', limits: {}, born: '2026-12-01T00:00:00.000Z',
+        ledger: { calls: 0, cost_usd: 0, unknown_cost_calls: 0, last_cache_read_tokens: 0, failed_calls: 0 },
+        sessions: { main: {
+          id: 'legacy-session', title: 'main', backend: 'claude', created: '2026-12-01T00:00:00.000Z',
+          last_used: '2026-12-01T00:00:00.000Z', calls: 0, cost_usd: 0, unknown_cost_calls: 0,
+          last_cache_read_tokens: 0, failed_calls: 0, history: [], state: 'open',
+        } },
+      }, null, 2) + '\n');
+      const before = snapshot(sb.agentsRoot);
+      const checked = runEngine(sb.dir, ['migrate', '--check']);
+      assert.equal(checked.status, 1, plain(checked.stderr));
+      assert.match(plain(checked.stdout), /child-name collision: node "backend\/notes".*reserved path "backend\/notes"/);
+      assert.match(plain(checked.stderr), /child-name collision\(s\) found: 1/);
+      assert.deepEqual(snapshot(sb.agentsRoot), before, 'diagnosis mutated or renamed nothing');
+      assert.equal(readFileSync(join(parentCell, 'notes', 'memory.md'), 'utf8'), 'parent notes stay');
+
+      const listed = runEngine(sb.dir, ['tree']);
+      assert.equal(listed.status, 0, plain(listed.stderr));
+      assert.match(listed.stdout, /backend\/notes/);
+      assert.match(listed.stdout, /backend\/worker/);
+      assert.equal(runEngine(sb.dir, ['status', 'backend/worker']).status, 0, 'unaffected node stays readable');
+      assert.equal(runEngine(sb.dir, ['status', 'backend/notes']).status, 0, 'legacy node stays readable');
+    } finally {
+      sb.cleanup();
+    }
+  });
+
+  it('legacy POSIX case-sensitive root-name cells stay readable and are diagnosed read-only', { skip: process.platform === 'win32' ? 'case aliases cannot coexist on Windows' : false }, () => {
+    const sb = makeSandbox();
+    try {
+      assert.equal(runEngine(sb.dir, ['new', 'baseline', '--role', 'lead'], { stdin: 'brief' }).status, 0);
+      for (const address of ['CONFIG.JSON', '_META', '.GIT']) {
+        const metaDir = join(sb.agentsRoot, '_meta', address);
+        mkdirSync(metaDir, { recursive: true });
+        writeFileSync(join(metaDir, 'passport.json'), JSON.stringify({
+          address, role: `legacy ${address}`, parent: null, children: [], contacts: [],
+          pending_requests: [], state: 'live', limits: {}, born: '2026-12-01T00:00:00.000Z',
+          ledger: { calls: 0, cost_usd: 0, unknown_cost_calls: 0, last_cache_read_tokens: 0, failed_calls: 0 },
+          sessions: { main: {
+            id: `legacy-${address}`, title: 'main', backend: 'claude', created: '2026-12-01T00:00:00.000Z',
+            last_used: '2026-12-01T00:00:00.000Z', calls: 0, cost_usd: 0, unknown_cost_calls: 0,
+            last_cache_read_tokens: 0, failed_calls: 0, history: [], state: 'open',
+          } },
+        }, null, 2) + '\n');
+        mkdirSync(join(sb.agentsRoot, address), { recursive: true });
+        writeFileSync(join(sb.agentsRoot, address, 'charter.md'), `# ${address}\n`);
+      }
+      const before = snapshot(sb.agentsRoot);
+      const checked = runEngine(sb.dir, ['migrate', '--check']);
+      assert.equal(checked.status, 1, plain(checked.stderr));
+      for (const address of ['CONFIG.JSON', '_META', '.GIT']) {
+        assert.ok(plain(checked.stdout).includes(`root-name collision: node "${address}"`), plain(checked.stdout));
+      }
+      assert.match(plain(checked.stderr), /path-name collision\(s\) found: 3/);
+      assert.deepEqual(snapshot(sb.agentsRoot), before, 'diagnosis mutated or renamed nothing');
+
+      const listed = runEngine(sb.dir, ['tree']);
+      assert.equal(listed.status, 0, plain(listed.stderr));
+      for (const address of ['CONFIG.JSON', '_META', '.GIT']) {
+        assert.ok(plain(listed.stdout).includes(address), plain(listed.stdout));
+        assert.equal(runEngine(sb.dir, ['status', address]).status, 0, `${address} stays readable`);
+      }
+    } finally {
+      sb.cleanup();
     }
   });
 });

@@ -72,8 +72,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { makeSandbox, readStubCalls, runEngine } from '../../helpers/backend-harness.js';
-import { trackPid, probePid, stopTrackedPid } from '../../helpers/process-cleanup.js';
+import { makeSandbox, readStubCalls, removeSandbox, runEngine } from '../../helpers/backend-harness.js';
+import { readPidFile, trackPid, probePid, stopTrackedPid, waitUntil } from '../../helpers/process-cleanup.js';
 
 const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -117,23 +117,14 @@ function armSlowFilter(sb, address, pidfile) {
   };
 }
 
-async function waitForPidfile(pidfile) {
-  let pid = null;
-  for (let i = 0; i < 50 && !pid; i++) {
-    try { pid = Number(readFileSync(pidfile, 'utf8').trim()); } catch { /* not scheduled yet */ }
-    if (!pid) await sleep(100);
-  }
-  return pid;
+// null on timeout (10 s cap, shared helper).
+function waitForPidfile(pidfile) {
+  return readPidFile(pidfile, { cap: 10000 }).catch(() => null);
 }
 
 async function waitForDeath(ref) {
-  let gone = false;
   let lastProbe = 'alive';
-  for (let i = 0; i < 50 && !gone; i++) {
-    ({ lastProbe } = probePid(ref));
-    if (lastProbe === 'ESRCH') gone = true;
-    if (!gone) await sleep(100);
-  }
+  const gone = await waitUntil(() => { ({ lastProbe } = probePid(ref)); return lastProbe === 'ESRCH'; });
   return { gone, lastProbe };
 }
 
@@ -222,7 +213,7 @@ describe('agent-tree lib/git.js: taskkill resolution + kill-confirmation pipelin
         try { filterRef = trackPid(Number(readFileSync(pidfile, 'utf8').trim())); } catch { /* no fixture pid */ }
       }
       await stopTrackedPid(filterRef);
-      if (shimDir) rmSync(shimDir, { recursive: true, force: true });
+      if (shimDir) removeSandbox(shimDir);
       await cleanup(sb);
     }
   });

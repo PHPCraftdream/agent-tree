@@ -1,4 +1,4 @@
-// In-process tests for the tree format gate and `migrate` output (coordination/format.js, views/migrate.js).
+// In-process tests for the tree format gate and `migrate` output (coordination/format.js, views/cold/migrate.js).
 // They run the functions on a temporary tree (the fixture sets the tree root before the modules load).
 // The spawned-engine tests of the same behavior do not count for coverage, so these cover the rest.
 import { test } from 'node:test';
@@ -12,7 +12,7 @@ const root = sandbox('agent-tree-cover-format-');
 process.argv = [process.execPath, 'agent-tree', 'config', 'set', '--agents-root', root];
 const state = await import('../../../../skills/agent-new/assets/lib/foundation/state.js');
 const format = await import('../../../../skills/agent-new/assets/lib/coordination/format.js');
-const migrate = await import('../../../../skills/agent-new/assets/lib/views/migrate.js');
+const migrate = await import('../../../../skills/agent-new/assets/lib/views/cold/migrate.js');
 const config = await import('../../../../skills/agent-new/assets/lib/views/display/config.js');
 
 const TOP = format.ENGINE_FORMAT_VERSION;
@@ -173,6 +173,64 @@ test('cmdMigrate --check: a current tree is up to date; an older one names the s
   }
 });
 
+test('cmdMigrate --check diagnoses pre-existing child-name collisions read-only and leaves nodes readable', () => {
+  reset();
+  writeConfig({ format_version: TOP });
+  node('backend');
+  node('backend/notes');
+  node('backend/worker');
+  const configBefore = readFileSync(configPath, 'utf8');
+  const collidedBefore = readFileSync(join(metaRoot, 'backend', 'notes', 'passport.json'), 'utf8');
+  assert.deepEqual(migrate.childPathCollisions(), [
+    { address: 'backend/notes', index: 1, parent: 'backend', segment: 'notes', reserved: 'notes' },
+  ]);
+  state.args.check = true;
+  try {
+    const { out } = capture(() => assert.throws(
+      () => migrate.cmdMigrate(),
+      (e) => codeOf(1)(e) && /child-name collision\(s\) found: 1/.test(e.message),
+    ));
+    assert.ok(out.some((line) => /child-name collision: node "backend\/notes".*reserved path "backend\/notes"/.test(line)), out.join('\n'));
+    assert.equal(out.some((line) => /backend\/worker/.test(line)), false);
+  } finally {
+    delete state.args.check;
+  }
+  assert.equal(readFileSync(configPath, 'utf8'), configBefore, 'config untouched');
+  assert.equal(readFileSync(join(metaRoot, 'backend', 'notes', 'passport.json'), 'utf8'), collidedBefore, 'collided node not renamed or moved');
+  assert.equal(existsSync(join(metaRoot, 'backend', 'worker', 'passport.json')), true, 'unaffected node still readable');
+});
+
+test('cmdMigrate --check diagnoses nested collisions read-only and leaves legacy nodes readable', () => {
+  reset();
+  writeConfig({ format_version: TOP });
+  node('alpha');
+  node('alpha/notes');
+  node('alpha/worker');
+  assert.deepEqual(migrate.childPathCollisions(), [
+    { address: 'alpha/notes', index: 1, parent: 'alpha', segment: 'notes', reserved: 'notes' },
+  ]);
+  const before = {
+    config: readFileSync(configPath, 'utf8'),
+    collided: readFileSync(join(metaRoot, 'alpha', 'notes', 'passport.json'), 'utf8'),
+  };
+  state.args.check = true;
+  try {
+    const { out } = capture(() => assert.throws(
+      () => migrate.cmdMigrate(),
+      (e) => codeOf(1)(e) && /child-name collision\(s\) found: 1/.test(e.message),
+    ));
+    assert.ok(out.some((line) => /child-name collision: node "alpha\/notes".*reserved path "alpha\/notes"/.test(line)), out.join('\n'));
+    assert.equal(out.some((line) => /alpha\/worker/.test(line)), false, 'unaffected node not reported');
+  } finally {
+    delete state.args.check;
+  }
+  assert.equal(readFileSync(configPath, 'utf8'), before.config, 'config untouched');
+  assert.equal(readFileSync(join(metaRoot, 'alpha', 'notes', 'passport.json'), 'utf8'), before.collided, 'collided node remains readable');
+  assert.equal(state.passportPath('alpha/notes'), join(metaRoot, 'alpha', 'notes', 'passport.json'));
+  assert.doesNotThrow(() => state.assertValidAddress('alpha/notes'));
+  assert.equal(readFileSync(join(metaRoot, 'alpha', 'worker', 'passport.json'), 'utf8'), JSON.stringify({ address: 'alpha/worker', children: [], sessions: {} }) + '\n', 'unaffected node still readable');
+});
+
 test('cmdMigrate: a tree already at the engine format says so; an old tree with a node is migrated and reports the steps', () => {
   reset();
   writeConfig({ format_version: TOP });
@@ -207,9 +265,34 @@ test('config set: no setting is a usage error; a bad cell-commits or prompt-jour
   assert.throws(() => config.cmdConfig(), (e) => codeOf(1)(e) && /cell-commits/.test(e.message));
   delete state.args['cell-commits'];
   state.args['prompt-journal'] = 'maybe';
-  assert.throws(() => config.cmdConfig(), (e) => codeOf(1)(e) && /--prompt-journal takes on or off/.test(e.message));
+  assert.throws(() => config.cmdConfig(), (e) => codeOf(1)(e) && /--prompt-journal takes legacy on or off/.test(e.message));
   delete state.args['prompt-journal'];
   assert.deepEqual(readConfig(), { depth_max: 3 }, 'nothing written');
+});
+
+test('config set refuses every setting on format 5 with nodes without changing config bytes', () => {
+  for (const value of ['on', 'off']) {
+    reset();
+    writeConfig({ format_version: 5, prompt_journal: true, depth_max: 3 });
+    node('alpha');
+    const before = readFileSync(configPath);
+    state.args['prompt-journal'] = value;
+    assert.throws(() => config.cmdConfig(), (e) => codeOf(1)(e) && /requires an existing tree to be migrated to format 6 first/.test(e.message));
+    delete state.args['prompt-journal'];
+    assert.deepEqual(readFileSync(configPath), before, `legacy --prompt-journal ${value} leaves config byte-for-byte unchanged`);
+    assert.equal(existsSync(join(metaRoot, 'locks')), false, 'refusal does not persist a config mutex lock');
+  }
+});
+
+test('config set allows an empty tree, and its first birth stamps the current format', () => {
+  reset();
+  state.args['depth-max'] = '4';
+  capture(() => config.cmdConfig());
+  delete state.args['depth-max'];
+  assert.equal(readConfig().depth_max, 4);
+  assert.equal(format.treeHasNodes(), false);
+  format.stampFirstBirth('alpha');
+  assert.equal(readConfig().format_version, TOP);
 });
 
 test('config set: a valid set writes the settings and prints the resulting config', () => {
@@ -225,7 +308,8 @@ test('config set: a valid set writes the settings and prints the resulting confi
   const printed = JSON.parse(out.join('\n'));
   assert.equal(printed.depth_max, 5);
   assert.equal(printed.cell_commits, 'off');
-  assert.equal(printed.prompt_journal, 'off');
+  assert.equal(printed.prompt_retention, 'off');
+  assert.equal(Object.hasOwn(printed, 'prompt_journal'), false);
   assert.deepEqual(readConfig(), printed);
 });
 

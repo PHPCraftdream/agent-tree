@@ -82,6 +82,10 @@ const GIT_SUPERVISOR_SRC = [
   "let errLen = 0;",
   "const git = spawn(cfg.cmd, cfg.args, {",
   "  cwd: cfg.cwd,",
+  "  // opts.env (task path: GIT_INDEX_FILE on the prepared-index calls) is a",
+  "  // plain string map layered over the inherited environment — nothing else",
+  "  // may add or override variables.",
+  "  env: Object.assign({}, process.env, cfg.env || {}),",
   "  // POSIX: group leader, so kill(-pid) below reaches the whole tree.",
   "  // Windows doesn't need it: taskkill /T walks parent/child links directly.",
   "  detached: process.platform !== 'win32',",
@@ -98,7 +102,9 @@ const GIT_SUPERVISOR_SRC = [
   "  stderr.push(d);",
   "});",
   "git.stdin.on('error', () => {}); // EPIPE if git exits without draining stdin",
-  "git.stdin.end(); // gitCell's git calls are non-interactive — the empty-pipe EOF spawnSync always gave",
+  "const stdinBytes = cfg.stdinB64 !== undefined ? Buffer.from(cfg.stdinB64, 'base64') // exact bytes (hash-object --stdin)",
+  "  : (cfg.stdin === undefined ? undefined : Buffer.from(cfg.stdin, 'utf8')); // mktree's ASCII tree lines",
+  "git.stdin.end(stdinBytes); // empty EOF for every command without stdin input",
   "// A bare 'taskkill' resolves via PATH/cwd — cwd here is the CELL's own",
   "// writable directory, and Windows searches cwd before PATH, so a planted",
   "// no-op taskkill.exe there would win the search and fake a confirmed kill",
@@ -292,15 +298,26 @@ export function cellIdentityEmail(address) {
   return `${address.replace(/\//g, '.')}@agent-tree.local`;
 }
 
-export function gitCell(address, args) {
+export function gitCell(address, args, opts = {}) {
   // The engine's own COMMITS are pinned invocation-locally: never sign
   // (commit.gpgsign=false — no pinentry), never run user hooks
   // (core.hooksPath= — empty path, no pre-commit/commit-msg), author as the
   // node. A human committing by hand keeps whatever their repo config says;
-  // only these automatic bookkeeping commits are pinned.
-  const fullArgs = args[0] === 'commit'
-    ? ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=', '-c', `user.name=${address}`, '-c', `user.email=${cellIdentityEmail(address)}`, ...args]
-    : args;
+  // only these automatic bookkeeping commits are pinned. The task-path
+  // publisher commits with the PLUMBING command commit-tree (task-tree.js):
+  // it runs no hooks and never signs, but it honors user.* config the same
+  // way `git commit` does — so the same per-invocation identity pin travels
+  // with it. opts.stdin (optional, plain string) feeds the command's standard
+  // input through the supervisor config (cfg.stdin): the OTHER consumer is
+  // hash-object --stdin (task-tree.js), whose confirmed bytes travel base64
+  // in cfg.stdinB64 so arbitrary binary survives the JSON environment-
+  // variable round trip (mktree's input is a few short ASCII tree lines —
+  // never binary).
+  const identity = ['-c', `user.name=${address}`, '-c', `user.email=${cellIdentityEmail(address)}`];
+  const pin = args[0] === 'commit'
+    ? ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=', ...identity]
+    : args[0] === 'commit-tree' ? identity : [];
+  const fullArgs = [...pin, ...args];
   const cfg = {
     cmd: 'git',
     args: fullArgs,
@@ -308,6 +325,14 @@ export function gitCell(address, args) {
     timeout: GIT_CELL_TIMEOUT_MS,
     forceFinishMs: GIT_SUPERVISOR_FORCE_FINISH_MS,
     maxBuffer: 1024 * 1024, // spawnSync's own default, enforced inside the supervisor
+    stdin: typeof opts.stdin === 'string' ? opts.stdin : undefined, // mktree's tree lines (see above)
+    stdinB64: opts.stdinB64 ? Buffer.from(opts.stdinB64).toString('base64') : undefined, // hash-object --stdin bytes (see above)
+    // Plain string env map (opts.env) layered over process.env INSIDE the
+    // supervisor — used only for GIT_INDEX_FILE on the prepared-index
+    // prepare/verify calls (task-pending.js's commitTaskSnapshot). Never carries values.
+    env: opts.env && typeof opts.env === 'object'
+      ? Object.fromEntries(Object.entries(opts.env).filter(([, v]) => typeof v === 'string'))
+      : undefined,
     outPath: join(tmpdir(), `agent-tree-git-cell-${randomUUID()}.json`),
   };
   try {

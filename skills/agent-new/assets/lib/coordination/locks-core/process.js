@@ -138,6 +138,12 @@ function ownProcessStartTime() {
   return OWN_START_TIME; // string, or null when it could not be determined
 }
 
+// The start-time fingerprint of any pid: a string, null when no such process, undefined when this
+// platform cannot tell. `runs cancel` compares it with the one recorded at spawn before it signals.
+export function processFingerprint(pid) {
+  return processStartTimeUncached(pid);
+}
+
 // Every token the engine writes. Falls back to the v1 shape when this process
 // couldn't determine its own start time — checkers treat that like a
 // pre-upgrade v1 token (pure PID liveness), so an unsupported platform

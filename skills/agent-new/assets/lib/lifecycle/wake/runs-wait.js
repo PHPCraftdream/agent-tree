@@ -4,6 +4,7 @@
 import { die, sleepMs, refuseOutOfReach, engineHint } from '../../foundation/state.js';
 import { readRunDescriptor, validRunId, effectiveRunState } from '../../foundation/state/runs.js';
 import { emitJson } from '../../views/json.js';
+import { observeOutcome } from '../../foundation/backend-call/outcome.js';
 
 export const RUN_WAIT_DEFAULT_S = 90;
 export const RUN_WAIT_MAX_S = 600;
@@ -46,6 +47,22 @@ export function notFinishedMessage(runId, address, caller) {
 
 // Prints a finished run the way the foreground call would have, then dies with its exit code on failure.
 function emitFinished(d, json) {
+  const cancelled = d.state === 'failed' && d.document?.exit === 12;
+  const response = Boolean(d.document) && !cancelled;
+  const outcome = cancelled ? 'unknown' : d.state === 'done' ? 'success' : d.state === 'failed' && response ? 'failure_after_work' : 'unknown';
+  const costKnown = response && typeof d.document?.cost_usd === 'number';
+  // The stored answer is the designated caller-facing answer of the run
+  // (including a saved partial answer); it reaches the schema-2 result
+  // projection. Error prose, the session id, and the raw document stay out.
+  const answer = response && typeof d.document?.answer === 'string' && d.document.answer ? d.document.answer : null;
+  observeOutcome({ type: 'machine_outcome', document: {
+    outcome, reason_code: cancelled ? 'run_cancelled_cost_unknown' : d.state === 'done' ? 'run_completed' : d.state === 'failed' && !response ? 'run_result_unknown' : 'run_completed_failure',
+    exit_code: Number.isInteger(d.exit) ? d.exit : Number.isInteger(d.document?.exit) ? d.document.exit : d.state === 'done' ? 0 : 1,
+    work_started: response ? true : null, partial: false,
+    paid_stage: costKnown ? 'backend_completed_cost_known' : 'unknown',
+    ids: { run_id: d.run_id }, safe_next_action: outcome === 'success' || outcome === 'failure_after_work' ? 'none' : 'inspect_state_no_retry',
+    ...(answer ? { answer } : {}),
+  } });
   for (const line of d.warnings || []) console.error(line);
   if (json) {
     if (d.document) emitJson(d.document);
@@ -53,11 +70,15 @@ function emitFinished(d, json) {
     console.log(d.result ?? '');
   }
   if (d.state !== 'done') die(d.error ?? `run ${d.run_id} ${d.state}`, d.exit ?? 1);
+  return d.document;
 }
 
 function finish(d, state, json, caller) {
-  if (state === 'lost') die(lostRunMessage(d, caller), 4);
-  emitFinished(d, json);
+  if (state === 'lost') {
+    observeOutcome({ type: 'machine_outcome', document: { outcome: 'unknown', reason_code: 'run_lost', exit_code: 4, work_started: null, partial: false, paid_stage: 'unknown', ids: { run_id: d.run_id }, safe_next_action: 'inspect_state_no_retry' } });
+    die(lostRunMessage(d, caller), 4);
+  }
+  return emitFinished(d, json);
 }
 
 // Waits for the run to end, up to `timeoutS` seconds. Never stops the run.
@@ -69,7 +90,10 @@ export function cmdRunsWait({ runId, timeoutS = RUN_WAIT_DEFAULT_S, json = false
     const state = effectiveRunState(d);
     if (state !== 'running') return finish(d, state, json, caller);
     const elapsed = now() - started;
-    if (elapsed >= timeoutS * 1000) die(stillRunningMessage(runId, d.address, Math.floor(elapsed / 1000), caller), 10);
+    if (elapsed >= timeoutS * 1000) {
+      observeOutcome({ type: 'machine_outcome', document: { outcome: 'unknown', reason_code: 'run_still_running', exit_code: 10, work_started: null, partial: false, paid_stage: 'unknown', ids: { run_id: runId }, safe_next_action: 'inspect_state_no_retry' } });
+      die(stillRunningMessage(runId, d.address, Math.floor(elapsed / 1000), caller), 10);
+    }
     sleep(Math.min(POLL_MS, timeoutS * 1000 - elapsed));
   }
 }
@@ -79,6 +103,9 @@ export function cmdRunsResult({ runId, json = false, caller = null }) {
   if (!validRunId(runId)) die('Usage: runs result <run-id> [--json]', 1);
   const d = readRunForCaller(runId, caller, 'runs result');
   const state = effectiveRunState(d);
-  if (state === 'running') die(notFinishedMessage(runId, d.address, caller), 10);
+  if (state === 'running') {
+    observeOutcome({ type: 'machine_outcome', document: { outcome: 'unknown', reason_code: 'run_still_running', exit_code: 10, work_started: null, partial: false, paid_stage: 'unknown', ids: { run_id: runId }, safe_next_action: 'inspect_state_no_retry' } });
+    die(notFinishedMessage(runId, d.address, caller), 10);
+  }
   return finish(d, state, json, caller);
 }

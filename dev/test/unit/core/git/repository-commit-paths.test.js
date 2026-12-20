@@ -13,6 +13,14 @@ mkdirSync(agents, { recursive: true });
 process.argv = ['node', 'repository-commit-paths', 'status', '--agents-root', agents, '--cwd', proj];
 const git = await import('../../../../../skills/agent-new/assets/lib/foundation/git.js');
 const { repositoryDeps, commitCell, initCellGit, cellCommitsMode, resetGitNotes, clearCellGitOrphanSuspected } = git;
+const { samePath } = await import('../../../../../skills/agent-new/assets/lib/foundation/git/repository.js');
+
+test('samePath: separators and trailing slash normalize on any host; case folds only for win32', () => {
+  assert.equal(samePath('\\Dir\\A\\', '/dir/a', 'win32'), true);
+  assert.equal(samePath('/Dir/A', '/dir/a', 'linux'), false);
+  assert.equal(samePath('/x/a/', '/x/a', 'linux'), true);
+  assert.equal(samePath('/x/a', '/x/b', 'win32'), false);
+});
 
 const realGitCell = repositoryDeps.gitCell;
 const realRealpath = repositoryDeps.realpath;
@@ -70,7 +78,7 @@ test('an unknown cell_commits value counts as off, with one note', () => {
   let mode = null;
   const notes = captureNotes(() => { mode = cellCommitsMode(); });
   assert.equal(mode, 'off');
-  assert.match(notes[0], /cell_commits in .* is "maybe", not current or off/);
+  assert.match(notes[0], /cell_commits in .* is "maybe", not current, task or off/);
 });
 
 test('cell_commits off or current, and an absent value, read as themselves', () => {

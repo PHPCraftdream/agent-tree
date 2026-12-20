@@ -22,16 +22,34 @@ import {
 } from '../../coordination/journal.js';
 import { cellGitOrphanSuspected, commitCell, refuseIfCellGitOrphanSuspected } from '../../foundation/git.js';
 import { callBackend } from '../../foundation/backend-call.js';
+import { observeOutcome } from '../../foundation/backend-call/outcome.js';
 
 // `prompt` (optional): what the prompt journal records for this message; see work/prompts/record.js.
 // `options.runId`: the run id a detached child was given (wake/detach.js), so runStart books it.
+// A restored profile may only pay once the owner selected backend/model/limits
+// locally (profile configure). One shared gate for every paid wake path.
+function requireLocalActivation(address, meta, call) {
+  if (meta.restored_from_profile !== true) return;
+  const activation = meta.local_activation;
+  if (!activation || typeof activation.backend !== 'string' || !activation.backend
+    || typeof activation.model !== 'string' || !activation.model || meta.model !== activation.model
+    || !Number.isInteger(activation.depth_max) || !Number.isInteger(activation.fanout_max)
+    || typeof activation.budget_usd !== 'number' || !Number.isFinite(activation.budget_usd) || activation.budget_usd < 0) {
+    die(`Restored profile "${address}" has no complete local configuration; owner must run profile configure before ${call}.`, 1);
+  }
+}
+
 export function cmdSend(addressOverride, messageOverride, callKind = 'send', session = 'main', prompt = null, options = {}) {
   const address = addressOverride || args._[0];
   if (!address) die('Usage: send <address>   (message comes from stdin)', 1);
   const meta = readMeta(address);
-  if (!meta) die(`Agent "${address}" not found.`, 3);
+  if (!meta) {
+    observeOutcome({ type: 'admission_refusal', reason: 'target_not_found' });
+    die(`Agent "${address}" not found.`, 3);
+  }
 
-  if (meta.state === 'retired') die(`Agent "${address}" is retired — cannot be woken.`, 6);
+  if (meta.state === 'retired' || (meta.restored_from_profile === true && meta.restored_portable_state === 'retired')) die(`Agent "${address}" is retired — cannot be woken.`, 6);
+  requireLocalActivation(address, meta, 'send');
 
   assertValidName(session);
 
@@ -47,7 +65,8 @@ export function cmdSend(addressOverride, messageOverride, callKind = 'send', ses
 export function preflightSend(address, session) {
   const meta = readMeta(address);
   if (!meta) die(`Agent "${address}" not found.`, 3);
-  if (meta.state === 'retired') die(`Agent "${address}" is retired — cannot be woken.`, 6);
+  if (meta.state === 'retired' || (meta.restored_from_profile === true && meta.restored_portable_state === 'retired')) die(`Agent "${address}" is retired — cannot be woken.`, 6);
+  requireLocalActivation(address, meta, 'send');
   const sess = meta.sessions[session];
   if (!sess) dieNoSession(address, session);
   if (sess.state === 'closed') die(`Session "${session}" of "${address}" is closed — cannot be woken.`, 6);
@@ -134,6 +153,7 @@ export function consultPeer(askerAddress, targetAddress, label, question, callKi
 
     if (e instanceof PostCallBookkeepingError) throw e;
     if (!(e instanceof EngineDie) || !CONSULT_PARTIAL_ADMIT_CODES.has(e.code)) throw e;
+    observeOutcome({ type: 'partial_result' });
     return partialConsultResult(sOut, e, { askerAddress, targetAddress, label, session });
   }
 }
@@ -143,6 +163,8 @@ export function cmdUp(messageOverride) {
   if (!address) die('Usage: up <address>   (message comes from stdin)', 1);
   const meta = readMeta(address);
   if (!meta) die(`Agent "${address}" not found.`, 3);
+  if (meta.state === 'retired' || (meta.restored_from_profile === true && meta.restored_portable_state === 'retired')) die(`Agent "${address}" is retired — cannot be woken.`, 6);
+  requireLocalActivation(address, meta, 'up');
 
   const message = messageOverride !== undefined ? messageOverride : readFileSync(0, 'utf8').trim();
   if (!message) die('No message (stdin was empty).', 1);
@@ -216,7 +238,8 @@ export function cmdRelay(messageOverride) {
   const meta = readMeta(address);
   if (!meta) die(`Agent "${address}" not found.`, 3);
 
-  if (meta.state === 'retired') die(`Agent "${address}" is retired — cannot be woken.`, 6);
+  if (meta.state === 'retired' || (meta.restored_from_profile === true && meta.restored_portable_state === 'retired')) die(`Agent "${address}" is retired — cannot be woken.`, 6);
+  requireLocalActivation(address, meta, 'relay');
   const toName = String(args.to);
   const contacts = meta.contacts || [];
 

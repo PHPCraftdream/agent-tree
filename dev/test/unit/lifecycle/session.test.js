@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, unlinkSync } from 'node:fs';
+import { mkdirSync, writeFileSync, unlinkSync, readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { sandbox, useAgentsRoot } from '../../helpers/lifecycle/fixture.js';
 
 useAgentsRoot(sandbox());
@@ -10,6 +11,52 @@ const state = await import('../../../../skills/agent-new/assets/lib/foundation/s
 const meta = await import('../../../../skills/agent-new/assets/lib/coordination/meta.js?session-meta-unit');
 const git = await import('../../../../skills/agent-new/assets/lib/foundation/git.js?session-git-unit');
 const locks = await import('../../../../skills/agent-new/assets/lib/coordination/locks-core.js?session-locks-unit');
+
+test('retire rollback preserves exact prior bytes, absence, and foreign same-role replacement without passport writes/commits', () => {
+  const address = 'retire-profile-rollback'; const cell = state.cellDir(address);
+  mkdirSync(cell, { recursive: true });
+  meta.writeMeta(address, { address, role: 't', parent: null, children: [], contacts: [], ledger: {}, sessions: { main: { id: 'm', state: 'open', calls: 0, cost_usd: 0 } } });
+  const passportPath = join(state.metaDir(address), 'passport.json'); const passportBytes = readFileSync(passportPath);
+  const profilePath = join(cell, 'node.json'); const priorBytes = Buffer.from('{"schema_version":1,"id":"12345678-1234-4234-8234-123456789abc","role":"t","state":"active"}\n');
+  const previousArgs = state.args._; let commits = 0;
+  const failUpdate = () => { throw new Error('injected passport failure'); };
+  try {
+    state.args._ = [address]; lifecycle.setRetireDeps({ updatePassport: failUpdate, commit: () => { commits++; } });
+    writeFileSync(profilePath, priorBytes);
+    assert.throws(() => lifecycle.cmdRetire(), /injected passport failure/);
+    assert.deepEqual(readFileSync(profilePath), priorBytes);
+    assert.deepEqual(readFileSync(passportPath), passportBytes);
+    unlinkSync(profilePath);
+    assert.throws(() => lifecycle.cmdRetire(), /injected passport failure/);
+    assert.equal(existsSync(profilePath), false);
+    assert.deepEqual(readFileSync(passportPath), passportBytes);
+    const foreign = Buffer.from('{"schema_version":1,"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","role":"t","state":"active"}\n');
+    lifecycle.setRetireDeps({ updatePassport: () => { writeFileSync(profilePath, foreign); failUpdate(); }, commit: () => { commits++; } });
+    assert.throws(() => lifecycle.cmdRetire(), /injected passport failure/);
+    assert.deepEqual(readFileSync(profilePath), foreign);
+    assert.deepEqual(readFileSync(passportPath), passportBytes);
+    assert.equal(meta.readMeta(address).state, undefined);
+    assert.equal(commits, 0);
+  } finally { lifecycle.setRetireDeps(); state.args._ = previousArgs; }
+});
+
+test('retirement commits only after passport update succeeds and reset restores defaults', () => {
+  const address = 'retire-commit-hook';
+  meta.writeMeta(address, {
+    address, role: 't', parent: null, children: [], contacts: [], ledger: {},
+    sessions: { main: { id: 'm', state: 'open', calls: 0, cost_usd: 0 } },
+  });
+  const previous = state.args._;
+  let commits = 0;
+  try {
+    state.args._ = [address];
+    lifecycle.setRetireDeps({ commit: (target, message) => { assert.equal(target, address); assert.match(message, /retired/); commits++; } });
+    lifecycle.cmdRetire();
+    assert.equal(meta.readMeta(address).state, 'retired');
+    assert.equal(commits, 1);
+  } finally { lifecycle.setRetireDeps(); state.args._ = previous; }
+});
+
 
 test('session lifecycle facade exports every transition', () => {
   assert.equal(typeof lifecycle.cmdRetire, 'function');
@@ -40,6 +87,9 @@ test('session close and retire enforce lifecycle invariants', () => {
     state.args._ = [address];
     lifecycle.cmdRetire();
     assert.equal(meta.readMeta(address).state, 'retired');
+    assert.equal(JSON.parse(readFileSync(join(state.cellDir(address), 'node.json'), 'utf8')).state, 'retired');
+    assert.equal(JSON.parse(readFileSync(join(state.metaDir(address), 'passport.json'), 'utf8')).node_id,
+      JSON.parse(readFileSync(join(state.cellDir(address), 'node.json'), 'utf8')).id);
   } finally {
     state.args._ = previous;
   }
@@ -59,7 +109,7 @@ test('session new creates a real session with an injected backend', () => {
   const address = 'session-new-direct';
   meta.writeMeta(address, {
     address, role: 't', parent: null, children: [], contacts: [], ledger: {},
-    sessions: { main: { id: 'main-id', state: 'open', calls: 0, cost_usd: 0 } },
+    sessions: { main: { id: 'main-id', state: 'open', calls: 0, cost_usd: 0, backend: 'claude' } },
   });
   mkdirSync(state.cellDir(address), { recursive: true });
   const oldArgs = state.args._;
@@ -276,7 +326,7 @@ test('session fork rechecks a source that closes after admission', () => {
   const address = 'session-source-recheck';
   meta.writeMeta(address, {
     address, role: 't', parent: null, children: [], contacts: [], ledger: {},
-    sessions: { main: { id: 'm', state: 'open', calls: 0, cost_usd: 0 } },
+    sessions: { main: { id: 'm', state: 'open', calls: 0, cost_usd: 0, backend: 'claude' } },
   });
   const previous = state.args._;
   const previousFrom = state.args.from;
@@ -306,7 +356,7 @@ test('session fork marks both target and source locks when backend may outlive t
   const address = 'session-fork-orphan';
   meta.writeMeta(address, {
     address, role: 't', parent: null, children: [], contacts: [], ledger: {},
-    sessions: { main: { id: 'm', state: 'open', calls: 0, cost_usd: 0 } },
+    sessions: { main: { id: 'm', state: 'open', calls: 0, cost_usd: 0, backend: 'claude' } },
   });
   const previous = state.args._;
   const previousFrom = state.args.from;

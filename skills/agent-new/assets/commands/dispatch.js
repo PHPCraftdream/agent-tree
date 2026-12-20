@@ -2,15 +2,21 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   EngineDie, die, command as processCommand, sub as processSub, args as processArgs,
-  COMMAND_FLAGS, GLOBAL_FLAGS, parseTaskVars,
+  COMMAND_FLAGS, GLOBAL_FLAGS, parseTaskVars, AGENTS_ROOT,
   isSafeShortName, assertValidName, requireFlagValue, resolveSessionFlag,
   tasksDir, tasksDoneDir, resolveCaller, refuseAgentOwnerCommand,
   reachOf, refuseOutOfReach, refuseOnOwnChain, engineHint,
 } from '../lib/foundation/state.js';
 import { readMeta, appendDialog } from '../lib/coordination/meta.js';
+import { appendEvent } from '../lib/events/capture.js';
 import { checkTreeFormat, refuseWakeOnOldTree } from '../lib/coordination/format.js';
 import { treePath } from '../lib/work/prompts/chain.js';
-import { cmdMigrate } from '../lib/views/migrate.js';
+import { cmdMigrate } from '../lib/views/cold/migrate.js';
+import { cmdProfile } from '../lib/work/profile-export.js';
+import { cmdProfileRestore } from '../lib/work/profile-restore.js';
+import { cmdProfileConfigure } from '../lib/work/profile-configure.js';
+import { cmdProfileUpdate } from '../lib/work/profiles/profile-update.js';
+import { specialistSearch } from '../lib/views/cold/specialist.js';
 import {
   TaskBriefCollision, TaskMutexBusy, withTaskMutex,
   writeTaskBrief, composeBrief, appendTaskFollowup, resolveTaskFile, assertNoOpenSlugClash,
@@ -18,11 +24,19 @@ import {
 import { setDispatchedBrief, cmdSend, preflightSend, printSendResult, cmdUp, cmdRelay, setOutcomeSink } from '../lib/lifecycle/wake.js';
 import { startDetachedRun, runDetachedChild, detachRequested } from '../lib/lifecycle/wake/detach.js';
 import { cmdRunsWait, cmdRunsResult, timeoutFromFlag } from '../lib/lifecycle/wake/runs-wait.js';
+import { cmdRunsCancel } from '../lib/lifecycle/wake/runs-cancel.js';
 import { jsonRequested, runSendJson, parseAsks } from '../lib/views/json.js';
+import { dispatchOutputFormat } from '../lib/foundation/backend-call/json-v2.js';
 import { cmdNew } from '../lib/lifecycle/birth.js';
 import { cmdDelegateArea } from '../lib/lifecycle/area/request.js';
 import { cmdArea } from '../lib/lifecycle/area/decide.js';
 import { cmdAreaList } from '../lib/lifecycle/area/list.js';
+import { cmdAreaHandoff } from '../lib/lifecycle/area/handoff.js';
+import { cmdAreaReturn } from '../lib/area-return/commands.js';
+import { cmdHandoffDiagnose } from '../lib/views/cold/diagnose.js';
+import { cmdMovePreview } from '../lib/views/cold/move-preview.js';
+import { cmdMoveApply, cmdMoveRollback } from '../lib/views/cold/move-apply.js';
+import { cmdEvents } from '../lib/events/view.js';
 import { cmdRetire, cmdCompact } from '../lib/lifecycle/session-lifecycle.js';
 import {
   cmdTree, cmdSubtree, cmdStatus, cmdLog, cmdCost, cmdCostAcknowledge, cmdCostUnresolved,
@@ -33,19 +47,33 @@ const readStdin = () => readFileSync(0, 'utf8').trim();
 
 export const defaultDispatchDeps = Object.freeze({
   readStdin, readMeta, appendDialog, setDispatchedBrief, cmdSend, preflightSend,
-  printSendResult, cmdNew, cmdDelegateArea, cmdArea, cmdAreaList, cmdUp, cmdRelay, cmdTree, cmdSubtree, cmdStatus, cmdLog, cmdCost,
+  printSendResult, cmdNew, cmdDelegateArea, cmdArea, cmdAreaHandoff, cmdAreaList, cmdAreaReturn, cmdUp, cmdRelay, cmdTree, cmdSubtree, cmdStatus, cmdLog, cmdCost,
   cmdCostAcknowledge, cmdCostUnresolved, cmdConfig, cmdRequestLimit, cmdLimits,
-  cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns, cmdRetire, cmdCompact, cmdMigrate,
+  cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns, cmdEvents, cmdRetire, cmdCompact, cmdMigrate, cmdProfile, cmdSpecialist: specialistSearch,
+  cmdHandoffDiagnose,
+  cmdMovePreview,
+  cmdMoveApply,
+  cmdMoveRollback,
   writeError: (...parts) => console.error(...parts),
+  eventsAppend: appendEvent,
   assertValidName, requireFlagValue, resolveSessionFlag, parseTaskVars,
   isSafeShortName, tasksDir, tasksDoneDir, withTaskMutex, writeTaskBrief,
   composeBrief, appendTaskFollowup, resolveTaskFile, assertNoOpenSlugClash,
 });
 
+// Safe-event capture (#41): a task assignment (which caller, which node, which brief file)
+// is journaled best-effort AFTER the brief was successfully written/read — never for a
+// dispatch that died before the brief existed. appendEvent never throws and never reruns
+// the operation, so a journaling failure can neither fail the dispatch nor invite a retry.
+function noteTaskAssigned(deps, caller, address, brief) {
+  try { deps.eventsAppend('task_assigned', { from: caller?.agent ?? null, to: address, brief, status: 'assigned' }); } catch { /* best-effort */ }
+}
+
 function taskFlagError(flags, commandName, subName, dieFn) {
-  const subject = typeof subName === 'string' && subName.startsWith('--')
+  const flagLike = typeof subName === 'string' && subName.startsWith('--');
+  const subject = flagLike && Object.prototype.hasOwnProperty.call(flags, '')
     ? `Unknown flag "${subName}"`
-    : `Unknown subcommand "${subName ?? '(missing)'}"`;
+    : `Unknown subcommand "${flagLike ? '(missing)' : subName ?? '(missing)'}"`;
   dieFn(`${subject} for "${commandName}".`
     + ` Allowed: ${Object.keys(flags).map((s) => (s ? `${commandName} ${s}` : commandName)).join(', ')}.`, 1);
 }
@@ -72,6 +100,17 @@ export function validateCommandFlags(commandName, subName, parsedArgs, {
     ownFlags = flagSpec[nested];
     scope = nested ? `${commandName} ${nested}` : commandName;
   }
+  // #44 phase 4: `--json` selects the schema-1 diagnose document and is accepted ONLY for the
+  // `diagnose` action of `area handoff` — COMMAND_FLAGS validates per verb, and `area handoff
+  // status X --json` used to be silently tolerated. The action lives in `_[1]`, which the flag
+  // table cannot see, so the narrowest correct gate is here at the consumption point.
+  if (commandName === 'area' && subName === 'handoff' && parsedArgs.json !== undefined && parsedArgs._[1] !== 'diagnose') {
+    dieFn(`Unknown flag "--json" for "${scope}".`
+      + ' Allowed: --reason, --cwd, --agents-root, --output-format. --json is accepted only for "area handoff diagnose".', 1);
+  }
+  // #46: `--resume` is a first-class entry of COMMAND_FLAGS.move.apply (verb-scoped flag
+  // table), so the generic unknown-flag check below refuses it on `move preview` and
+  // `move rollback` — no consumption-point special case is needed any more.
   const allowed = [...ownFlags, ...globalFlags];
   const unknown = Object.keys(parsedArgs).filter((key) => key !== '_' && !allowed.includes(key));
   if (unknown.length) {
@@ -144,6 +183,7 @@ function taskDispatch(address, parsedArgs, argv, deps, caller = null, delegation
       }
       deps.setDispatchedBrief(name);
       briefName = name;
+      noteTaskAssigned(deps, caller, address, rel); // after the brief was actually read and confirmed
       dispatchedMessage = `${briefBody}\n\n---\n(Durable copy of this brief: ${rel} — in your own working directory. Reread it whenever you need the original wording; it outlives this conversation.)`;
       return dispatchedMessage;
     };
@@ -164,6 +204,7 @@ function taskDispatch(address, parsedArgs, argv, deps, caller = null, delegation
       }
       deps.setDispatchedBrief(rel.slice('tasks/'.length));
       briefName = rel.slice('tasks/'.length);
+      noteTaskAssigned(deps, caller, address, rel); // after the brief was successfully written
       dispatchedMessage = `${body}\n\n---\n(Durable copy of this brief: ${rel} — in your own working directory. Reread it whenever you need the original wording; it outlives this conversation.)`;
       return dispatchedMessage;
     };
@@ -184,6 +225,7 @@ function taskDispatch(address, parsedArgs, argv, deps, caller = null, delegation
       }
       deps.setDispatchedBrief(name);
       briefName = name;
+      noteTaskAssigned(deps, caller, address, `tasks/${name}`); // after the follow-up was successfully appended
       dispatchedMessage = `${roundBody}\n\n---\n(Follow-up ${round} on ${rel} — the whole task, including this round, is in that one file in your own working directory.)`;
       return dispatchedMessage;
     };
@@ -260,6 +302,11 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
 } = {}) {
   const deps = { ...defaultDispatchDeps, ...overrides };
   validate(commandName, subName, parsedArgs, { readAgent: deps.readMeta });
+  if (parsedArgs.apply !== undefined && commandName !== 'profile') die('--apply is only valid for profile export or restore.', 1);
+  if (parsedArgs['confirm-root'] !== undefined && commandName !== 'profile') die('--confirm-root is only valid for profile export or restore.', 1);
+  if (commandName === 'profile' && subName !== 'export' && subName !== 'restore' && parsedArgs.apply !== undefined) die('--apply is only valid for profile export or restore.', 1);
+  if (commandName === 'profile' && parsedArgs['confirm-root'] !== undefined && !['export', 'restore'].includes(subName)) die('--confirm-root is only valid for profile export or restore.', 1);
+  if (commandName === 'profile' && !['export', 'restore', 'configure', 'update'].includes(subName)) die('Usage: profile export|restore|configure|update ...', 1);
   refuseAgentOwnerCommand(commandName, subName, parsedArgs, caller);
   const reach = reachOf(commandName, subName, parsedArgs);
   refuseOutOfReach(caller, reach);
@@ -269,6 +316,7 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
   const scoped = caller?.agent && reach?.mode === 'read' && !reach.address ? [{ scope: caller.agent }] : [];
   switch (commandName) {
     case 'new': return deps.cmdNew();
+    case 'specialist': return subName === 'search' ? deps.cmdSpecialist({ caller }) : die('Usage: specialist search <area> [--json].', 1);
     case 'send': {
       if (parsedArgs['run-detached'] !== undefined) return runChildOf(parsedArgs._[0], parsedArgs, deps);
       if (detachRequested(parsedArgs)) {
@@ -297,7 +345,14 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     case 'contacts': return deps.cmdContacts(...scoped);
     case 'request-limit': return deps.cmdRequestLimit();
     case 'limits': return deps.cmdLimits();
-    case 'area': return subName === 'list' ? deps.cmdAreaList({ caller }) : deps.cmdArea({ caller });
+    case 'area': return subName === 'handoff' ? (parsedArgs._[1] === 'diagnose' ? deps.cmdHandoffDiagnose({ caller }) : deps.cmdAreaHandoff({ caller }))
+      // #47: the return module enforces caller scoping itself (like handoff), so reachOf returns null for it.
+      : subName === 'return' ? deps.cmdAreaReturn({ caller })
+      : subName === 'list' ? deps.cmdAreaList({ caller }) : deps.cmdArea({ caller });
+    case 'move': return subName === 'preview' ? deps.cmdMovePreview({ caller })
+      : subName === 'apply' ? deps.cmdMoveApply({ caller })
+      : subName === 'rollback' ? deps.cmdMoveRollback({ caller })
+      : die('Usage: move preview <src-address> [new-parent-address] [--json]   (preview changes nothing) | move apply <src-address> [new-parent-address] [--json] [--resume] | move rollback <src-address> [--json]   (apply and rollback DO change the tree and are owner-only)', 1);
     case 'locks': return deps.cmdLocks(...scoped);
     case 'retire': return deps.cmdRetire();
     case 'compact': return deps.cmdCompact();
@@ -308,23 +363,33 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
         return cmdRunsWait({ runId: parsedArgs._[1], timeoutS: timeoutFromFlag(parsedArgs.timeout), json: jsonRequested(parsedArgs), caller });
       }
       if (subName === 'result') return cmdRunsResult({ runId: parsedArgs._[1], json: jsonRequested(parsedArgs), caller });
+      if (subName === 'cancel') return cmdRunsCancel({ runId: parsedArgs._[1], json: jsonRequested(parsedArgs), caller });
       if (parsedArgs.timeout !== undefined) die('--timeout applies to "runs wait" only.', 1);
       return deps.cmdRuns(...scoped);
     }
+    case 'events': return deps.cmdEvents(...scoped);
     case 'migrate': return deps.cmdMigrate();
-    default: return die('Commands: new, send, up, relay, delegate, area, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, migrate', 1);
+    case 'profile': return subName === 'restore' ? cmdProfileRestore(parsedArgs) : subName === 'configure' ? cmdProfileConfigure()
+      : subName === 'update' ? cmdProfileUpdate({ parsedArgs, root: AGENTS_ROOT }) : deps.cmdProfile();
+    default: return die('Commands: new, send, up, relay, delegate, area, specialist, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, events, migrate, move, profile', 1);
   }
 }
 
 export function dispatch({ commandName = processCommand, subName = processSub, parsedArgs = processArgs, argv = process.argv, deps = {} } = {}) {
-  (deps.checkTreeFormat ?? checkTreeFormat)(commandName);
-  (deps.refuseWakeOnOldTree ?? refuseWakeOnOldTree)(commandName, subName);
-  return dispatchCommand(commandName, subName, parsedArgs, { argv, deps });
+  const format = parsedArgs['output-format'];
+  if (format === undefined) {
+    (deps.checkTreeFormat ?? checkTreeFormat)(commandName);
+    (deps.refuseWakeOnOldTree ?? refuseWakeOnOldTree)(commandName, subName);
+    return dispatchCommand(commandName, subName, parsedArgs, { argv, deps });
+  }
+  return dispatchOutputFormat({ format, commandName, subName, parsedArgs, argv, deps, dispatchCommand,
+    checkTreeFormat: deps.checkTreeFormat ?? checkTreeFormat,
+    refuseWakeOnOldTree: deps.refuseWakeOnOldTree ?? refuseWakeOnOldTree });
 }
 
 // The stdout flush before exit matters: a --json document written just before a failure exit must not be cut off on pipes.
 export function handleCliError(error, { errorWriter = console.error, exit = (code) => process.stdout.write('', () => process.exit(code)) } = {}) {
   if (!(error instanceof EngineDie)) throw error;
-  if (error.message) errorWriter(error.message);
+  if (error.message && !error.outputFormatV2) errorWriter(error.message);
   exit(error.code);
 }

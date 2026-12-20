@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeAgent, runCli, withTempProject, writeJson, writeLock } from '../../helpers/interface/cli.js';
 import { ENGINE_FORMAT_VERSION } from '../../../../skills/agent-new/assets/lib/coordination/format.js';
@@ -53,6 +53,7 @@ test('a newer tree: every command refuses with exit 1 and migrate changes nothin
 
 test('a live node lock refuses migrate with exit 7 and writes no config', () => withTempProject((project) => {
   makeAgent(project, 'root');
+  rmSync(configOf(project), { force: true });
   writeLock(project, 'root', 'main', { started_at: now, call: 'send', session: 'main', token: `${process.pid}-1` });
   const result = runCli(project, 'migrate');
   assert.equal(result.status, 7);
