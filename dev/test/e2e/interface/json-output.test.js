@@ -165,7 +165,7 @@ test('json-v2 is a parseable CLI contract for consumers and does not mix text on
   assert.equal(refusal.coverage.family_status.backend_calls, 'backend_phase_only');
   assert.equal(refusal.coverage.family_status.creation, 'not_instrumented');
   assert.deepEqual(refusal.coverage.lifecycle_gap_commands, [
-    'new', 'delegate area', 'area approve', 'area refuse', 'area handoff', 'subtree --knowledge',
+    'new', 'delegate area', 'area approve', 'area refuse', 'area handoff', 'area return', 'subtree --knowledge',
     'events', 'session new', 'session close', 'session list',
   ]);
   assert.equal(refused.stderr, '');
@@ -255,7 +255,7 @@ test('json-v2 is a parseable CLI contract for consumers and does not mix text on
   assert.equal(areaDoc.safe_next_action, 'inspect_state_no_retry');
   assert.deepEqual(areaDoc.ids, { address: 'missing' });
   assert.equal(areaDoc.coverage.family, 'area_decisions');
-  assert.deepEqual(areaDoc.coverage.command_gaps, ['area approve', 'area refuse', 'area handoff']);
+  assert.deepEqual(areaDoc.coverage.command_gaps, ['area approve', 'area refuse', 'area handoff', 'area return']);
   assert.equal(areaRefusal.stderr, '');
   assert.equal((areaRefusal.stdout.match(/"schema"\s*:/g) || []).length, 1);
 

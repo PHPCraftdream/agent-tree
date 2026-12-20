@@ -99,8 +99,8 @@ const BORN = { isError: false, result: 'born', sessionId: 'born-session', costUs
 
 test('the area commands are wired: flags, reach and the wake gate', () => {
   assert.deepEqual(state.COMMAND_FLAGS.delegate.area, ['role', 'model', 'effort', 'from', 'reason', 'backend', 'backend-opt', 'json']);
-  assert.deepEqual(state.COMMAND_FLAGS.area.approve, ['model', 'effort', 'backend', 'backend-opt']);
-  assert.deepEqual(Object.keys(state.COMMAND_FLAGS.area).sort(), ['approve', 'list', 'refuse']);
+  assert.deepEqual(state.COMMAND_FLAGS.area.approve, ['model', 'effort', 'backend', 'backend-opt', 'handoff']);
+  assert.deepEqual(Object.keys(state.COMMAND_FLAGS.area).sort(), ['approve', 'handoff', 'list', 'refuse', 'return']);
   assert.deepEqual(state.reachOf('delegate', 'area', { _: ['area', 'x/y'] }), { verb: 'delegate area', address: 'x/y', mode: 'strict' });
   assert.equal(state.reachOf('area', 'approve', { _: ['approve', 'x/y'] }).mode, 'strict');
   assert.equal(state.reachOf('area', 'list', { _: ['list'] }).mode, 'self');

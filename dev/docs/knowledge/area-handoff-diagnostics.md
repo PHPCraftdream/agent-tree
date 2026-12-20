@@ -59,6 +59,28 @@ never leave the process. Severities: `warn` (a human decides), `info`, `error`.
 | `private_state_absent` | info | Portable evidence exists but the private manifest is absent — for example in a clean clone. Not staleness; see the boundary above. |
 | `unsafe_path` | error | A refused path: a symlink/junction in ANY ancestor of a read (node cell, `notes/`, `notes/area-handoffs/`, `notes/.handoff/`, `_meta/`, `_meta/area-handoffs/`), a symlinked or wrong-type service directory, owner map, manifest, phase artifact, copy or sender note, a manifest that fails the lifecycle's own integrity validation, or an owner map inconsistent with its own evidence (copy-link ID ≠ marker ID, or a complete manifest naming participants the map's own link does not — reported with the map's path only). The finding names the offending ancestor's `.agents`-relative path; nothing below it is read. Wording mirrors `handoff.js` `checkedPath`. |
 
+## Area return evidence (#47)
+
+Since task #47 the same diagnose pass also verifies portable area-return evidence
+(`lib/area-return/diagnose.js`, `scanReturnEvidence`; see area-return.md):
+
+- Portable area-return owner maps under `notes/area-handoffs/<operation-id>.md` (of the
+  parent) carry the marker `<!-- area-return:<id>:<plan_sha256> -->`, `Owner:` and
+  `Former specialist:` links, and `Returned notes:` rows with sha256 digests.
+- Private state lives under `_meta/area-returns/` (manifest, decision receipt, journal)
+  and is engine-private like `_meta/area-handoffs/`.
+- New findings: `return_incomplete` (warn — private state exists and its status is
+  non-terminal), `return_map_missing` (warn — a completed operation has no surviving
+  portable map) and `return_notes_missing` (warn — a note recorded by a map is missing
+  under the parent or no longer matches its recorded sha256). Findings may carry the
+  `specialist`/`parent` fields (safe addresses, redacted when out of scope like the
+  handoff sender/recipient).
+- Suppression: a valid area-return map proves the parent/specialist pair returned, so
+  `owner_specialist_missing` is suppressed for that proven returned pair.
+- `private_state_absent` (info) is reused for return maps whose private operation state
+  is absent (for example a clean clone). Unsafe or invalid return maps are reported as
+  `unsafe_path`, including a map for an operation that was not applied.
+
 ## Rights and scoping
 
 - With an address operand the scope is that node's subtree: owner maps of senders in scope,

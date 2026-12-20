@@ -187,3 +187,13 @@ test('dispatch wrapper accepts explicit command context for embedders', () => {
   dispatch({ commandName: 'tree', parsedArgs: { _: [] }, deps: { ...fakeDeps({ cmdTree: () => { called++; } }).deps, checkTreeFormat: () => {} } });
   assert.equal(called, 1);
 });
+
+test('area return routes to cmdAreaReturn with the resolved caller', () => {
+  let seen = null;
+  const caller = { agent: null, via: 'owner' };
+  const { deps } = fakeDeps({ cmdAreaReturn: (args) => { seen = args; return 'routed'; } });
+  const out = dispatchCommand('area', 'return', { _: ['return', 'status', '00000000-0000-4000-8000-000000000001'] }, { deps, caller });
+  assert.equal(out, 'routed');
+  assert.deepEqual(seen, { caller });
+  assert.equal(typeof defaultDispatchDeps.cmdAreaReturn, 'function');
+});

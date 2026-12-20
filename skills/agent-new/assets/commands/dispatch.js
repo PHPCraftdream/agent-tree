@@ -32,6 +32,7 @@ import { cmdDelegateArea } from '../lib/lifecycle/area/request.js';
 import { cmdArea } from '../lib/lifecycle/area/decide.js';
 import { cmdAreaList } from '../lib/lifecycle/area/list.js';
 import { cmdAreaHandoff } from '../lib/lifecycle/area/handoff.js';
+import { cmdAreaReturn } from '../lib/area-return/commands.js';
 import { cmdHandoffDiagnose } from '../lib/views/cold/diagnose.js';
 import { cmdMovePreview } from '../lib/views/cold/move-preview.js';
 import { cmdMoveApply, cmdMoveRollback } from '../lib/views/cold/move-apply.js';
@@ -46,7 +47,7 @@ const readStdin = () => readFileSync(0, 'utf8').trim();
 
 export const defaultDispatchDeps = Object.freeze({
   readStdin, readMeta, appendDialog, setDispatchedBrief, cmdSend, preflightSend,
-  printSendResult, cmdNew, cmdDelegateArea, cmdArea, cmdAreaHandoff, cmdAreaList, cmdUp, cmdRelay, cmdTree, cmdSubtree, cmdStatus, cmdLog, cmdCost,
+  printSendResult, cmdNew, cmdDelegateArea, cmdArea, cmdAreaHandoff, cmdAreaList, cmdAreaReturn, cmdUp, cmdRelay, cmdTree, cmdSubtree, cmdStatus, cmdLog, cmdCost,
   cmdCostAcknowledge, cmdCostUnresolved, cmdConfig, cmdRequestLimit, cmdLimits,
   cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns, cmdEvents, cmdRetire, cmdCompact, cmdMigrate, cmdProfile, cmdSpecialist: specialistSearch,
   cmdHandoffDiagnose,
@@ -344,6 +345,8 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     case 'request-limit': return deps.cmdRequestLimit();
     case 'limits': return deps.cmdLimits();
     case 'area': return subName === 'handoff' ? (parsedArgs._[1] === 'diagnose' ? deps.cmdHandoffDiagnose({ caller }) : deps.cmdAreaHandoff({ caller }))
+      // #47: the return module enforces caller scoping itself (like handoff), so reachOf returns null for it.
+      : subName === 'return' ? deps.cmdAreaReturn({ caller })
       : subName === 'list' ? deps.cmdAreaList({ caller }) : deps.cmdArea({ caller });
     case 'move': return subName === 'preview' ? deps.cmdMovePreview({ caller })
       : subName === 'apply' ? deps.cmdMoveApply({ caller })

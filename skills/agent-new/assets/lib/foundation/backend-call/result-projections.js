@@ -46,6 +46,92 @@ export function callerAnswer(value) {
   return typeof value === 'string' && value ? { answer: value } : {};
 }
 
+// --- #47 area return --------------------------------------------------------
+// One `area return` finding: codes, severities, safe addresses, validated run/operation
+// ids, session names, counts, relative note paths and bounded detail strings pass.
+const RETURN_FINDING_CODES = ['specialist_missing', 'parent_missing', 'not_direct_parent', 'unsafe_path', 'note_missing', 'note_changed', 'note_conflict', 'duplicate_destination', 'active_tasks', 'unassigned_children', 'open_handoff_operation', 'active_run', 'active_lock', 'pending_request', 'source_changed', 'map_conflict', 'operation_conflict'];
+const RETURN_STATUSES = ['awaiting_approval', 'accepted', 'in_progress', 'rolling_back', 'complete', 'rejected', 'rolled_back', 'absent'];
+const RETURN_NOTE_ACTIONS = ['copy', 'identical', 'conflict', 'skip', 'blocked'];
+const HASH = /^[0-9a-f]{64}$/;
+
+// A safe .agents-relative file path (return note paths): string, non-empty, no backslash,
+// not absolute, no drive literal, no traversal segment, length-capped.
+function safeRelativePath(value) {
+  return typeof value === 'string' && value && !value.includes('\\') && !value.startsWith('/')
+    && !/^[a-z]:/i.test(value) && !value.split('/').includes('..') && value.length <= 300;
+}
+
+export function projectReturnFinding(row) {
+  if (!row || typeof row !== 'object' || Array.isArray(row) || !RETURN_FINDING_CODES.includes(row.code)) return null;
+  const out = { code: row.code, severity: ['info', 'warn', 'error'].includes(row.severity) ? row.severity : 'warn' };
+  for (const field of ['address', 'sender', 'recipient', 'ref', 'specialist', 'parent']) {
+    if (safeAddress(row[field] ?? '')) out[field] = row[field];
+  }
+  if (RUN.test(row.run_id ?? '')) out.run_id = row.run_id;
+  if (OP.test(row.operation_id ?? '')) out.operation_id = row.operation_id;
+  if (SESSION_OK(row.session ?? '')) out.session = row.session;
+  if (safeName(row.call ?? '')) out.call = row.call;
+  if (Number.isInteger(row.count) && row.count > 0) out.count = row.count;
+  if (safeRelativePath(row.note ?? '')) out.note = row.note;
+  if (safeRelativePath(row.path ?? '')) out.path = row.path;
+  if (typeof row.detail === 'string' && row.detail && row.detail.length <= 300) out.detail = row.detail;
+  return out;
+}
+
+// One return note row: only safe relative paths pass; an invalid non-null destination is
+// omitted, while an explicit null destination is preserved.
+export function projectReturnNotes(notes) {
+  const rows = Array.isArray(notes) ? notes : [];
+  return rows.filter((note) => note && typeof note === 'object' && !Array.isArray(note) && safeRelativePath(note.path))
+    .map((note) => ({
+      path: note.path,
+      ...(RETURN_NOTE_ACTIONS.includes(note.action) ? { action: note.action } : {}),
+      ...(note.destination === null ? { destination: null }
+        : safeRelativePath(note.destination) ? { destination: note.destination } : {}),
+      ...(HASH.test(note.sha256 ?? '') ? { sha256: note.sha256 } : {}),
+    }));
+}
+
+// The state-shaped projection of a return operation document (both the command return and
+// the machine outcome fold through here).
+function returnStateResult(document) {
+  if (!document || typeof document !== 'object' || Array.isArray(document)) return undefined;
+  const operationId = OP.test(document.operation_id ?? '') ? document.operation_id : undefined;
+  if (!operationId) return undefined;
+  const result = { operation_id: operationId };
+  if (RETURN_STATUSES.includes(document.status)) result.status = document.status;
+  if (document.progress && typeof document.progress === 'object' && !Array.isArray(document.progress)) {
+    result.progress = Object.fromEntries(Object.entries(document.progress).filter(([, v]) => typeof v === 'boolean'));
+  }
+  if (safeAddress(document.specialist ?? '')) result.specialist = document.specialist;
+  if (safeAddress(document.parent ?? '')) result.parent = document.parent;
+  if (Array.isArray(document.notes)) result.notes = projectReturnNotes(document.notes);
+  if (typeof document.created === 'boolean') result.created = document.created;
+  if (typeof document.applied === 'boolean') result.applied = document.applied;
+  if (Number.isInteger(document.reversed) && document.reversed >= 0) result.reversed = document.reversed;
+  if (Array.isArray(document.findings)) result.findings = document.findings.map(projectReturnFinding).filter((row) => row !== null);
+  return result;
+}
+
+// Machine-outcome projection for the area return verbs: the preview reason codes expose the
+// scope, the state verbs fold through returnStateResult, and findings pass the finding
+// allowlist in both shapes.
+function returnMachineResult(machine) {
+  const findings = Array.isArray(machine.findings) ? machine.findings.map(projectReturnFinding).filter((row) => row !== null) : [];
+  const state = returnStateResult({ operation_id: machine.ids?.operation_id, status: machine.status, progress: machine.progress,
+    specialist: machine.specialist, parent: machine.parent, notes: machine.notes, created: machine.created, applied: machine.applied, reversed: machine.reversed });
+  const preview = machine.reason_code === 'area_return_preview_blockers_present' || machine.reason_code === 'area_return_preview_ok';
+  const out = {
+    ...(preview ? { scope: safeAddress(machine.ids?.address ?? '') ? machine.ids.address : null } : {}),
+    ...(state ?? {}),
+    ...(safeAddress(machine.specialist ?? '') ? { specialist: machine.specialist } : {}),
+    ...(safeAddress(machine.parent ?? '') ? { parent: machine.parent } : {}),
+    ...(Array.isArray(machine.notes) ? { notes: projectReturnNotes(machine.notes) } : {}),
+    ...(findings.length ? { findings } : {}),
+  };
+  return Object.keys(out).length ? out : undefined;
+}
+
 // Result projection when only the machine outcome document is available
 // (the command died after emitting it): recovery reads the stored answer; a
 // pending area request exposes its address and validated operation id.
@@ -58,6 +144,11 @@ export function machineResult(command, machine) {
       return { status: 'failed', exit: machine.exit_code, ...answer };
     }
     return undefined;
+  }
+  // `area return` dies with its observed outcome on any reason_code it emits; the
+  // projection re-applies the same allowlists the success path uses.
+  if (command === 'area return' && typeof machine?.reason_code === 'string' && machine.reason_code.startsWith('area_return_')) {
+    return returnMachineResult(machine);
   }
   if (command === 'delegate area' && machine.reason_code === 'area_request_pending'
     && safeAddress(machine.ids?.address ?? '')) {
@@ -191,7 +282,8 @@ export function projectMoveFinding(row) {
 // rejection reasons never reach the envelope. `operation_id` is an array only when several
 // IDs share one finding (competing_owners).
 const FINDING_CODES = ['competing_owners', 'handoff_copy_missing', 'handoff_incomplete',
-  'owner_specialist_missing', 'private_state_absent', 'source_hash_mismatch', 'unsafe_path'];
+  'owner_specialist_missing', 'private_state_absent', 'source_hash_mismatch', 'unsafe_path',
+  'return_incomplete', 'return_map_missing', 'return_notes_missing'];
 
 export function projectFinding(row) {
   if (!row || typeof row !== 'object' || Array.isArray(row) || !FINDING_CODES.includes(row.code)) return null;
@@ -205,6 +297,9 @@ export function projectFinding(row) {
     if (recipients.length === row.recipient.length && recipients.length === 1) out.recipient = recipients[0];
     else if (recipients.length === row.recipient.length && recipients.length > 1) out.recipient = recipients;
   }
+  // #47: return findings carry specialist/parent addresses through the same allowlist.
+  if (safeAddress(row.specialist ?? '')) out.specialist = row.specialist;
+  if (safeAddress(row.parent ?? '')) out.parent = row.parent;
   const ids = Array.isArray(row.operation_id) ? row.operation_id.filter((v) => OP.test(v ?? ''))
     : OP.test(row.operation_id ?? '') ? [row.operation_id] : [];
   if (ids.length === 1) out.operation_id = ids[0]; else if (ids.length > 1) out.operation_id = ids;
@@ -333,6 +428,17 @@ export function projectResult(command, result, parsedArgs) {
   if (command === 'profile export') return profileReportResult(result, true);
   if (command === 'session list') return sessionListResult(result);
   if (command === 'status') return statusResult(result);
+  // `area return --json`: a preview document (no operation id) carries findings plus the copied note plan; state documents — including a request that surfaces visible own-work findings — fold through returnStateResult.
+  if (command === 'area return' && typeof result.operation_id !== 'string' && Array.isArray(result?.findings)) {
+    return {
+      scope: safeAddress(result.scope ?? '') ? result.scope : null,
+      ...(safeAddress(result.specialist ?? '') ? { specialist: result.specialist } : {}),
+      parent: safeAddress(result.parent ?? '') ? result.parent : null,
+      notes: projectReturnNotes(result.notes),
+      findings: result.findings.map(projectReturnFinding).filter((row) => row !== null),
+    };
+  }
+  if (command === 'area return') return returnStateResult(result);
   if (command === 'move preview' && Array.isArray(result?.findings)) {
     return {
       ...(safeAddress(result.scope ?? '') ? { scope: result.scope } : {}),

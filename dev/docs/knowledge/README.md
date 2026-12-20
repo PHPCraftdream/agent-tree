@@ -9,6 +9,7 @@ protects them, traps, why decisions were made, how to check a change, and what i
 | [coordination.md](coordination.md) | Session locks, process identity and reclaim, cost journal, metadata, orphan outcome |
 | [area-handoff-diagnostics.md](area-handoff-diagnostics.md) | The read-only `area handoff diagnose` command: findings, portable-vs-private evidence, scoping
 | [move-preview.md](move-preview.md) | The read-only `move preview` command: moves map, findings, cwd-bound sessions, scoping |
+| [area-return.md](area-return.md) | The model-free `area return` lifecycle (#47): request/decide/resume/rollback, private manifest and portable owner map, blockers and crash safety |
 | [move-apply.md](move-apply.md) | The owner-only `move apply` / `move rollback` commands (#46): resumable application, run journal, mutex, evidence non-rewrite |
 | [backend.md](backend.md) | Claude CLI adapter, process supervision and tree kill, the Git runner next to it |
 | [tests.md](tests.md) | Test runner, coverage and structure gates, process-test cleanup and timing, CI lessons |

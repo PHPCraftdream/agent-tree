@@ -135,7 +135,9 @@ export function reachOf(commandName, subName, parsedArgs) {
     // Handoff actions carry an operation ID rather than a node address. The handoff module
     // must resolve the actual caller and enforce sender/recipient or senior identity itself.
     case 'area':
-      if (subName === 'handoff') return null;
+      // handoff and return carry operation ids, not node addresses: both modules
+      // resolve the actual caller and enforce sender/recipient identity themselves.
+      if (subName === 'handoff' || subName === 'return') return null;
       if (subName === 'list') return { verb: 'area list', address: at[1] ?? null, mode: 'self' };
       return ['approve', 'refuse'].includes(subName)
         ? { verb: `area ${subName}`, address: at[1] ?? null, mode: 'strict', required: true } : null;

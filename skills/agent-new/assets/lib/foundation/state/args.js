@@ -203,6 +203,9 @@ export const COMMAND_FLAGS = {
     refuse: ['reason'],
     // diagnose is a read-only diagnostics action; --json selects the schema-1 document.
     handoff: ['reason', 'json'],
+    // #47: return accepts --json for every action (validateCommandFlags gates --json
+    // only for `area handoff` non-diagnose).
+    return: ['notes', 'operation', 'to', 'topic', 'reason', 'on-conflict', 'resolve', 'json'],
   },
   tree: ['json'],
   specialist: { search: ['json'] },

@@ -25,7 +25,7 @@ import {
 //   null     — no address id at all (profile subcommands, config keys, verb
 //              verbs like `limits approve` never become an address).
 const SUBCOMMANDS = {
-  area: { verbs: ['list', 'approve', 'refuse', 'handoff'], addressOperand: 1 },
+  area: { verbs: ['list', 'approve', 'refuse', 'handoff', 'return'], addressOperand: 1 },
   delegate: { verbs: ['task', 'area'], addressOperand: 1 },
   session: { verbs: ['list', 'new', 'close'], addressOperand: 1 },
   runs: { verbs: ['cancel', 'wait', 'result'], addressOperand: null },
@@ -118,6 +118,20 @@ function idsFor(command, parsedArgs) {
   }
   if (command.startsWith('profile')) return {};
   if (command === 'specialist search') return {};
+  // #47: `area return` scoping — state verbs name an operation id operand; preview/request
+  // verbs name an address operand, every other verb names one as its first operand.
+  if (command === 'area return') {
+    const operands = parsedArgs._ ?? [];
+    const verb = operands[1] ?? '';
+    if (['status', 'accept', 'approve', 'confirm', 'reject', 'refuse', 'decline', 'resume', 'apply', 'finalize', 'continue', 'rollback'].includes(verb)) {
+      return OP.test(operands[2] ?? '') ? { operation_id: operands[2] } : {};
+    }
+    const address = ['preview', 'request', 'prepare', 'propose'].includes(verb) ? operands[2] : operands[1];
+    return {
+      ...(safeAddress(address ?? '') ? { address } : {}),
+      ...(OP.test(parsedArgs.operation ?? '') ? { operation_id: parsedArgs.operation } : {}),
+    };
+  }
   if (command === 'area handoff') {
     // `area handoff diagnose [address]` scopes by an address operand, not an operation id.
     if (parsedArgs._?.[1] === 'diagnose') return safeAddress(operands[2] ?? '') ? { address: operands[2] } : {};
@@ -173,7 +187,7 @@ function paidStage(events) {
 // --- coverage ---------------------------------------------------------------
 const COVERAGE_FAMILIES = {
   creation: ['new', 'delegate area'],
-  area_decisions: ['area approve', 'area refuse', 'area handoff'],
+  area_decisions: ['area approve', 'area refuse', 'area handoff', 'area return'],
   knowledge_handoff: ['subtree --knowledge'],
   cancellation: ['runs cancel'],
   events: ['events'],

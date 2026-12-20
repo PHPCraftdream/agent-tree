@@ -18,6 +18,8 @@ import { readMeta, walkMeta } from '../../coordination/meta.js';
 import { jsonRequested, emitJson } from '../json.js';
 import { readManifest, stateOf } from '../../lifecycle/area/handoff.js';
 import { safeAddress } from '../../foundation/backend-call/result-projections.js';
+import { parseReturnMap } from '../../area-return/model.js';
+import { scanReturnEvidence } from '../../area-return/diagnose.js';
 import { observeOutcome } from '../../foundation/backend-call/outcome.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -26,7 +28,7 @@ const MARKER = /<!--\s*area-handoff:([0-9a-f-]{36}):([0-9a-f]{64})\s*-->/;
 // Only the link inside the `Specialist: [...](...)` line is the specialist link; a markdown
 // link in the `# Area owner: <topic>` heading (topic text is free-form) never substitutes.
 const SPECIALIST = /^Specialist:[ \t]*\[((?:\\.|[^\\\]\r\n])*)\]\([ \t]*(<[^>\r\n]*>|[^)\s]+)/m;
-const CODES = ['competing_owners', 'handoff_copy_missing', 'handoff_incomplete', 'owner_specialist_missing', 'private_state_absent', 'source_hash_mismatch', 'unsafe_path'];
+const CODES = ['competing_owners', 'handoff_copy_missing', 'handoff_incomplete', 'owner_specialist_missing', 'private_state_absent', 'source_hash_mismatch', 'unsafe_path', 'return_incomplete', 'return_map_missing', 'return_notes_missing'];
 const SEVERITY = { unsafe_path: 'error', private_state_absent: 'info' };
 const TERMINAL = ['complete', 'rejected'];
 const ABSENT_DETAIL = 'No private handoff state is available for this operation (for example in a clean clone); absence of private state is not evidence of staleness.';
@@ -235,7 +237,7 @@ export function cmdHandoffDiagnose({ caller } = {}) {
     try { nodes = walkMeta(scope ?? '').filter(safeAddress); }
     catch { failRead('the agent directory', join(AGENTS_ROOT, '_meta')); }
   }
-  const maps = [], competing = new Map();
+  const maps = [], competing = new Map(), returnMaps = [];
 
   // Owner maps live under the sender's portable notes; only senders in scope are read.
   // Ordering (2a): every ancestor (including the leaf, so a linked map directory is caught
@@ -255,6 +257,14 @@ export function cmdHandoffDiagnose({ caller } = {}) {
       if (bytes === undefined) { push('unsafe_path', { path: rel(mapPath) }, 'unsafe or symlinked owner-map path, or it changed while read.'); continue; }
       const parsed = bytes && parseMap(bytes);
       if (parsed) maps.push({ sender, path: rel(mapPath), ...parsed });
+      // #47: a portable area-return owner map beside the handoff map. An invalid or
+      // escaping map is not evidence; a valid one must belong to its own cell (sender).
+      const returnMap = bytes && parseReturnMap(bytes);
+      if (returnMap) {
+        if (returnMap.invalid) push('unsafe_path', { path: rel(mapPath) }, 'malformed or escaping area-return owner map; it is not evidence.');
+        else if (returnMap.parent !== sender) push('unsafe_path', { path: rel(mapPath) }, 'area-return owner map names a different owner than its cell sender.');
+        else returnMaps.push({ sender, path: rel(mapPath), ...returnMap });
+      }
     }
   }
 
@@ -262,6 +272,7 @@ export function cmdHandoffDiagnose({ caller } = {}) {
   // in-scope owner map (2d) and foreign ones can be skipped before any phase read (2c).
   const invalidIds = new Set();
   const states = manifestStates(push, scope, maps, invalidIds, inScope);
+  const returned = scanReturnEvidence({ scope, inScope, returnMaps, push });
 
   for (const map of maps) {
     const stored = states.get(map.id);
@@ -278,7 +289,7 @@ export function cmdHandoffDiagnose({ caller } = {}) {
       // Scope discipline: a specialist link out of the caller's subtree is neither followed nor judged.
       if (inScope(link.address)) {
         linkOwner = link.address;
-        if (!isLive(link.address)) {
+        if (!isLive(link.address) && !returned.has(`${map.sender}\u0000${link.address}`)) {
           push('owner_specialist_missing', { sender: map.sender, recipient: link.address, operation_id: map.id, path: map.path }, 'The owner map specialist link points to an address that is no longer a live node.');
         }
       }
@@ -303,7 +314,7 @@ export function cmdHandoffDiagnose({ caller } = {}) {
         }
         // The copy-shape link also names its recipient by path: a recipient that is no longer
         // live is reported exactly like a dead `agent:<address>` link.
-        if (!isLive(link.recipient)) {
+        if (!isLive(link.recipient) && !returned.has(`${map.sender}\u0000${link.recipient}`)) {
           push('owner_specialist_missing', { sender: map.sender, recipient: link.recipient, operation_id: map.id, path: map.path }, 'The owner map specialist link points to an address that is no longer a live node.');
         }
       }
@@ -391,6 +402,7 @@ export function cmdHandoffDiagnose({ caller } = {}) {
     if (!findings.length) console.log(scope ? `No handoff findings for "${scope}" or its descendants.` : 'No handoff findings.');
     else for (const f of findings) {
       const fields = [f.sender && `sender=${f.sender}`, f.recipient && `recipient=${f.recipient}`,
+        f.specialist && `specialist=${f.specialist}`, f.parent && `parent=${f.parent}`,
         f.operation_id && `operation=${Array.isArray(f.operation_id) ? f.operation_id.join(',') : f.operation_id}`,
         f.path && `path=${f.path}`].filter(Boolean).join(' ');
       console.log(`${f.code} (${f.severity}): ${f.detail}${fields ? ` [${fields}]` : ''}`);

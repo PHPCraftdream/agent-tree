@@ -27,6 +27,9 @@ export const KIND_FIELDS = Object.freeze({
   area_request: Object.freeze({ requester: 'address', address: 'address', status: 'enum:status' }),
   area_decision: Object.freeze({ requester: 'address', address: 'address', decision: 'enum:decision' }),
   area_handoff: Object.freeze({ operation_id: 'uuid', sender: 'address', recipient: 'address', status: 'enum:handoff' }),
+  // #47: area return journal rows — parent is optional evidence (a top-level return names
+  // no parent address).
+  area_return: Object.freeze({ operation_id: 'uuid', specialist: 'address', parent: 'address', status: 'enum:return' }),
   task_assigned: Object.freeze({ from: 'address', to: 'address', brief: 'path', status: 'enum:status' }),
   run_started: Object.freeze({ agent: 'address', run: 'rundash', call: 'word', status: 'enum:status' }),
   run_ended: Object.freeze({ agent: 'address', run: 'rundash', outcome: 'enum:outcome', cost_usd: 'number' }),
@@ -37,6 +40,7 @@ export const REQUIRED_FIELDS = Object.freeze({
   // is null), and the address alone is the scope evidence for the decision.
   area_decision: ['address', 'decision'],
   area_handoff: ['operation_id', 'sender', 'status'],
+  area_return: ['operation_id', 'specialist', 'status'],
   task_assigned: ['to', 'brief', 'status'],
   run_started: ['agent', 'run', 'status'],
   run_ended: ['agent', 'run', 'outcome'],
@@ -47,6 +51,7 @@ const ENUMS = Object.freeze({
   decision: ['approved', 'refused'],
   handoff: ['requested', 'prepared', 'birth_intent', 'born', 'copy_intent', 'copied',
     'task_intent', 'task_sent', 'owner_map_intent', 'owner_map_done', 'accepted', 'rejected'],
+  return: ['requested', 'accepted', 'rejected', 'copied', 'map_published', 'retired', 'complete', 'rolled_back'],
   outcome: ['ok', 'error', 'threw', 'rejected', 'cancelled', 'launch-failed'],
 });
 export { ENUMS };

@@ -8,4 +8,11 @@ The owner map is a distinct, concise markdown record, not an edit or deletion of
 
 The safe-fixture regressions `dev/test/e2e/memory/handoff.test.js` and `dev/test/e2e/memory/handoff.adapter.test.js` are automatically discovered by the existing full test runner. Required CI verification remains the protected workflow's full matrix: `npm run test:coverage`, `npm run check:tests`, `npm run check:embedded`, `npm run check:structure` (500 lines / 7 entries), and `npm run check:artifacts`. No command has been run locally for this change; do not infer integration, crash-atomicity across different files, malicious concurrent filesystem replacement safety, or Git-restore portability from these source-level contracts.
 
-Git recovery is deliberately partial. The owner map and the child's selected copies are written as ordinary cell files under the normal cell Git policy, so they may exist uncommitted when cell commits are disabled or fail. The private `_meta/area-handoffs/` phase/receipt/intent state and the child passport's `handoff_operation_id` marker are private engine state, not portable through Git. A cell restored from Git that lacks those records cannot reconstruct an in-flight handoff operation, and handoff logic must fail closed in that case; no full Git restoration of handoff state is claimed or provided.
+Git recovery is deliberately partial.
+
+`area return` (task #47) is a separate, model-free lifecycle for returning an area from a
+specialist to its direct parent; it never changes the handoff plan format described above.
+It keeps its own private `_meta/area-returns/` service (manifest, decision receipt,
+journal, global mutex) and publishes a portable return map at
+`notes/area-handoffs/<id>.md` on the parent — see area-return.md. It requires no paid
+calls at any stage. The owner map and the child's selected copies are written as ordinary cell files under the normal cell Git policy, so they may exist uncommitted when cell commits are disabled or fail. The private `_meta/area-handoffs/` phase/receipt/intent state and the child passport's `handoff_operation_id` marker are private engine state, not portable through Git. A cell restored from Git that lacks those records cannot reconstruct an in-flight handoff operation, and handoff logic must fail closed in that case; no full Git restoration of handoff state is claimed or provided.

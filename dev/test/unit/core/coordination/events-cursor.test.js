@@ -236,7 +236,7 @@ test('schema-2 row projection re-validates the same allowlist (reader/envelope c
   assert.deepEqual(topLevel, { id: 'evt-2-bbbbbbbb', kind: 'area_decision', t: '2026-12-16T10:00:00Z', address: 'root', decision: 'refused' });
   assert.equal(projectEventRow({ id: 'evt-3-cccccccc', kind: 'area_decision', decision: 'refused' }), null, 'no address evidence');
   assert.deepEqual(Object.keys(KIND_FIELDS).sort(),
-    ['area_decision', 'area_handoff', 'area_request', 'run_ended', 'run_started', 'task_assigned']);
+    ['area_decision', 'area_handoff', 'area_request', 'area_return', 'run_ended', 'run_started', 'task_assigned']);
   // Every kind's payload fits the <=7-fields bound (id, kind, t, <=4 payload).
   for (const fields of Object.values(KIND_FIELDS)) assert.ok(Object.keys(fields).length <= 4);
   // Status vocabularies are bounded and small.
@@ -244,4 +244,6 @@ test('schema-2 row projection re-validates the same allowlist (reader/envelope c
   assert.deepEqual(REQUIRED_FIELDS.area_request, ['requester', 'address', 'status']);
   assert.deepEqual(REQUIRED_FIELDS.area_decision, ['address', 'decision']);
   assert.deepEqual(REQUIRED_FIELDS.task_assigned, ['to', 'brief', 'status']);
+  assert.deepEqual(REQUIRED_FIELDS.area_return, ['operation_id', 'specialist', 'status']);
+  assert.ok(ENUMS.return.includes('complete') && ENUMS.return.includes('rolled_back'));
 });
