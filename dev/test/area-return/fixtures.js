@@ -116,7 +116,7 @@ export function runCaptured(run) {
   console.log = (...parts) => lines.push(parts.join(' '));
   let error = null, result = null;
   try { result = run(); }
-  catch (caught) { error = caught; }
+  catch (caught) { error = caught; result = caught?.result ?? null; }
   finally { console.log = realLog; restoreObserver(); }
   return { lines, error, result, machine: events.find((e) => e.type === 'machine_outcome')?.document ?? null };
 }
@@ -206,7 +206,7 @@ export function areaEvents() {
 
 // Path helpers for the shared party addresses (each test file has its own sandbox).
 export const childPath = (...parts) => join(state.AGENTS_ROOT, ...CHILD.split('/'), ...parts);
-export const parentPath = (...parts) => join(state.AGENTS_ROOT, ...LEAD.split('/'), ...parts);
+export const parentPath = (...parts) => join(state.AGENTS_ROOT, ...LEAD.split('/'), 'notes', ...parts);
 // Journal readers shared by the lifecycle/rollback suites.
 export const journalRows = (id) => readFileSync(store.journalPath(id), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
 export const stepsOf = (id) => journalRows(id).map((row) => row.step);

@@ -75,7 +75,7 @@ test('1a full rollback reverts retire, map, and both notes; state rolled_back', 
   ]);
   const run = rollback(id);
   assert.equal(run.error, null);
-  assert.equal(run.result.state.status, 'rolled_back');
+  assert.equal(run.result.status, 'rolled_back');
   assert.ok(run.result.reversed >= 3);
   assert.equal(run.result.reversed, 4);
   assert.equal(run.machine.reason_code, 'area_return_rolled_back');
@@ -112,7 +112,7 @@ test('2a intent rows alone drive rollback (no done rows, no retirement)', () => 
   ]);
   const run = rollback(id);
   assert.equal(run.error, null);
-  assert.equal(run.result.state.status, 'rolled_back');
+  assert.equal(run.result.status, 'rolled_back');
   assert.equal(run.result.reversed, 2); // map + note; child never retired
   assert.ok(!existsSync(parentPath('topic.md')));
   assert.ok(!existsSync(mapPath(id)));
@@ -127,12 +127,12 @@ test('3a accepted with no artifacts rolls back nothing; repeat is a no-op', () =
   seedAccepted(id, []);
   const first = rollback(id);
   assert.equal(first.error, null);
-  assert.equal(first.result.state.status, 'rolled_back');
+  assert.equal(first.result.status, 'rolled_back');
   assert.equal(first.result.reversed, 0);
   assert.equal(first.machine.work_started, true);
   const second = rollback(id);
   assert.equal(second.error, null);
-  assert.equal(second.result.state.status, 'rolled_back');
+  assert.equal(second.result.status, 'rolled_back');
   assert.equal(second.result.reversed, 0);
   assert.equal(second.machine.work_started, false);
   assert.equal(second.machine.reason_code, 'area_return_rolled_back');
@@ -146,7 +146,7 @@ test('4a journal claims creations but targets are already gone: reversed 0', () 
   seedAccepted(id, [copyDoneRow('topic.md', 'topic.md'), { step: 'map_done', status: 'done', created: true }]);
   const run = rollback(id);
   assert.equal(run.error, null);
-  assert.equal(run.result.state.status, 'rolled_back');
+  assert.equal(run.result.status, 'rolled_back');
   assert.equal(run.result.reversed, 0);
   assert.ok(steps(id).includes('rollback_intent'));
   assert.ok(!steps(id).includes('rollback_note') && !steps(id).includes('rollback_map'));
@@ -411,7 +411,7 @@ test('rollback: a born node retired by this operation unretires via its adopted 
     { step: 'map_intent', status: 'done', existed: false }, { step: 'map_done', status: 'done', created: true },
     { step: 'retire_intent', status: 'done', was_state: 'live', adopted_id: adopted }]);
   const run = rollback(id);
-  assert.equal(run.error, null); assert.equal(run.result.state.status, 'rolled_back');
+  assert.equal(run.error, null); assert.equal(run.result.status, 'rolled_back');
   assert.equal(meta.readMeta(CHILD).state, 'live'); assert.equal(nodeProfile().state, 'active');
   assert.equal(meta.readMeta(CHILD).node_id, adopted);
   assert.ok(!existsSync(parentPath('topic.md')) && !existsSync(mapPath(id)));
@@ -455,7 +455,7 @@ test('rollback: a live session lock refuses the unretire without reversing; rele
     mapGone: !existsSync(mapPath(id)), noteGone: !existsSync(parentPath('topic.md')), retired: meta.readMeta(CHILD).state === 'retired' }) });
   let run;
   try { run = rollback(id); } finally { apply.setReturnDeps(); cellRetire.setCellRetireDeps(); }
-  assert.equal(run.result.state.status, 'rolled_back');
+  assert.equal(run.result.status, 'rolled_back');
   assert.deepEqual(commits.map((c) => `${c.address}:${c.message}`),
     [`${CHILD}:area return: ${id} rollback`, `${LEAD}:area return: ${id} rollback`]);
   assert.equal(commits[0].retired, false); assert.ok(commits[1].mapGone && commits[1].noteGone);
@@ -475,7 +475,7 @@ test('rollback: a passport failure during unretire restores the retired profile 
   assert.ok(readFileSync(passportPath()).equals(passportBefore));
   assert.ok(existsSync(mapPath(id)) && existsSync(parentPath('topic.md')));
   const retry = rollback(id);
-  assert.equal(retry.error, null); assert.equal(retry.result.state.status, 'rolled_back');
+  assert.equal(retry.error, null); assert.equal(retry.result.status, 'rolled_back');
 });
 test('retirement: a passport failure during retire restores the prior profile and refuses typed', () => {
   freshTree();

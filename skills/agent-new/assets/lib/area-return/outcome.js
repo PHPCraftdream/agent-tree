@@ -2,7 +2,7 @@
 // observation per invocation, one JSON document under --json, one refusal line
 // in text mode, then die. Exit codes: 0/5 success, 1 input/authorization, 4
 // typed refusal (pre-call or after partial work).
-import { args, die } from '../foundation/state.js';
+import { args, die, EngineDie } from '../foundation/state.js';
 import { safeAddress } from '../foundation/backend-call/result-projections.js';
 import { jsonRequested, emitJson } from '../views/json.js';
 import { observeOutcome } from '../foundation/backend-call/outcome.js';
@@ -93,7 +93,7 @@ export function finishReturn({ reasonCode, exitCode = 0, workStarted = false, pa
       console.log(`Refused: ${reasonCode}${top ? ` (${top})` : ''} — work_started: ${!!workStarted}. Next: ${nextAction}.`);
     }
   }
-  if (exitCode) die('', exitCode);
+  if (exitCode) throw Object.assign(new EngineDie('', exitCode), { result });
   return result;
 }
 

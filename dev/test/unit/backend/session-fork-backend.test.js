@@ -26,8 +26,8 @@ const registry = await import('../../../../skills/agent-new/assets/lib/foundatio
 // Registered globally, restored in the file-level after-hook.
 const priorAlpha = registry.backendRegistry.alpha;
 const priorBeta = registry.backendRegistry.beta;
-registry.backendRegistry.alpha = { name: 'alpha', permissionModel: 'none', call: () => { throw new Error('stub alpha must not be spawned'); } };
-registry.backendRegistry.beta = { name: 'beta', permissionModel: 'none', call: () => { throw new Error('stub beta must not be spawned'); } };
+registry.backendRegistry.alpha = { name: 'alpha', permissionModel: 'none', policyEnforced: ['agent_engine', 'agent_push'], call: () => { throw new Error('stub alpha must not be spawned'); } };
+registry.backendRegistry.beta = { name: 'beta', permissionModel: 'none', policyEnforced: ['agent_engine', 'agent_push'], call: () => { throw new Error('stub beta must not be spawned'); } };
 after(() => {
   if (priorAlpha === undefined) delete registry.backendRegistry.alpha; else registry.backendRegistry.alpha = priorAlpha;
   if (priorBeta === undefined) delete registry.backendRegistry.beta; else registry.backendRegistry.beta = priorBeta;

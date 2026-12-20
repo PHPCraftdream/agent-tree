@@ -16,10 +16,10 @@ const noteOf = (address, path) => readFileSync(join(CELL(address), 'notes', ...p
 const decisionPath = (id) => store.decisionPath(id);
 const journalBytes = (id) => readFileSync(store.journalPath(id), 'utf8');
 
-function request(id, { notes = 'topic.md,details.md', topic = 'Child area', caller = CHILD, flags = {}, argv } = {}) {
+function request(id, { notes = 'topic.md,details.md', topic = 'Child area', caller = CHILD, flags = {}, argv, rawArgv } = {}) {
   return callCommand({
     argv: argv ?? ['return', 'request', CHILD],
-    flags: { notes, topic, operation: id, ...flags }, caller,
+    flags: { notes, topic, operation: id, ...flags }, caller, rawArgv,
   });
 }
 function accept(id, caller = null, extra = {}) {
@@ -263,7 +263,7 @@ test('parent-agent rejection without --reason stores the parent identity; owner 
   assert.equal(r.error, null);
   assert.equal(r.result.status, 'rejected');
   const receipt = JSON.parse(readFileSync(decisionPath(id), 'utf8'));
-  assert.equal(receipt.by + receipt.identity + receipt.reason, LEAD + null + null);
+  assert.deepEqual([receipt.by, receipt.identity, receipt.reason], [LEAD, readManifestFile(id).parent_identity, null]);
   const retry = owner(() => reject(id, { reason: 'too late' }));
   assert.equal(retry.error?.code, 4);
   assert.equal(retry.machine.reason_code, 'area_return_decision_conflict');

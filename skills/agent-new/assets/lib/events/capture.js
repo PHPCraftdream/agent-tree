@@ -79,7 +79,7 @@ const O_NOFOLLOW = fsConstants?.O_NOFOLLOW;
 // Flags for an append-mode open; O_NOFOLLOW closes the kernel-level
 // lstat->open symlink race where the platform supports it.
 const APPEND_FLAGS = O_NOFOLLOW !== undefined
-  ? (fsConstants.O_WRONLY | fsConstants.O_APPEND | O_NOFOLLOW)
+  ? (fsConstants.O_WRONLY | fsConstants.O_APPEND | fsConstants.O_CREAT | O_NOFOLLOW)
   : 'a';
 const READ_FLAGS = O_NOFOLLOW !== undefined ? (fsConstants.O_RDONLY | O_NOFOLLOW) : 'r';
 // Read-write open for in-place fixes (same no-follow bracketing).
