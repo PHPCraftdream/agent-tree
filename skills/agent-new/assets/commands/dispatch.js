@@ -70,9 +70,10 @@ function noteTaskAssigned(deps, caller, address, brief) {
 }
 
 function taskFlagError(flags, commandName, subName, dieFn) {
-  const subject = typeof subName === 'string' && subName.startsWith('--')
+  const flagLike = typeof subName === 'string' && subName.startsWith('--');
+  const subject = flagLike && Object.prototype.hasOwnProperty.call(flags, '')
     ? `Unknown flag "${subName}"`
-    : `Unknown subcommand "${subName ?? '(missing)'}"`;
+    : `Unknown subcommand "${flagLike ? '(missing)' : subName ?? '(missing)'}"`;
   dieFn(`${subject} for "${commandName}".`
     + ` Allowed: ${Object.keys(flags).map((s) => (s ? `${commandName} ${s}` : commandName)).join(', ')}.`, 1);
 }

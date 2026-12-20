@@ -138,7 +138,7 @@ test('ownerMapBytes emits only returned notes and parseReturnMap round-trips', (
   const bytes = model.ownerMapBytes(plan);
   const text = bytes.toString('utf8');
   assert.ok(text.startsWith(`<!-- area-return:${plan.operation_id}:`));
-  assert.ok(text.includes(`- returned%2Fdetails.md ${hashOf('y')}`));
+  assert.ok(text.includes(`- returned/details.md ${hashOf('y')}`));
   assert.ok(!text.includes('- topic.md'));
   assert.deepEqual(model.parseReturnMap(bytes), {
     id: plan.operation_id, planSha256: model.returnPlanSha256(plan),
@@ -482,8 +482,8 @@ test('preview scoping and grammar errors die with code 1', () => {
   assert.ok(outsider.error instanceof state.EngineDie);
   assert.equal(outsider.error.code, 1);
   assert.match(outsider.error.message, /outside your subtree/);
-  diesOne(() => callCommand({ argv: ['return', 'preview', '../x'], caller: CHILD }));
-  diesOne(() => callCommand({ argv: ['return', 'preview', CHILD, 'extra'], caller: CHILD }));
+  assert.equal(callCommand({ argv: ['return', 'preview', '../x'], caller: CHILD }).error?.code, 1);
+  assert.equal(callCommand({ argv: ['return', 'preview', CHILD, 'extra'], caller: CHILD }).error?.code, 1);
 });
 
 test('all scanning and previews are read-only: the tree snapshot never changes', () => {

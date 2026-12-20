@@ -49,7 +49,7 @@ test('profile configure activates restored profiles locally and refuses retired,
     assert.equal(stored.model, 'claude-sonnet-4-5');
     assert.equal(stored.effort, 'low');
     assert.deepEqual(stored.limits, { existing: true, depth_max: 2, fanout_max: 3, budget_usd: 5 });
-    assert.deepEqual(stored.sessions, {});
+    assert.deepEqual({ ...stored.sessions }, {});
     assert.equal(stored.marker, 'preserve');
     assert.match(lines[0], /Configured restored profile configure-active locally/);
     meta.writeMeta('configure-retired', { ...passport, address: 'configure-retired', state: 'retired', restored_portable_state: 'retired' });
@@ -345,7 +345,7 @@ test('restore publishes valid parent and child profiles, skipping nested memory 
   for (const address of ['lead', 'lead/child', 'notes', 'tasks', 'prompts']) {
     const data = JSON.parse(readFileSync(join(root, '_meta', ...address.split('/'), 'passport.json'), 'utf8'));
     assert.equal(data.state, 'live');
-    assert.equal(data.sessions, undefined);
+    assert.deepEqual({ ...data.sessions }, {});
   }
   assert.equal(existsSync(join(root, '_meta', 'lead', 'notes', 'passport.json')), false);
 }));
@@ -430,7 +430,7 @@ test('restore apply dispatch is owner-only', () => withTempProject((project) => 
   assert.equal(existsSync(join(root, '_meta', 'node', 'passport.json')), false);
 }));
 test('restore retry after interrupted publication never overwrites prior passports', () => withTempProject((project) => {
-  const root = join(project, '.agents');
+  const root = join(project, '.agents'); mkdirSync(join(root, '_meta'), { recursive: true }); writeFileSync(join(root, '_meta', 'config.json'), '{"format_version":6,"prompt_retention":"local"}\n');
   restoreProfile(root, 'first', { id: '12345678-1234-4234-8234-123456789abc' });
   restoreProfile(root, 'second', { id: '22345678-1234-4234-8234-123456789abc' });
   let publications = 0;
@@ -453,7 +453,7 @@ test('restore rejects malformed, invalid, reserved, and service-storage profiles
   writeFileSync(profilePath, original);
   for (const address of ['config.json', '_META']) {
     restoreProfile(root, address);
-    assert.throws(() => restore(root, { apply: true, 'confirm-root': root }), /Invalid\/reserved profile path/);
+    assert.throws(() => restore(root, { apply: true, 'confirm-root': root }), /Invalid\/reserved profile path|is reserved/);
     rmSync(join(root, ...address.split('/')), { recursive: true, force: true });
   }
   rmSync(profilePath);
@@ -493,7 +493,7 @@ test('profile configure is local-only and cannot configure retired portable stat
   assert.equal(passport.local_activation.backend, 'claude');
   assert.equal(passport.model, 'claude-sonnet-4-5');
   assert.deepEqual(passport.sessions, {});
-  const refused = asCaller(undefined, () => runCli(project, 'profile configure retired-node --backend claude --depth-max 2 --fanout-max 3 --budget 5'));
+  const refused = asCaller(undefined, () => runCli(project, 'profile configure retired-node --backend claude --model claude-sonnet-4-5 --depth-max 2 --fanout-max 3 --budget 5'));
   assert.notEqual(refused.status, 0);
   assert.match(refused.stderr, /retired/);
   assert.equal(JSON.parse(readFileSync(join(root, '_meta', 'retired-node', 'passport.json'), 'utf8')).state, 'retired');

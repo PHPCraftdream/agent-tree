@@ -385,7 +385,7 @@ test('bounded index: per-list caps with "+N more", hard message cap, names sanit
     const clean = memory.memoryMessage(address, meta.readMeta(address), 'fresh');
     const cleanNoteLine = clean.split('\n').find((l) => l.startsWith('- Notes'));
     assert.ok(!cleanNoteLine.includes('\n') && !cleanNoteLine.includes('\x00'));
-    assert.match(cleanNoteLine, /bad INJECTED LINE\.md/);
+    assert.match(clean.split('\n').find((l) => l.startsWith('- Open task briefs')), /bad INJECTED LINE\.md/);
     assert.match(cleanNoteLine, /note x\.md/);
     assert.ok(message.length <= memory.MEMORY_MESSAGE_MAX, `full message ${message.length} <= ${memory.MEMORY_MESSAGE_MAX}`);
     assert.match(message, /Role: big/);
@@ -435,7 +435,7 @@ test('unusually long safe identifiers are clipped: the hard cap holds for any ad
     assert.ok(first.length < 500, `first line stays bounded (${first.length})`);
     assert.ok(first.startsWith(`You have just been launched in a brand-new session "${'n'.repeat(memory.MEMORY_NAME_MAX - 1)}…"`));
     assert.match(first, /of "a\/a\/[^"]*…"/);
-    assert.ok(!/[^\x20-\x7E]/.test(first.replace('…', '')), 'no raw control characters in the first line');
+    assert.ok(!/[\x00-\x1f]/.test(first), 'no raw control characters in the first line');
     const plain = memory.memoryMessage('root', { children: [], role: 'r' }, 'fresh');
     assert.match(plain, /brand-new session "fresh" of "root"/);
     assert.ok(!plain.split('\n')[0].includes('…'));

@@ -301,7 +301,7 @@ export function movePreviewScan(src, target) {
         `Completed handoff operation (${entry.status}) links the moved subtree (${entry.direction}); its recorded addresses must be re-stitched by the move. Informational only.`);
       continue;
     }
-    push('open_handoff_operation', names,
+    push('open_handoff_operation', { ...names, direction: entry.direction },
       `Handoff operation is not terminal (status: ${entry.status}); the move would invalidate its sender/recipient addresses.`);
   }
   // Portable owner maps: every link touching the moved subtree is informational.

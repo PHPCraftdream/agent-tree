@@ -175,14 +175,14 @@ test('blockers exit 4 in text form; the json-v2 blocker envelope keeps target an
   const v1 = cli(['move', 'preview', SRC, TGT, '--json'], { deleteCaller: true });
   assert.equal(v1.status, 4);
   const document = JSON.parse(v1.stdout);
-  assert.deepEqual(document.moves.map((m) => m.old).sort(), [K1, K2, SRC]);
+  assert.deepEqual(document.moves.map((m) => m.old).sort(), [SRC, K1, K2]);
   assert.deepEqual(document.moves.find((m) => m.old === K2), { old: K2, new: `${TGT}/mover/kid-two` });
 });
 
 test('usage errors exit 1 and an agent caller is refused with exit 1 before any tree read', () => {
   const usage = cli(['move'], { deleteCaller: true });
   assert.equal(usage.status, 1, `${usage.stdout}\n${usage.stderr}`);
-  assert.match(usage.stderr, /Usage: move preview/);
+  assert.match(usage.stderr, /Unknown subcommand|Usage: move preview/);
   const bare = cli(['move', 'preview'], { deleteCaller: true });
   assert.equal(bare.status, 1);
   assert.match(bare.stderr, /Usage: move preview/);

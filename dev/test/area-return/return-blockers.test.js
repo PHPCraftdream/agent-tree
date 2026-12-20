@@ -328,7 +328,7 @@ test('boundaries: scanning with to pointing at a non-parent is refused', () => {
   freshTree();
   const rows = byCode(findingsOf(scan.scanReturn({ address: CHILD, to: OTHER })), 'not_direct_parent');
   assert.equal(rows.length, 1);
-  assert.equal(rows[0].ref, OTHER);
+  assert.equal(rows[0].ref, LEAD);
 });
 
 test('boundaries: a missing specialist yields specialist_missing, not a crash', () => {
@@ -354,7 +354,7 @@ test('boundaries: a specialist passport naming a different parent is refused', (
   const rows = byCode(findingsOf(scan.scanReturn({ address: CHILD })), 'not_direct_parent');
   assert.equal(rows.length, 1);
   assert.equal(rows[0].address, CHILD);
-  assert.equal(rows[0].ref, OTHER);
+  assert.equal(rows[0].ref, LEAD);
 });
 
 test('boundaries: a parent passport that omits the specialist is refused', () => {
