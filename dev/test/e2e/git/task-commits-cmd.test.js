@@ -361,7 +361,7 @@ test('core: pending hardening — malformed entries and dead paths drop as expir
   });
   resetGitNotes();
   let outcome;
-  const notes = capture(() => { outcome = commitTaskCell(addr, 'task done: x.md', { brief: 'x.md' }); });
+  const { err: notes } = capture(() => { outcome = commitTaskCell(addr, 'task done: x.md', { brief: 'x.md' }); });
   assert.equal(outcome.result, 'empty');
   assert.equal(outcome.expiredPending, 6, 'all six entries dropped as expired');
   assert.deepEqual(pendingStore(addr).commits, []);
@@ -400,7 +400,7 @@ test('core: a stale binding for a since-deleted brief is pruned and is no ambigu
   });
   resetGitNotes();
   let outcome;
-  const notes = capture(() => { outcome = commitTaskCell(addr, 'task done: zz-live.md', { brief: 'zz-live.md', confirms: { 'notes/shared-s.md': shaOf(join(dir, 'notes', 'shared-s.md')) } }); });
+  const { err: notes } = capture(() => { outcome = commitTaskCell(addr, 'task done: zz-live.md', { brief: 'zz-live.md', confirms: { 'notes/shared-s.md': shaOf(join(dir, 'notes', 'shared-s.md')) } }); });
   assert.deepEqual(outcome.ambiguous, [], 'the pruned stale entry is not a co-tracker');
   assert.equal(outcome.trackedCommitted, 1, 'the live binding took the changed file');
   assert.equal(trackingStore(addr).tasks['gone.md'], undefined, 'the stale entry was pruned');

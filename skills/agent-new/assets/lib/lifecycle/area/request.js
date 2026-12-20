@@ -10,6 +10,7 @@ import {
 import { parentAddress, updateMeta } from '../../coordination/meta.js';
 import { jsonRequested, emitJson } from '../../views/json.js';
 import { observeOutcome } from '../../foundation/backend-call/outcome.js';
+import { appendEvent } from '../../events/capture.js';
 import { treePath } from '../../work/prompts/chain.js';
 import { preflightBirth } from '../birth/preflight.js';
 import { assertForkSourceInReach, journalArea, noteDialog, seniorOf, seniorCaller } from './store.js';

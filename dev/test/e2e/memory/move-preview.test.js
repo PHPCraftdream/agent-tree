@@ -79,7 +79,7 @@ function createNode(address, { parent, children = [], id, nodeId, limits } = {})
     ledger: { calls: 0, cost_usd: 0, unknown_cost_calls: 0, failed_calls: 0 }, sessions: {},
   });
   const cell = join(agentsRoot, ...address.split('/'));
-  mkdirSync(cell, { recursive: true });
+  mkdirSync(join(cell, 'notes'), { recursive: true });
   writeFileSync(join(cell, 'node.json'), `${JSON.stringify({ schema_version: 1, id: uuid, role: `role-${address}`, state: 'active' }, null, 2)}\n`);
   return uuid;
 }

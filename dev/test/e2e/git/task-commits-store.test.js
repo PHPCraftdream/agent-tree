@@ -216,7 +216,7 @@ test('malformed entries in a hand-written store are dropped with a diagnostic', 
     diff: { status: 1 }, });
   resetGitNotes();
   let outcome;
-  const notes = capture(() => { outcome = commitTaskCell(addr, 'task done: zz-mm.md', { brief: 'zz-mm.md', confirms: { 'notes/m.md': shaOf(join(dir, 'notes', 'm.md')) } }); });
+  const { err: notes } = capture(() => { outcome = commitTaskCell(addr, 'task done: zz-mm.md', { brief: 'zz-mm.md', confirms: { 'notes/m.md': shaOf(join(dir, 'notes', 'm.md')) } }); });
   assert.equal(outcome.result, 'committed');
   assert.equal(outcome.trackedCommitted, 1, 'only the valid entry reaches the screener');
   assert.match(notes.join('\n'), /dropped 3 malformed tracking entries for "malformed": tasks\/zz-mm\.md/);
@@ -293,7 +293,7 @@ test('H4: a refused close retains its contested binding; contested entries are n
     'ls-files -- :(literal)tasks/zz-cc.md': { status: 0, stdout: '' }, 'ls-files -- :(literal)tasks/done/zz-cc.md': { status: 0, stdout: '' }, 'ls-files -m -o -d --exclude-standard -z': { status: 0, stdout: '' },
     diff: { status: 1 }, });
   resetGitNotes();
-  const notes2 = capture(() => { outcome = commitTaskCell(addr, 'task done: zz-cc.md', { brief: 'zz-cc.md' }); });
+  const { err: notes2 } = capture(() => { outcome = commitTaskCell(addr, 'task done: zz-cc.md', { brief: 'zz-cc.md' }); });
   assert.equal(outcome.result, 'committed');
   assert.doesNotMatch(notes2.join('\n'), /stale tracking binding for "contested": tasks\/zz-ca\.md/, 'a contested entry survives the stale prune');
   assert.equal(trackingStore(addr).tasks['zz-ca.md'][0].contested, true);
@@ -346,7 +346,7 @@ test('H1: pending retries drop on legacy entries, directory-at-path, vanished pa
     'ls-files -- :(literal)tasks/done/ap.md': { status: 0, stdout: '' }, });
   resetGitNotes();
   let outcome;
-  const notes = capture(() => { outcome = commitTaskCell(addr, 'task done: x.md', { brief: 'x.md' }); });
+  const { err: notes } = capture(() => { outcome = commitTaskCell(addr, 'task done: x.md', { brief: 'x.md' }); });
   assert.equal(outcome.result, 'empty');
   assert.equal(outcome.expiredPending, 4, 'the whole entry drops in every case');
   assert.deepEqual(pendingStore(addr).commits, []);
