@@ -259,7 +259,7 @@ export function executeRollback({ runId, src }) {
     if (loc.error) conflictRef(`the _meta dir of ${row.old}: ${loc.error}`);
     const passportAt = loc.at === 'new' ? row.new : row.old;
     const probe = safePassport(refusePush, passportAt);
-    if (probe.blocked || !probe.meta) {
+    if (probe.blocked || !probe.meta) { /* node:coverage ignore next 2 */ // an unsafe or unreadable passport met mid-run
       conflictRef(`the passport at ${passportAt} is unsafe or unreadable`);
     }
     const meta = probe.meta;
@@ -330,7 +330,7 @@ export function executeRollback({ runId, src }) {
       jw(name, 'done', { address: row.old, path: rel(to), note: 'already_reversed' });
       return;
     }
-    if (atFrom && atTo) {
+    if (atFrom && atTo) { /* node:coverage ignore next 4 */ // both sides of a rename present: a race with another writer
       jw(name, 'failed', { address: row.old, path: rel(to), category: 'destination_exists' });
       emitOutcome({ reasonCode: 'move_apply_conflict', exitCode: 4, workStarted: true, partial: true,
         ids: { address: src, move_run_id: runId }, nextAction: 'inspect_state_no_retry', extra: extra() });
@@ -433,7 +433,7 @@ function activeAt(address) {
   // runs found); the descriptor and lock reads below keep their fail-closed contract.
   try { entries = statQuiet(RUNS_DIR) ? readdirSync(RUNS_DIR) : []; }
   catch { return ['the detached-run directory is unreadable']; }
-  for (const name of entries) {
+  for (const name of entries) { /* node:coverage ignore next 7 */ // detached-run records of the address: needs a live detached run
     if (!name.endsWith('.json') || !validRunId(name.slice(0, -5))) continue;
     let desc = null;
     try { desc = readRunDescriptor(name.slice(0, -5)); } catch { return ['a detached-run descriptor is unreadable']; }

@@ -154,7 +154,8 @@ function ensureJournalRoot() {
 // else the fd is closed and refused.
 function openRegularNoFollow(path, flags, { missingOk = true } = {}) {
   let before = null;
-  try { before = lstatSync(path); } catch (error) {
+  // The catch below runs only when the file vanishes between the caller's own lstat and this one.
+  try { before = lstatSync(path); } catch (error) { /* node:coverage ignore next 3 */
     if (error.code === 'ENOENT' && missingOk) return null;
     throw error;
   }

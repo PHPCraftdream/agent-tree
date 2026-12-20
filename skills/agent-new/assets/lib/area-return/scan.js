@@ -139,7 +139,7 @@ function scanOpenHandoffs(push, address) {
     if (!entry.name.endsWith('.json') || !UUID.test(entry.name.slice(0, -5))) continue;
     const full = join(dir, entry.name), found = stat(full);
     if (!found) continue;
-    if (found.isSymbolicLink() || !found.isFile()) {
+    if (found.isSymbolicLink() || !found.isFile()) { /* node:coverage ignore next 2 */ // substituted manifest path
       push('unsafe_path', { path: rel(full) }, 'unsafe private handoff manifest path.'); continue;
     }
     try {

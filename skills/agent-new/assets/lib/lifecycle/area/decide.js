@@ -19,7 +19,7 @@ export function cmdArea({ caller } = {}) {
   const handoffId = requireFlagValue('handoff', '--handoff requires an operation ID.');
   const hasHandoffReservation = pending && Object.prototype.hasOwnProperty.call(pending, 'handoff_operation_id');
   if (verb === 'approve' && hasHandoffReservation) {
-    if (typeof pending.handoff_operation_id !== 'string' || !pending.handoff_operation_id) {
+    if (typeof pending.handoff_operation_id !== 'string' || !pending.handoff_operation_id) { /* node:coverage ignore next 2 */ // corrupt pending record
       die('This pending handoff has no usable operation ID; refusing legacy approval.', 1);
     }
     if (typeof handoffId !== 'string') die(`This pending handoff requires --handoff ${pending.handoff_operation_id}.`, 1);

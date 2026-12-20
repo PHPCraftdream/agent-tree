@@ -28,18 +28,16 @@ let eventsKeyPath = EVENTS_KEY_PATH;
 // `keyPath` is the published file, `publish(temp, keyPath)` returns true when
 // THIS process won publication and false when another creator's key was
 // already published (EEXIST) — the losing creator must then adopt the winner.
-let eventsKeyDeps = {
-  keyPath: EVENTS_KEY_PATH,
-  publish: (temp, keyPath) => {
-    try {
-      linkSync(temp, keyPath); // exclusive create — same primitive as publishExclusive
-      return true;
-    } catch (error) {
-      if (error.code !== 'EEXIST' && error.code !== 'EPERM') throw error;
-      return false; // someone else won (or the name is occupied by a directory): adopt/verify, never overwrite
-    }
-  },
-};
+export function linkPublish(temp, keyPath) {
+  try {
+    linkSync(temp, keyPath); // exclusive create — same primitive as publishExclusive
+    return true;
+  } catch (error) {
+    if (error.code !== 'EEXIST' && error.code !== 'EPERM') throw error;
+    return false; // someone else won (or the name is occupied by a directory): adopt/verify, never overwrite
+  }
+}
+let eventsKeyDeps = { keyPath: EVENTS_KEY_PATH, publish: linkPublish };
 export function setEventsKeyDepsForTests({ keyPath, publish } = {}) {
   const previous = eventsKeyDeps;
   eventsKeyPath = keyPath ?? EVENTS_KEY_PATH;

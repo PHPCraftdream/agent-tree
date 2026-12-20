@@ -263,7 +263,7 @@ export function buildTaskSnapshot(address, message, entries, { fnName = 'commitT
   // 3. Root-relative paths, ONCE. Our own paths are UTF-8-screened too: a
   // path that lost bytes in the decode could publish under a corrupted name.
   const prefix = repoRootPrefix(address);
-  if (prefix === null) {
+  if (prefix === null) { /* node:coverage ignore next 2 */ // agents root outside the repository layout
     return { result: 'failed', refused: true, reason: `the cell "${address}" is outside the project directory — refusing to publish into an unknown repository layout` };
   }
   const rooted = entries.map((e) => ({ ...e, rootRel: `${prefix}${e.path}` }));

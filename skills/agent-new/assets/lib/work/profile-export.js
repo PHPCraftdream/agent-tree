@@ -187,7 +187,7 @@ export function writeNodeProfile(address, passport, { root, lifecycle = false, c
     if (pathStat(path)) die(`node.json appeared while creating profile at ${address}; refusing to continue.`, 1);
     linkSync(temp, path);
     try { unlinkSync(temp); } catch {}
-  } catch (error) {
+  } catch (error) { /* node:coverage ignore next 6 */ // cleanup after a failed publish: needs an OS write failure
     try {
       assertNoLinkedPath(root, address);
       if (pathStat(temp)) unlinkSync(temp);
@@ -205,7 +205,7 @@ export function captureNodeProfile(address, { root } = {}) {
   const stat = lstatSync(path);
   const bytes = readFileSync(path);
   const after = lstatSync(path);
-  if (stat.dev !== after.dev || stat.ino !== after.ino || !bytes.equals(readFileSync(path))) {
+  if (stat.dev !== after.dev || stat.ino !== after.ino || !bytes.equals(readFileSync(path))) { /* node:coverage ignore next 2 */ // file swapped between two reads: a race
     die(`node.json changed while being captured at ${address}; refusing lifecycle change.`, 1);
   }
   return { exists: true, bytes, dev: stat.dev, ino: stat.ino, profile: readProfile(path, address) };

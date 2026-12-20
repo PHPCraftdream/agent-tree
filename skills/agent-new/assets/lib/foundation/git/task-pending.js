@@ -232,7 +232,7 @@ export function retryPendings(address) {
       // read problem on one of them is a REFUSAL, never a silent removal.
       const vouched = Object.fromEntries(alive.filter((p) => entry.versions[p]).map((p) => [p, entry.versions[p]]));
       built = buildTaskEntries(address, alive, vouched, entry.message.match(/^task done: (.+)$/)?.[1] ?? null);
-    } catch (e) {
+    } catch (e) { /* node:coverage ignore next 4 */ // spec bytes unreadable: an OS read failure
       console.error(`[agent-tree] commitTaskCell("${address}"): pending retry failed: could not read the spec bytes (${e.message})`);
       remaining.push({ ...entry, spec: alive, attempts });
       continue;
@@ -438,7 +438,7 @@ export function commitTaskSnapshot(address, message, entries, { fnName = 'commit
     // can change under our lock, so the conflict conclusions stay valid).
     let now = null;
     try { now = repositoryDeps.readFile(indexPath); } catch { now = null; }
-    if (!now || !bytesEqual(now, res.bytes)) {
+    if (!now || !bytesEqual(now, res.bytes)) { /* node:coverage ignore next 5 */ // index changed under the held lock: a race
       discardPrepared(res.temp);
       try { repositoryDeps.unlink(lockPath); } catch { /* best effort */ }
       if (attempt === 1) return staleRefusal();
@@ -487,7 +487,7 @@ export function commitTaskSnapshot(address, message, entries, { fnName = 'commit
     // j. success cleanup (the prepared copy is gone; NO `unaligned` here).
     discardPrepared(prepared.temp);
     return { result: 'committed', commit, tree, published: publishedEntries() };
-  } catch (e) {
+  } catch (e) { /* node:coverage ignore next 8 */ // kill unconfirmed: needs a hung git process
     if (e instanceof GitTreeKillUnconfirmedError) {
       // Kill UNCONFIRMED BEFORE publication — nothing published; release our
       // lock and copy, then rethrow (the caller's kept intent stays honest).

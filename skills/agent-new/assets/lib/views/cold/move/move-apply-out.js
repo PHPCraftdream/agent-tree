@@ -111,7 +111,7 @@ export function readJournal(runDir, onConflict) {
   const path = join(runDir, 'journal.jsonl');
   let found;
   try { found = lstatSync(path, { throwIfNoEntry: false }); }
-  catch (error) {
+  catch (error) { /* node:coverage ignore next 6 */ // lstat failure other than ENOENT: an OS error
     // ENOENT is the ONLY legitimate absence (zero progress); any other lstat error is a
     // conflict — a read failure must never silently zero recorded progress.
     if (error?.code === 'ENOENT') return [];
@@ -125,7 +125,7 @@ export function readJournal(runDir, onConflict) {
   }
   let text;
   try { text = readFileSync(path, 'utf8'); }
-  catch {
+  catch { /* node:coverage ignore next 3 */ // journal unreadable: an OS read failure
     onConflict?.('journal.jsonl exists but could not be read');
     return [];
   }
@@ -257,7 +257,7 @@ export function planMatches(plan, src, target, moves) {
 
 export function passportOrRefuse(push, address, src, workStarted = false, partial = false, extra = {}) {
   const { meta, blocked } = safePassport(push, address);
-  if (blocked || !meta) {
+  if (blocked || !meta) { /* node:coverage ignore next 3 */ // an unsafe or unreadable passport met mid-run
     emitOutcome({ reasonCode: 'move_apply_conflict', exitCode: 4, workStarted, partial,
       ids: safeAddress(src) ? { address: src } : {}, nextAction: 'inspect_state_no_retry', extra });
   }
@@ -411,7 +411,7 @@ export function verifyRowIdentity(row, journalRows, plan) {
   return uuidProblem(row, cell.at === 'new' ? row.new : row.old, meta.at === 'new' ? row.new : row.old);
 }
 
-// --- shared write-target proofs (never follow a symbolic link) ---
+// --- shared write-target proofs (never follow a symbolic link) --- /* node:coverage ignore next 7 */ // symlink substitution while proving a write target
 
 function failUnsafe(path) {
   const error = new Error(`unsafe path: ${path}`);

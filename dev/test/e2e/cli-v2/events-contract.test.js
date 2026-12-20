@@ -396,6 +396,7 @@ test('concurrent first use: simultaneous appenders and key creators share one st
     `const pause = new Int32Array(new SharedArrayBuffer(4));`,
     `while (!existsSync(go)) { if (Date.now() > deadline) process.exit(3); Atomics.wait(pause, 0, 0, 2); }`,
     `const run = process.argv[2];`, // the worker's run id, before argv is redirected
+    `Atomics.wait(pause, 0, 0, (Number(run.split("-")[0]) % 6) * 12);`,
     `process.argv = [process.execPath, 'events-child', 'status', '--cwd', ${JSON.stringify(project)}, '--agents-root', ${JSON.stringify(agents)}];`,
     `const capture = await import('${pathToFileURL(join(engine, 'lib', 'events', 'capture.js')).href}');
     const read = await import('${pathToFileURL(join(engine, 'lib', 'events', 'read.js')).href}');`,

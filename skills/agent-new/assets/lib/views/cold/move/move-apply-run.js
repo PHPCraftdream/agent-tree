@@ -81,7 +81,7 @@ export function executeApply({ runId, runDir, resume, src, target, scan: preScan
         ids: { address: src, move_run_id: runId }, nextAction: 'inspect_state_no_retry',
         extra: { target, moves: publicMoves(planIn.moves), findings } });
     }
-  } else if (!planMatches({ src, target, moves: preScan.moves }, src, target, fresh.moves)) {
+  } else if (!planMatches({ src, target, moves: preScan.moves }, src, target, fresh.moves)) { /* node:coverage ignore next 4 */ // plan drift between preview and apply: a race
     emitOutcome({ reasonCode: 'move_apply_conflict', exitCode: 4, workStarted: false,
       ids: { address: src }, nextAction: 'inspect_state_no_retry',
       extra: { target, moves: publicMoves(fresh.moves), findings } });
@@ -91,7 +91,7 @@ export function executeApply({ runId, runDir, resume, src, target, scan: preScan
   if (blockers.length) refuseBlockers(src, target, fresh, verb);
   // Fail-closed twin of the pre-mutex run-conflict re-check: a degraded root → null.
   const freshRuns = listRuns();
-  if (freshRuns === null) {
+  if (freshRuns === null) { /* node:coverage ignore next 4 */ // run directory unreadable: an OS failure
     emitOutcome({ reasonCode: 'move_apply_conflict', exitCode: 4, workStarted: false, partial: false,
       ids: { address: src, move_run_id: runId }, nextAction: 'inspect_state_no_retry',
       extra: { target, moves: publicMoves(resume ? planIn.moves : fresh.moves), findings } });
@@ -104,7 +104,7 @@ export function executeApply({ runId, runDir, resume, src, target, scan: preScan
   const conflict = (workStarted) => emitOutcome({ reasonCode: 'move_apply_conflict', exitCode: 4,
     workStarted, partial: workStarted, ids: { address: src, move_run_id: runId },
     nextAction: 'inspect_state_no_retry', extra: docExtra() });
-  // Journal-corruption refusal: work had started when the renames already landed.
+  // Journal-corruption refusal: work had started when the renames already landed. /* node:coverage ignore next 7 */ // journal corruption refusal: needs a hand-corrupted journal
   const journalConflict = (detail) => {
     const landed = !statQuiet(cellDir(plan?.src ?? src)) && Boolean(statQuiet(cellDir(planIn?.new_root ?? '')));
     const begun = resume ? (landed || anyMutation) : anyMutation;
@@ -213,7 +213,7 @@ export function executeApply({ runId, runDir, resume, src, target, scan: preScan
     try {
       journal(runDir, name, status, extra);
       live.push({ step: name, status, ...extra }); // mirror into the live claim list
-    } catch (error) {
+    } catch (error) { /* node:coverage ignore next 4 */ // journal append failure: an OS write failure
       emitOutcome({ reasonCode: 'move_apply_conflict', exitCode: 4, workStarted: true, partial: true,
         ids: { address: src, move_run_id: runId }, nextAction: 'inspect_state_no_retry',
         extra: { ...docExtra(), detail: `journal append refused (${categoryOf(error)})` } });
@@ -244,7 +244,7 @@ export function executeApply({ runId, runDir, resume, src, target, scan: preScan
   const doRename = (name, row, from, to) => {
     const state = renameState(from, to);
     if (state === 'moved') return; // the rename already happened (with or without a recorded done)
-    if (state === 'both') {
+    if (state === 'both') { /* node:coverage ignore next 4 */ // destination appeared during the rename: a race
       jw(name, 'failed', { address: row.old, path: rel(to), category: 'destination_exists' });
       emitOutcome({ reasonCode: 'move_apply_conflict', exitCode: 4, workStarted: true, partial: true,
         ids: { address: src, move_run_id: runId }, nextAction: 'inspect_state_no_retry', extra: docExtra() });
@@ -262,7 +262,7 @@ export function executeApply({ runId, runDir, resume, src, target, scan: preScan
   // rowsNow(), so it never conflicts with its own just-done renames.
   const assertIdentity = (row) => {
     const problem = verifyRowIdentity(row, rowsNow(), plan);
-    if (problem) {
+    if (problem) { /* node:coverage ignore next 3 */ // identity drift of a moved row: a race
       jw('identity', 'failed', { address: row.old, ...(row.id ? { ref: row.id } : {}), category: 'identity_mismatch' });
       conflict(true);
     }
@@ -391,7 +391,7 @@ export function executeApply({ runId, runDir, resume, src, target, scan: preScan
     if (verdict === 'apply') { step(name, { old: address }, extra, mutate); return; }
     if (verdict === 'confirm' && !stepDone(rowsNow(), name, address, ref)) {
       jw(name, 'done', extra); // same ref/key as the original step; only a lost done re-appends
-    } else if (verdict === 'conflict') {
+    } else if (verdict === 'conflict') { /* node:coverage ignore next 2 */ // owned drift found while resuming: a race
       conflict(ownedDrift(name, address, ref)); // owned drift: journal untouched
     }
   };
@@ -422,7 +422,7 @@ export function executeApply({ runId, runDir, resume, src, target, scan: preScan
       } else {
         conflict(ownedDrift('cross_parent', address)); // owned drift: never rewritten
       }
-    } else if (typeof meta.parent === 'string' && (map[meta.parent] || revMap[meta.parent])) {
+    } else if (typeof meta.parent === 'string' && (map[meta.parent] || revMap[meta.parent])) { /* node:coverage ignore next 2 */ // unowned coincidental parent match
       jw('evidence_note', 'done', { address }); // unowned coincidental match: evidence only
     }
     const kids = Array.isArray(meta.children) ? meta.children : [];

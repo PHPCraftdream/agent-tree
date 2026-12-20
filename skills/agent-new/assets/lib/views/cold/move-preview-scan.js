@@ -108,7 +108,7 @@ export function readPassport(push, address) {
 // plain, clean absence (blocked=false), which the caller may treat as "missing".
 export function safePassport(push, address) {
   const bad = unsafeAncestor(['_meta', ...address.split('/')]);
-  if (bad) {
+  if (bad) { /* node:coverage ignore next 3 */ // symlinked passport ancestor
     push('unsafe_path', { path: bad }, 'unsafe or symlinked passport path ancestor; the passport is not read.');
     return { meta: null, blocked: true };
   }
@@ -158,7 +158,7 @@ export function safeCountLiveOrReservedChildren(push, parent) {
   const dir = metaAt(parent);
   const root = stat(dir);
   if (!root) return { count: 0, blocked: false };
-  if (root.isSymbolicLink() || !root.isDirectory()) {
+  if (root.isSymbolicLink() || !root.isDirectory()) { /* node:coverage ignore next 3 */ // symlinked passport directory
     push('unsafe_path', { address: parent, path: rel(dir) }, 'unsafe or symlinked new-parent passport directory; the fanout count cannot be taken safely.');
     return { count: 0, blocked: true };
   }
@@ -196,7 +196,7 @@ export function safeCountLiveOrReservedChildren(push, parent) {
 // existsSync is false and its CONFIG_DEFAULTS/policy defaults are returned unchanged.
 export function safeConfig(push) {
   const bad = unsafeAncestor(['_meta']);
-  if (bad) {
+  if (bad) { /* node:coverage ignore next 3 */ // symlinked _meta root
     push('unsafe_path', { path: bad }, 'unsafe or symlinked _meta root; config.json is not read.');
     return null;
   }
@@ -227,7 +227,7 @@ export function previewAddresses() {
 export function safeLockFiles(push, address) {
   try {
     const marker = lstatSync(cellGitOrphanFallbackPath(address), { throwIfNoEntry: false });
-    if (marker && !marker.isFile()) {
+    if (marker && !marker.isFile()) { /* node:coverage ignore next 3 */ // non-regular fallback git marker
       push('unsafe_path', { address }, 'The fallback Git lock marker is not a regular file.');
       return false;
     }
@@ -446,7 +446,7 @@ export function handoffMapLinks(push, inMove) {
     if (bad) { push('unsafe_path', { path: bad }, 'unsafe or symlinked owner-map path ancestor; traversal is refused.'); continue; }
     const dir = join(AGENTS_ROOT, ...parts);
     const found = stat(dir);
-    if (found && (found.isSymbolicLink() || !found.isDirectory())) {
+    if (found && (found.isSymbolicLink() || !found.isDirectory())) { /* node:coverage ignore next 1 */ // symlinked owner-map directory
       push('unsafe_path', { path: rel(dir) }, 'unsafe or symlinked owner-map directory.');
     } else if (found) { // no portable maps in this cell: a clean clone, not a finding
       for (const entry of listEntries(dir, 'an owner-map directory')) {

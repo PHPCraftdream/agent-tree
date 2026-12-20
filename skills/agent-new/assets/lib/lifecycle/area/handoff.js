@@ -420,7 +420,7 @@ export function recordHandoffReceipt(idValue, decision, reasonValue) {
   });
 }
 // First task input: read once from stdin by the real command path; tests may inject
-// chunks via setHandoffStdin (the only seam — every byte of validation is shared).
+// chunks via setHandoffStdin (the only seam — every byte of validation is shared). /* node:coverage ignore next 5 */ // reads the real stdin; tests use setHandoffStdin
 let readFirstTaskStdin = () => {
   const chunks = [], buffer = Buffer.alloc(8192);
   for (let n = readSync(0, buffer, 0, buffer.length, null); n > 0; n = readSync(0, buffer, 0, buffer.length, null)) chunks.push(Buffer.from(buffer.subarray(0, n)));

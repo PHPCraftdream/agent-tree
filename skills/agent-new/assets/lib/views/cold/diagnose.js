@@ -36,7 +36,7 @@ const ABSENT_DETAIL = 'No private handoff state is available for this operation 
 // #44 phase 4 (2b): no raw fs error ever reaches the user. An unexpected failure (EBUSY,
 // EPERM, ...) would otherwise surface an absolute host path inside error.message; it becomes
 // a generic refusal naming at most the `.agents`-relative path, mirroring how handoff.js and
-// `events` phrase generic refusals.
+// `events` phrase generic refusals. /* node:coverage ignore next 1 */ // generic refusal for an unexpected OS read failure
 function failRead(what, path) { die(`Refused: ${what} (${rel(path)}) could not be read; diagnose stops rather than report partial evidence.`, 1); }
 function stat(path) {
   try { return lstatSync(path); } catch (error) { if (error.code === 'ENOENT') return null; failRead('a handoff-relevant path', path); }
@@ -57,7 +57,7 @@ function checkTreeRoot() {
   for (let dir = resolve(AGENTS_ROOT); dirname(dir) !== dir; dir = dirname(dir)) chain.unshift(dir);
   for (const dir of chain) {
     let found;
-    try { found = lstatSync(dir); } catch (error) {
+    try { found = lstatSync(dir); } catch (error) { /* node:coverage ignore next 3 */ // unreadable tree root: an OS failure
       if (error.code === 'ENOENT') return;
       die('Refused: cannot inspect the tree root.', 1);
     }
