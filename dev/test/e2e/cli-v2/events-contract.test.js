@@ -219,7 +219,7 @@ test('a cursor refuses a same-size rewrite or truncation before its offset, but 
 
   // Truncation before the offset (fewer lines) is also refused diagnostically.
   const lines = raw.split('\n');
-  writeFileSync(journal, lines.slice(0, 3).join('\n') + '\n');
+  writeFileSync(journal, lines.slice(0, 1).join('\n') + '\n');
   const truncated = run(['events', '--limit', '2', '--cursor', cursor]);
   assert.equal(truncated.status, 2);
   assert.match(truncated.stderr, /stale or ahead|journal changed before the cursor position/);

@@ -337,8 +337,8 @@ test('competing complete owner maps under one sender are reported with both ids 
   assert.equal(competing.length, 1);
   const finding = competing[0];
   assert.equal(finding.sender, LEAD);
-  assert.deepEqual([...finding.operation_id].sort(), [a.operation_id, b.operation_id]);
-  assert.deepEqual([...finding.recipient].sort(), [CHILD, CHILD2]);
+  assert.deepEqual([...finding.operation_id].sort(), [a.operation_id, b.operation_id].sort());
+  assert.deepEqual([...finding.recipient].sort(), [CHILD, CHILD2].sort());
   assert.equal(finding.severity, 'warn');
   // Array pairing: each operation ID belongs to the recipient of the same map.
   const ownerOf = Object.fromEntries(finding.recipient.map((recipient, index) => [recipient, finding.operation_id[index]]));

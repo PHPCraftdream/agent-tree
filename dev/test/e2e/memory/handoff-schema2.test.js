@@ -86,6 +86,9 @@ test('handoff identity accepts portable schema_version 2 profiles and still reje
   }, null, 2)}\n`);
   assert.throws(() => withCaller(LEAD, () => handoff.prepareHandoff({ ...plan({ id: '10000000-0000-4000-8000-000000000043' }) })),
     codeOne, 'conflicting portable identity must be rejected');
+  writeFileSync(join(cell, 'node.json'), `${JSON.stringify({
+    schema_version: 2, id: '50000000-0000-4000-8000-000000000005', role: `role-${LEAD}`, state: 'active', competencies: [], boundaries: [],
+  }, null, 2)}\n`);
   // Child schema_version 2 identity is accepted for parties() checks too.
   const childCell = join(agentsRoot, ...CHILD.split('/'));
   writeFileSync(join(childCell, 'node.json'), `${JSON.stringify({

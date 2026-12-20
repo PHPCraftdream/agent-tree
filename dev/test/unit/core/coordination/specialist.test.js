@@ -207,7 +207,7 @@ test('portable profile clone restore preserves stable IDs and responsibility fie
   writeFileSync(join(clone, 'branch', 'expert', 'node.json'), sourceProfile);
   writeFileSync(join(clone, 'branch', 'legacy', 'node.json'), readFileSync(legacyProfilePath));
   writeFileSync(join(clone, 'branch', 'old', 'node.json'), readFileSync(join(source, 'branch', 'old', 'node.json')));
-  const cloneRestore = cmdProfileRestore({ _: ['restore'], 'agents-root': clone }, () => {});
+  const cloneRestore = cmdProfileRestore({ _: ['restore'], 'agents-root': clone, apply: true, 'confirm-root': clone }, () => {});
   assert.deepEqual(cloneRestore.nodes.map((node) => node.address), ['branch', 'branch/expert', 'branch/legacy', 'branch/old']);
   const passport = JSON.parse(readFileSync(join(clone, '_meta', 'branch', 'expert', 'passport.json'), 'utf8'));
   assert.equal(passport.node_id, sourceExpertID);

@@ -28,7 +28,8 @@ function invoke(tree, extra = []) {
   cmdProfile({ parsedArgs, output: (value) => output.push(value) });
   return output.length ? JSON.parse(output[0]) : null;
 }
-const dies = (fn) => assert.throws(fn, (error) => error instanceof EngineDie);
+let dieCount = 0;
+const dies = (fn) => assert.throws(fn, (error) => error instanceof EngineDie, `dies call #${++dieCount}`);
 
 test('portable profile has only stable identity, role and lifecycle state', () => {
   const profile = profileFor('unit', { role: 'researcher', state: 'live', session_id: 'private' });

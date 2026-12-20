@@ -346,7 +346,7 @@ test('when the rewrite of a copy (to note a missing copy) fails, the failure is 
   rmSync(agents, { recursive: true, force: true });
   mkdirSync(agents, { recursive: true });
   cell('root'); cell('root/lead');
-  writeFileSync(join(agents, '_meta', 'root', 'lead', 'prompt-journal'), 'not a folder');
+  mkdirSync(join(agents, '_meta', 'root', 'lead'), { recursive: true }); writeFileSync(join(agents, '_meta', 'root', 'lead', 'prompt-journal'), 'not a folder');
   const saved = record.recordDeps.rename;
   let renames = 0;
   // The first publication (the root copy) is real; the second (its rewrite with the missing list) fails.

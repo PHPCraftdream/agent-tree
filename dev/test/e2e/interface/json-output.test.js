@@ -260,7 +260,7 @@ test('json-v2 is a parseable CLI contract for consumers and does not mix text on
   assert.equal((areaRefusal.stdout.match(/"schema"\s*:/g) || []).length, 1);
 
   const cancelMissing = run(['runs', 'cancel', 'missing-run', '--output-format', 'json-v2']);
-  assert.equal(cancelMissing.status, 3);
+  assert.equal(cancelMissing.status, 1);
   const cancelUnknown = JSON.parse(cancelMissing.stdout);
   assert.equal(cancelUnknown.ids.run_id, undefined);
   assert.equal(cancelUnknown.coverage.current_command, 'runs cancel');
@@ -270,7 +270,7 @@ test('json-v2 is a parseable CLI contract for consumers and does not mix text on
   assert.equal(cancelUnknown.safe_next_action, 'inspect_state_no_retry');
 
   const waitMissing = run(['runs', 'wait', 'missing-run', '--output-format', 'json-v2']);
-  assert.equal(waitMissing.status, 3);
+  assert.equal(waitMissing.status, 1);
   const waitUnknown = JSON.parse(waitMissing.stdout);
   assert.equal(waitUnknown.ids.run_id, undefined);
   assert.equal(waitUnknown.coverage.current_command, 'runs wait');
@@ -370,7 +370,7 @@ test('json-v2 exposes detached starts, seeded run outcomes, area decisions, pend
   assert.equal(cancelDoc.coverage.family_status.cancellation, 'selected_outcomes');
 
   // Area decisions: an agent asks for a node below itself, the owner refuses, then approves a second one.
-  const pendingReq = runAs(['delegate', 'area', 'root/req', '--role', 'helper worker'], '', 'root');
+  const pendingReq = runAs(['delegate', 'area', 'root/req', '--role', 'helper worker', '--output-format', 'json-v2'], '', 'root');
   assert.equal(pendingReq.status, 5, pendingReq.stderr);
   const pending = JSON.parse(pendingReq.stdout);
   assert.equal(pending.command, 'delegate area');

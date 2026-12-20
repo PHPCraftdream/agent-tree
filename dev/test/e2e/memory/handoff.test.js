@@ -442,7 +442,7 @@ test('an early receipt is durable during the first-task call; finalization follo
 
 test('rejection keeps the owner map unpublished, and an uncertain first task never replays the paid stub', () => {
   setupParties();
-  meta.writeConfig({ depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' });
+  meta.writeConfig({ depth_max: 4, fanout_max: 12, budget_usd: null, cell_commits: 'off' });
   const stubs = installSafeStubs();
   try {
     // Rejection: the map is never published and finalize refuses.

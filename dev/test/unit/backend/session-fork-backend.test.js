@@ -78,6 +78,7 @@ test('an A-owned source id is never sent to backend B: explicit --backend mismat
   assertNoBetaSession(address, 'beta-fork');
   assertNoBetaSession(address, calls);
   // Same-backend fork compatibility: the source is intact and usable on A.
+  lifecycle.setSessionDeps({ backendCall: () => ({ isError: false, result: 'ok', sessionId: 'new', costUsd: 0, costAvailable: true }) });
   withArgs(address, 'alpha-fork', 'main', 'alpha', () => lifecycle.sessionNew());
   const sessions = meta.readMeta(address).sessions;
   if (sessions['alpha-fork'].id !== 'new') throw new Error('same-backend fork did not complete');

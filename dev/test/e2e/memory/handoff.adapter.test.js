@@ -192,7 +192,7 @@ test('cmdDelegateAreaHandoff snapshots notes, records the pending request and pu
       return null;
     })));
     const error = outcome.value;
-    assert.ok(error instanceof state.EngineDie && error.code === 5, 'the command ends with the recorded exit code');
+    assert.ok(error instanceof state.EngineDie && error.code === 5, 'the command ends with the recorded exit code: ' + (error && error.message));
     assert.equal(existsSync(join(agentsRoot, '_meta', 'area-handoffs', `${id}.json`)), true, 'the pending manifest is durable');
     const state1 = asOwner(() => handoff.readHandoffForApproval(id));
     assert.equal(state1.status, 'awaiting_approval', 'nothing is born before approval');

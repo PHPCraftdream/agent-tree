@@ -138,7 +138,7 @@ test('a start that is admitted writes "go" with the brief and the message, and p
   let returned = null;
   const printed = quiet(() => { returned = detach.startDetachedRun({ address: 's-go', session: 'main', dispatch: 'hello there', parsedArgs: {}, prompt }); });
   assert.deepEqual(printed, [`run ${seen.runId} started on s-go`]);
-  assert.deepEqual(returned, { run_id: seen.runId, address: 's-go', session: 'main' });
+  assert.deepEqual(returned, { run_id: seen.runId, address: 's-go', session: 'main', status: 'started' });
   const d = runs.readRunDescriptor(seen.runId);
   assert.equal(d.state, 'go');
   assert.equal(d.dispatched, 'hello there');

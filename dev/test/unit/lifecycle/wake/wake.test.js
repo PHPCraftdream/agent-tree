@@ -451,7 +451,7 @@ test('relay converts a second-hop admission refusal into a partial result', () =
 });
 
 test('restored profile session admission requires local configuration and pins backend and model', () => {
-  const sessionBackend = ({ backendName, meta: callMeta }) => {
+  const sessionBackend = (callMeta, _message, { backendName }) => {
     calls++;
     assert.equal(backendName, 'claude');
     assert.equal(callMeta.model, callMeta.restored_from_profile ? 'claude-sonnet-4-5' : 'passport-model');

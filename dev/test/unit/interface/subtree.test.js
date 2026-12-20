@@ -472,16 +472,17 @@ test('absent config over existing local metadata is refused in both modes, befor
 test('a passport appearing between preflight and publish fails closed unless byte-identical; retry stays idempotent', () => withTempProject((project) => {
   const agents = join(project, '.agents');
   restoreProfile(agents, 'solo');
-  assert.throws(() => restore(agents, {}, (temp, dest) => {
+  mkdirSync(join(agents, '_meta'), { recursive: true }); writeFileSync(join(agents, '_meta', 'config.json'), '{"format_version":6,"prompt_retention":"local"}\n');
+  assert.throws(() => restore(agents, { apply: true, 'confirm-root': agents }, (temp, dest) => {
     writeFileSync(dest, JSON.stringify({ address: 'solo', role: 'impostor', state: 'live' }));
     throw new Error('appeared during publish');
   }), /appeared during publish/);
   const foreign = readFileSync(join(agents, '_meta', 'solo', 'passport.json'));
-  assert.throws(() => restore(agents), /Conflicting local passport/);
+  assert.throws(() => restore(agents, { apply: true, 'confirm-root': agents }), /Conflicting local passport/);
   assert.deepEqual(readFileSync(join(agents, '_meta', 'solo', 'passport.json')), foreign, 'foreign data is never overwritten');
 
   const identical = { address: 'solo', node_id: '12345678-1234-4234-8234-123456789abc', role: 'worker', competencies: [], boundaries: [], model: null, effort: null, parent: null, born: null, born_from: 'profile-restore', children: [], contacts: [], sessions: {}, limits: {}, pending_requests: [], ledger: { calls: 0, cost_usd: 0, unknown_cost_calls: 0, failed_calls: 0 }, state: 'live', restored_from_profile: true, restored_portable_state: 'active' };
   writeFileSync(join(agents, '_meta', 'solo', 'passport.json'), `${JSON.stringify(identical, null, 2)}\n`);
-  const retry = JSON.parse(restore(agents));
+  const retry = JSON.parse(restore(agents, { apply: true, 'confirm-root': agents }));
   assert.deepEqual(retry.nodes.map((n) => n.status), ['unchanged'], 'byte-identical retry reports unchanged, never restored-*');
 }));
