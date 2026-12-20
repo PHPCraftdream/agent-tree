@@ -140,7 +140,7 @@ export function executeApply({ runId, runDir, resume, src, target, scan: preScan
       } };
     });
     const targetMeta = target ? passportOrRefuse(refusePush, target, src) : null;
-    const movedNew = new Set(rows.map((row) => row.new));
+    const movedNew = new Set(rows.flatMap((row) => [row.old, row.new]));
     const crossBefore = [];
     for (const address of previewAddresses()) {
       if (movedNew.has(address) || !safeAddress(address)) continue;

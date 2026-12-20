@@ -122,6 +122,7 @@ function clippedName(name) {
 }
 
 function clippedList(items, limit) {
+  if (!items.length) return 'none';
   const capped = items.slice(0, limit);
   return capped.length < items.length
     ? `${capped.join('; ')} (+${items.length - capped.length} more not listed)`

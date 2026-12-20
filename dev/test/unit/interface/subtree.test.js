@@ -383,7 +383,7 @@ test('clean _meta clone: check is read-only and plans the config bootstrap; appl
   const again = JSON.parse(owner(project, `profile restore --apply --agents-root ${agents} --confirm-root ${agents}`).stdout);
   assert.deepEqual(again.nodes.map((n) => n.status), ['unchanged', 'unchanged']);
   const tree = JSON.parse(owner(project, 'subtree --json').stdout);
-  assert.deepEqual(tree.nodes.map((n) => [n.address, n.state]), [['entry', 'live'], ['entry/leaf', 'live']]);
+  assert.deepEqual(tree.nodes.map((n) => [n.address, n.state]), [['entry', 'active'], ['entry/leaf', 'active']]);
 }));
 
 // Paid boundary is injected, never spawned: the session-new backend call runs
@@ -434,25 +434,25 @@ test('clean-clone flow: restore check+apply and configure via real CLI; session 
 
 test('birth under a restored parent with no local activation is refused with zero backend calls; after configure it is admitted', () => withTempProject((project) => {
   const agents = join(project, '.agents');
-  restoreProfile(agents, 'parent');
+  restoreProfile(agents, 'lead');
   restore(agents);
   const birthModule = join(process.cwd(), 'skills', 'agent-new', 'assets', 'lib', 'lifecycle', 'birth', 'impl.js');
 
-  const refused = runDirect(project, birthModule, 'cmdNew', 'new parent/child --role worker --backend claude', '',
+  const refused = runDirect(project, birthModule, 'cmdNew', 'new lead/child --role worker --backend claude', '',
     "mod.setBirthDeps({ backendCall: () => { throw new Error('backend must not be called'); }, initGit: () => {}, settle: () => {}, postCall: (a, w, fn) => ({ ok: true, value: fn() }) });");
   assert.equal(refused.status, 6, refused.stderr);
   assert.match(refused.stderr, /no local activation/);
   assert.doesNotMatch(refused.stderr, /backend must not be called/, 'injected backend count stayed 0');
-  assert.equal(existsSync(join(agents, '_meta', 'parent', 'child')), false);
+  assert.equal(existsSync(join(agents, '_meta', 'lead', 'child')), false);
 
-  const configured = owner(project, 'profile configure parent --backend claude --model claude-sonnet-4-5 --depth-max 4 --fanout-max 6 --budget 1');
+  const configured = owner(project, 'profile configure lead --backend claude --model claude-sonnet-4-5 --depth-max 4 --fanout-max 6 --budget 1');
   assert.equal(configured.status, 0, configured.stderr);
-  const born = runDirect(project, birthModule, 'cmdNew', 'new parent/child --role worker --backend claude --model claude-sonnet-4-5', '',
+  const born = runDirect(project, birthModule, 'cmdNew', 'new lead/child --role worker --backend claude --model claude-sonnet-4-5', '',
     "mod.setBirthDeps({ backendCall: () => ({ result: 'stub birth', sessionId: 'stub-birth', costUsd: 0, costAvailable: true, cacheReadTokens: 0, isError: false }), initGit: () => {}, settle: () => {}, postCall: (a, w, fn) => ({ ok: true, value: fn() }) });");
   assert.equal(born.status, 0, born.stderr);
   assert.match(born.stdout, /stub birth/);
-  assert.equal(JSON.parse(readFileSync(join(agents, '_meta', 'parent', 'child', 'passport.json'), 'utf8')).state, 'live');
-  assert.deepEqual(JSON.parse(readFileSync(join(agents, '_meta', 'parent', 'passport.json'), 'utf8')).children, ['child']);
+  assert.equal(JSON.parse(readFileSync(join(agents, '_meta', 'lead', 'child', 'passport.json'), 'utf8')).state, 'live');
+  assert.deepEqual(JSON.parse(readFileSync(join(agents, '_meta', 'lead', 'passport.json'), 'utf8')).children, ['child']);
 }));
 
 test('absent config over existing local metadata is refused in both modes, before any write', () => withTempProject((project) => {

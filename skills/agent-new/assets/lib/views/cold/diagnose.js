@@ -183,7 +183,8 @@ function manifestStates(push, scope, maps, invalidIds, inScope) {
     push('unsafe_path', { path: '_meta/area-handoffs' }, 'private handoff service path is missing or unsafe; manifest checks are skipped.');
     return new Map();
   }
-  const root = stat(join(AGENTS_ROOT, '_meta', 'area-handoffs'));
+  const rootPath = join(AGENTS_ROOT, '_meta', 'area-handoffs');
+  const root = stat(rootPath);
   if (root?.isSymbolicLink() || (root && !root.isDirectory())) {
     push('unsafe_path', { path: '_meta/area-handoffs' }, 'private handoff service path is missing or unsafe; manifest checks are skipped.');
     return new Map();
@@ -191,10 +192,10 @@ function manifestStates(push, scope, maps, invalidIds, inScope) {
   const states = new Map();
   if (!root) return states;
   let entries;
-  try { entries = readdirSync(root, { withFileTypes: true }); } catch { failRead('the private handoff service directory', root); }
+  try { entries = readdirSync(rootPath, { withFileTypes: true }); } catch { failRead('the private handoff service directory', rootPath); }
   for (const entry of entries) {
     if (!entry.name.endsWith('.json') || !UUID.test(entry.name.slice(0, -5))) continue;
-    const id = entry.name.slice(0, -5), full = join(root, entry.name), found = stat(full);
+    const id = entry.name.slice(0, -5), full = join(rootPath, entry.name), found = stat(full);
     if (!found) continue;
     const attributed = maps.some((map) => map.id === id); // in-scope by construction: maps come from in-scope senders only
     if (found.isSymbolicLink() || !found.isFile()) {
