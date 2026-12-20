@@ -186,7 +186,7 @@ test('session list, profile export, and status project safe rows only', () => {
 
 test('ids never takes a verb operand as an address; profile subcommands carry no address id', () => {
   const { runRaw, agents } = setup();
-  const bad = runRaw(['profile', 'export', '--agents-root', join(agents, 'missing'), '--output-format', 'json-v2']);
+  const bad = runRaw(['profile', 'export', '--apply', '--agents-root', join(agents, 'missing'), '--output-format', 'json-v2']);
   assert.equal(bad.status, 1);
   const badDoc = JSON.parse(bad.stdout);
   assert.equal(badDoc.outcome, 'unknown');

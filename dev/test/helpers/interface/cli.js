@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -52,6 +52,8 @@ export function makeAgent(project, address, overrides = {}) {
   const base = join(project, '.agents', '_meta', ...address.split('/'));
   mkdirSync(join(project, '.agents', ...address.split('/'), 'tasks'), { recursive: true });
   writeJson(join(base, 'passport.json'), meta);
+  const config = join(project, '.agents', '_meta', 'config.json');
+  if (!existsSync(config)) writeJson(config, { format_version: 6, prompt_retention: 'local' });
   return meta;
 }
 

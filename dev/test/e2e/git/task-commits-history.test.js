@@ -148,7 +148,7 @@ test('cell_commits=task: no birth commit, none at open; close commits exactly br
   writeFileSync(join(cellDir, 'notes', 'work-note.md'), 'worked\n');
   plantNoise();
   const outcome = closeTask('alpha.md', { 'notes/work-note.md': shaOf(join(cellDir, 'notes', 'work-note.md')) });
-  assert.equal(outcome.result, 'committed');
+  assert.equal(outcome.result, 'committed', JSON.stringify(outcome));
   assert.deepEqual(subjects(), ['owner init', 'task done: alpha.md'], 'exactly ONE new commit');
   assert.deepEqual(showFiles(proj).sort(), ['.agents/addr/notes/work-note.md', '.agents/addr/tasks/done/alpha.md'],
     'the close commit is exactly the done brief and the tracked file');
@@ -212,7 +212,7 @@ test('cell_commits=task: a note edited after a failed close drops the pending re
   openTask('r1b.md');
   let outcome;
   const notes = captureNotes(() => { outcome = closeTask('r1b.md'); });
-  assert.equal(outcome.result, 'committed');
+  assert.equal(outcome.result, 'committed', JSON.stringify(outcome));
   assert.equal(outcome.expiredPending, 1);
   assert.match(notes.join('\n'), /content of notes\/r1\.md changed since the failed attempt/);
   assert.equal(subjects().includes('task done: r1a.md'), false, 'nothing committed under the old message');
@@ -291,7 +291,7 @@ test('task-tree: the tree is built bottom-up, sorted in git tree order, with an 
   scripted({ ...PUB, capture: '', prepared: `100644 ${'b'.repeat(40)} 0\t.agents/${ADDR}/tasks/done/t.md\0` });
   resetGitNotes();
   const outcome = commitTaskCell(ADDR, 'm', { brief: 't.md' });
-  assert.equal(outcome.result, 'committed');
+  assert.equal(outcome.result, 'committed', JSON.stringify(outcome));
   // The cell lives at .agents/addr: the ROOT-RELATIVE path descends five levels.
   const mkCalls = calls.filter((c) => c.args[0] === 'mktree');
   assert.equal(mkCalls.length, 5, `one mktree per directory level (${mkCalls.length})`);
@@ -299,11 +299,11 @@ test('task-tree: the tree is built bottom-up, sorted in git tree order, with an 
   for (const c of mkCalls) {
     assert.equal(typeof c.stdin, 'string', 'mktree input travels through the supervisor stdin route');
     for (const line of c.stdin.split('\0')) {
-      if (line) assert.match(line, /^0\d{5} (blob|tree) [0-9a-f]{40}\t[^ \t]+$/, 'mktree entry shape');
+      if (line) assert.match(line, /^\d{6} (blob|tree) [0-9a-f]{40}\t[^ \t]+$/, 'mktree entry shape');
     }
   }
   const ct = calls.find((c) => c.args[0] === 'commit-tree');
-  assert.deepEqual(ct.args.slice(3), ['-p', 'HEAD', '-m', 'm']);
+  assert.deepEqual(ct.args.slice(2), ['-p', 'HEAD', '-m', 'm']);
   assert.deepEqual(calls.find((c) => c.args[0] === 'update-ref').args,
     ['update-ref', 'HEAD', 'c'.repeat(40), '1'.repeat(40)], 'compare-and-swap update-ref HEAD <new> <born>');
 });
@@ -449,7 +449,7 @@ test('task-tree: confirmed bytes are hashed with hash-object --stdin --path (att
     resetGitNotes();
     outcome = commitTaskCell(ADDR, 'm', { brief: 'tmp.md' });
   } finally { repositoryDeps.gitCell = realGitCell; }
-  assert.equal(outcome.result, 'committed');
+  assert.equal(outcome.result, 'committed', JSON.stringify(outcome));
   const ho = argvs.find((a) => a[0] === 'hash-object');
   assert.deepEqual(ho, ['hash-object', '-w', '--stdin', '--path', 'tasks/done/tmp.md'],
     'the confirmed bytes travel stdin with the CELL-RELATIVE --path (git cwd is the cell), so attributes apply');

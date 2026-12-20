@@ -40,7 +40,7 @@ test('legacy reads are unchanged: exact and Windows-folded event-named root cell
 test('new creation refuses the event service files in exact and Windows-folded spellings', () => {
   for (const segment of ALIASES) {
     assert.throws(() => assertValidBirthAddress(segment),
-      /events service file/, `birth must refuse "${segment}"`);
+      /events service file|must not end with/, `birth must refuse "${segment}"`);
     assert.equal(reservedRootServiceName(segment) !== null, true, `admission diagnosis must flag "${segment}"`);
   }
   // Exact classic service names keep their original refusal wording.

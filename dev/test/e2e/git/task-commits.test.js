@@ -168,12 +168,12 @@ test('core: a missing binding closes brief-only — spec is the done brief, pre-
   commands.length = 0;
   let outcome;
   captureNotes(() => { outcome = commitTaskCell(addr, 'task done: only.md', { brief: 'only.md' }); });
-  assert.equal(outcome.result, 'committed');
+  assert.equal(outcome.result, 'committed', JSON.stringify(outcome));
   const done = commands.find((a) => a[0] === 'update-index' && a.join(' ').includes('.agents/nobind/tasks/done/only.md'));
   assert.ok(done, 'the publisher aligns the prepared index with a scoped update-index for the published path');
   assert.equal(commands.some((a) => a[0] === 'update-index' && !a.join(' ').includes('done/only.md') && a.join(' ').includes('tasks/only.md')), false, 'the send --task close: pre-move absent everywhere');
   const ct = commands.find((a) => a[0] === 'commit-tree');
-  assert.deepEqual(ct.slice(3), ['-p', 'HEAD', '-m', 'task done: only.md'], 'commit-tree publishes the snapshot, parented on HEAD');
+  assert.deepEqual(ct.slice(2), ['-p', 'HEAD', '-m', 'task done: only.md'], 'commit-tree publishes the snapshot, parented on HEAD');
   assert.deepEqual(commands.find((a) => a[0] === 'update-ref'),
     ['update-ref', 'HEAD', 'c'.repeat(40), '1'.repeat(40)],
     'ONE atomic publication: compare-and-swap update-ref HEAD <new> <born>');
@@ -199,13 +199,13 @@ test('core: an unchanged tracked file is excluded, a changed one is included in 
   let outcome;
   captureNotes(() => { outcome = commitTaskCell(addr, 'task done: b.md',
     { brief: 'b.md', confirms: { 'notes/edit.md': shaOf(join(dir, 'notes', 'edit.md')) } }); });
-  assert.equal(outcome.result, 'committed');
+  assert.equal(outcome.result, 'committed', JSON.stringify(outcome));
   assert.deepEqual(outcome.unchanged, ['notes/same.md'], 'the sha-equal skip is reported as unchanged');
   assert.ok(commands.some((a) => a[0] === 'hash-object' && a.includes('--stdin') && a.includes('--path'))
     && commands.some((a) => a[0] === 'update-index' && a.join(' ').includes('.agents/sha/notes/edit.md')),
     'hash-object --stdin --path for the bytes; the alignment is update-index scoped to the spec');
   const ct = commands.find((a) => a[0] === 'commit-tree');
-  assert.deepEqual(ct.slice(3), ['-p', 'HEAD', '-m', 'task done: b.md'], 'commit-tree carries the message');
+  assert.deepEqual(ct.slice(2), ['-p', 'HEAD', '-m', 'task done: b.md'], 'commit-tree carries the message');
   assert.equal(commands.some((a) => a[0] === 'update-index' && commands.indexOf(a) < commands.indexOf(ct)), false, 'no index write before the atomic publication');
   assert.equal(existsSync(join(meta(addr), 'task-tracking.json')), true, 'other briefs may remain');
 });
@@ -226,7 +226,7 @@ test('core: a tracked file absent from the worktree AND index is dropped as unpu
   resetGitNotes();
   let outcome;
   captureNotes(() => { outcome = commitTaskCell(addr, 'task done: g.md', { brief: 'g.md' }); });
-  assert.equal(outcome.result, 'committed');
+  assert.equal(outcome.result, 'committed', JSON.stringify(outcome));
   assert.deepEqual(outcome.unpublished, [{ path: 'notes/vanished.md', kind: 'unpublished', reason: 'not in the worktree and not tracked by git' }]);
   assert.equal(commands.some((a) => a[0] === 'commit-tree' && a.join(' ').includes('vanished.md')), false, 'the dead path is not in the published snapshot');
 });
@@ -285,12 +285,12 @@ test('core: the pre-move brief path joins only when indexed or present in the wo
     'ls-files -- :(literal)tasks/done/pre.md': { status: 0, stdout: '' },
     diff: { status: 1 },
   });
-  resetGitNotes();
+  resetGitNotes(); commands.length = 0;
   let outcome;
   captureNotes(() => { outcome = commitTaskCell(addr, 'task done: pre.md', { brief: 'pre.md' }); });
   assert.ok(commands.some((a) => a[0] === 'update-index' && a.join(' ').includes('.agents/premove/tasks/done/pre.md')), 'the alignment update-index is scoped to the spec');
   const ct = commands.find((a) => a[0] === 'commit-tree');
-  assert.deepEqual(ct.slice(3), ['-p', 'HEAD', '-m', 'task done: pre.md'], 'commit-tree publishes the confirmed snapshot');
+  assert.deepEqual(ct.slice(2), ['-p', 'HEAD', '-m', 'task done: pre.md'], 'commit-tree publishes the confirmed snapshot');
 
   // Not in the index but present on disk: still included (the ls-files answer changes, the real file exists).
   scripted({ ...SAFE, ...PUB, capture: '',
@@ -302,7 +302,7 @@ test('core: the pre-move brief path joins only when indexed or present in the wo
   writeFileSync(join(dir, 'tasks', 'pre.md'), 'left over\n');
   commands.length = 0;
   captureNotes(() => { outcome = commitTaskCell(addr, 'task done: pre.md', { brief: 'pre.md' }); });
-  assert.deepEqual(commands.find((a) => a[0] === 'commit-tree').slice(3), ['-p', 'HEAD', '-m', 'task done: pre.md']);
+  assert.deepEqual(commands.find((a) => a[0] === 'commit-tree').slice(2), ['-p', 'HEAD', '-m', 'task done: pre.md']);
 
   // Neither: left out entirely (asserted above via the missing-binding case).
   rmSync(join(dir, 'tasks', 'pre.md'));
@@ -344,7 +344,7 @@ test('core: pending retries — committed entries are removed, failed ones stay 
   resetGitNotes();
   let outcome;
   captureNotes(() => { outcome = commitTaskCell(addr, 'task done: now.md', { brief: 'now.md' }); });
-  assert.equal(outcome.result, 'committed');
+  assert.equal(outcome.result, 'committed', JSON.stringify(outcome));
   assert.equal(outcome.retried, 1, 'only the committed pending counts');
   assert.deepEqual(pendingStore(addr).commits.map((c) => c.message), ['task done: broken.md'], 'the failed pending stays');
 });

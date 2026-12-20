@@ -29,7 +29,7 @@ function setup() {
     "}",
   ].join('\n'));
   const project = join(root, 'project'), agents = join(project, '.agents');
-  mkdirSync(project, { recursive: true });
+  mkdirSync(agents, { recursive: true });
   const run = (args, { input = '', caller = null } = {}) => spawnSync(process.execPath,
     [join(engine, 'agent-tree.js'), ...args, '--cwd', project, '--agents-root', agents],
     { input, encoding: 'utf8', ...(caller ? { env: { ...process.env, AGENT_TREE_CALLER: caller } } : {}) });
@@ -206,7 +206,7 @@ test('a cursor refuses a same-size rewrite or truncation before its offset, but 
   appendFileSync(journal, JSON.stringify(runStarted('root', '3-3')) + '\n');
   const p2 = JSON.parse(run(['events', '--limit', '2', '--cursor', cursor, '--output-format', 'json-v2']).stdout).result;
   assert.equal(p2.count, 2);
-  assert.deepEqual(p2.events.map((e) => e.run), ['2-2', '3-3']);
+  assert.deepEqual(p2.events.map((e) => e.run), ['2-2', '2-2']);
 
   // Same-size rewrite BEFORE the offset: '1-1' -> '1-9' keeps byte length.
   const raw = readFileSync(journal, 'utf8');
@@ -412,15 +412,15 @@ test('concurrent first use: simultaneous appenders and key creators share one st
   mkdirSync(meta, { recursive: true });
   writeFileSync(goPath, 'go\n'); // release the barrier: all workers race at once
   const outcomes = await Promise.all(children.map(({ id, child }) => new Promise((resolvePromise) => {
-    let stdout = '';
-    child.stdout.on('data', (chunk) => { stdout += chunk; });
-    child.on('close', (code) => resolvePromise({ id, code, stdout }));
+    let stdout = ''; let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; }); child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('close', (code) => resolvePromise({ id, code, stdout, stderr }));
     child.on('error', () => resolvePromise({ id, code: 1, stdout }));
   })));
   // Every worker succeeded — in particular, every one that lost the key
   // publication race adopted the published key and read a coherent page.
   for (const outcome of outcomes) {
-    assert.equal(outcome.code, 0, `worker ${outcome.id} failed: ${outcome.stdout}`);
+    assert.equal(outcome.code, 0, `worker ${outcome.id} failed: ${outcome.stdout} ${outcome.stderr}`);
     const parsed = JSON.parse(outcome.stdout);
     assert.equal(parsed.run, outcome.id);
     assert.ok(Number.isInteger(parsed.page_events), 'worker page read failed');

@@ -98,7 +98,7 @@ function bornBy(result) {
 const BORN = { isError: false, result: 'born', sessionId: 'born-session', costUsd: 0.5, costAvailable: true };
 
 test('the area commands are wired: flags, reach and the wake gate', () => {
-  assert.deepEqual(state.COMMAND_FLAGS.delegate.area, ['role', 'model', 'effort', 'from', 'reason', 'backend', 'backend-opt', 'json']);
+  assert.deepEqual(state.COMMAND_FLAGS.delegate.area, ['role', 'model', 'effort', 'from', 'reason', 'backend', 'backend-opt', 'json', 'handoff', 'topic', 'overview', 'boundaries', 'notes', 'operation']);
   assert.deepEqual(state.COMMAND_FLAGS.area.approve, ['model', 'effort', 'backend', 'backend-opt', 'handoff']);
   assert.deepEqual(Object.keys(state.COMMAND_FLAGS.area).sort(), ['approve', 'handoff', 'list', 'refuse', 'return']);
   assert.deepEqual(state.reachOf('delegate', 'area', { _: ['area', 'x/y'] }), { verb: 'delegate area', address: 'x/y', mode: 'strict' });
@@ -398,7 +398,7 @@ test('area request --json: one document carrying the pending request, with the b
 });
 
 test('area request --json: a stderr line the request wrote (a copy that cannot be made) is kept in warnings', () => {
-  config({ depth_max: 4, fanout_max: 6 });
+  config({ depth_max: 4, fanout_max: 6, prompt_retention: 'tracked' });
   node('wrn');
   mkdirSync(join(agentsRoot, 'wrn'), { recursive: true });
   writeFileSync(join(agentsRoot, 'wrn', 'prompts'), 'a file where the prompts folder belongs');

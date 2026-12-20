@@ -74,7 +74,7 @@ test('open --track records the binding (with sha256) without any commit', () => 
   assert.deepEqual(store.tasks['bind.md'],
     [{ path: 'notes/real.md', sha256: shaOf(join(cellDir, 'notes', 'real.md')), pinned: true }]);
   const outcome = closeTask('bind.md');
-  assert.equal(outcome.result, 'committed');
+  assert.equal(outcome.result, 'committed', JSON.stringify(outcome));
   assert.deepEqual(outcome.unchanged, ['notes/real.md']);
   assert.equal(outcome.unboundDirty.includes('notes/real.md'), false,
     'unchanged tracked files are reported as unchanged, not as unbound dirt');
@@ -144,7 +144,7 @@ test('R4 with real git: staged==worktree on the tracked note is ambiguous; the b
   writeFileSync(join(cellDir, 'notes', 's4.md'), 'v1\n');
   assert.equal(owner(proj, ['add', '.agents/addr/notes/s4.md']).status, 0, 'the owner stages; worktree == index');
   const outcome = closeTask('r4.md');
-  assert.equal(outcome.result, 'committed');
+  assert.equal(outcome.result, 'committed', JSON.stringify(outcome));
   assert.deepEqual(outcome.ambiguous, [{
     path: 'notes/s4.md',
     kind: 'ambiguous',

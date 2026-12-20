@@ -114,7 +114,7 @@ export function startDetachedRun({
 
   if (json) emitJson({ run_id: runId, address, session, status: 'started' });
   else console.log(`run ${runId} started on ${address}`);
-  return { run_id: runId, address, session };
+  return { run_id: runId, address, session, status: 'started' };
 }
 
 // Child side: wait for the starter's "go" (or its "abort"). Runs inside wake's message thunk,

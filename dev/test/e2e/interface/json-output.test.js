@@ -227,7 +227,7 @@ test('json-v2 is a parseable CLI contract for consumers and does not mix text on
   assert.equal(success.coverage.family_status.cancellation, 'selected_outcomes');
   assert.equal(success.coverage.family_status.recovery, 'selected_outcomes');
   assert.deepEqual(Object.keys(success.coverage.family_status).sort(), [
-    'area_decisions', 'backend_calls', 'cancellation', 'creation', 'knowledge_handoff', 'recovery', 'sessions',
+    'area_decisions', 'backend_calls', 'cancellation', 'creation', 'events', 'knowledge_handoff', 'recovery', 'sessions',
   ]);
   assert.equal(success.safe_next_action, 'none');
   assert.equal(result.stderr, '');

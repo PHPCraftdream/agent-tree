@@ -130,7 +130,7 @@ test('H7: a mismatched --confirm refuses; a matching one commits the final bytes
     prepared: `100644 ${'b'.repeat(40)} 0\t.agents/${addr}/tasks/done/zz-cf.md\u{0}100644 ${'b'.repeat(40)} 0\t.agents/${addr}/notes/c.md\0` });
   resetGitNotes();
   capture(() => { outcome = commitTaskCell(addr, 'task done: zz-cf.md', { brief: 'zz-cf.md', confirms: { 'notes/c.md': sha } }); });
-  assert.equal(outcome.result, 'committed');
+  assert.equal(outcome.result, 'committed', JSON.stringify(outcome));
   assert.deepEqual(outcome.unconfirmed, [], 'a matching --confirm commits the final bytes');
   assert.equal(trackingStore(addr).tasks['zz-cf.md'], undefined, 'a clean screen consumes the binding');
 });

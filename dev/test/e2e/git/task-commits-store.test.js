@@ -144,7 +144,7 @@ test('a store whose `tasks` value is not an object, and a junk binding for ANOTH
     diff: { status: 1 }, });
   resetGitNotes();
   capture(() => { outcome = commitTaskCell(addr2, 'task done: zz-bj.md', { brief: 'zz-bj.md', confirms: { 'notes/s.md': shaOf(join(dir2, 'notes', 's.md')) } }); });
-  assert.equal(outcome.result, 'committed');
+  assert.equal(outcome.result, 'committed', JSON.stringify(outcome));
   assert.deepEqual(outcome.ambiguous, [], 'the junk binding for b.md is not a co-tracker and does not crash');
   assert.equal(trackingStore(addr2).tasks['b.md'], 'junk', 'the non-array entry for another task is skipped, not rewritten');
 });
@@ -217,7 +217,7 @@ test('malformed entries in a hand-written store are dropped with a diagnostic', 
   resetGitNotes();
   let outcome;
   const { err: notes } = capture(() => { outcome = commitTaskCell(addr, 'task done: zz-mm.md', { brief: 'zz-mm.md', confirms: { 'notes/m.md': shaOf(join(dir, 'notes', 'm.md')) } }); });
-  assert.equal(outcome.result, 'committed');
+  assert.equal(outcome.result, 'committed', JSON.stringify(outcome));
   assert.equal(outcome.trackedCommitted, 1, 'only the valid entry reaches the screener');
   assert.match(notes.join('\n'), /dropped 3 malformed tracking entries for "malformed": tasks\/zz-mm\.md/);
 });
@@ -294,7 +294,7 @@ test('H4: a refused close retains its contested binding; contested entries are n
     diff: { status: 1 }, });
   resetGitNotes();
   const { err: notes2 } = capture(() => { outcome = commitTaskCell(addr, 'task done: zz-cc.md', { brief: 'zz-cc.md' }); });
-  assert.equal(outcome.result, 'committed');
+  assert.equal(outcome.result, 'committed', JSON.stringify(outcome));
   assert.doesNotMatch(notes2.join('\n'), /stale tracking binding for "contested": tasks\/zz-ca\.md/, 'a contested entry survives the stale prune');
   assert.equal(trackingStore(addr).tasks['zz-ca.md'][0].contested, true);
   assert.equal(trackingStore(addr).tasks['zz-cb.md'][0].contested, true);

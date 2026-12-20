@@ -427,9 +427,9 @@ test('core: a bracket-named tracked path reaches git with :(literal) magic, raw 
   commands.length = 0; // earlier tests scripted git calls through the same array
   let outcome;
   capture(() => { outcome = commitTaskCell(addr, 'task done: zz-br.md', { brief: 'zz-br.md', confirms: { 'notes/a[1].md': shaOf(join(dir, 'notes', 'a[1].md')) } }); });
-  assert.equal(outcome.result, 'committed');
+  assert.equal(outcome.result, 'committed', JSON.stringify(outcome));
   assert.ok(commands.some((a) => a[0] === 'hash-object'), 'the bracket-named bytes are hashed');
-  assert.deepEqual(commands.find((a) => a[0] === 'commit-tree').slice(3),
+  assert.deepEqual(commands.find((a) => a[0] === 'commit-tree').slice(2),
     ['-p', 'HEAD', '-m', 'task done: zz-br.md'],
     'the bracket path publishes through plumbing (the raw path never becomes a glob)');
   assert.ok(commands.some((a) => a[0] === 'update-index' && a.join(' ').includes('.agents/brackets/notes/a[1].md')),
