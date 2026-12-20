@@ -196,7 +196,7 @@ test('R5 with real git: dirty-at-open refuses, the @sha pin binds and commits, c
   assert.deepEqual(confirmed.unconfirmed, [], 'a matching --confirm commits the final bytes');
   assert.deepEqual(confirmed.ambiguous, [], 'the retained unconfirmed entry is not a blocker');
   assert.deepEqual(showFiles().sort(), ['.agents/addr/notes/clean.md', '.agents/addr/tasks/done/r5f.md']);
-  assert.match(run(proj, ['log', '-1', '--format=%an|%ae']).stdout, /^addr\|addr@agent-tree\.local$/);
+  assert.match(run(proj, ['log', '-1', '--format=%an|%ae']).stdout.trim(), /^addr\|addr@agent-tree\.local$/);
   assert.equal(run(proj, ['show', 'HEAD:.agents/addr/notes/clean.md']).stdout, 'agent edit\n');
   assert.equal(run(proj, ['diff', '--cached', '--name-only']).stdout.includes('.agents/addr/'), false);
   assert.equal(refused.unboundDirty.includes('notes/dirty.md'), true, 'the pinned dirty file stays uncommitted dirt');
@@ -329,7 +329,7 @@ test('task-tree: a malformed ls-tree line (no TAB) and a NESTED ls-tree failure 
   const subId = 'd'.repeat(40); // MUST differ from the root id, or the ls-tree keys collapse
   calls = [];
   scripted({ ...SAFE, ...PUB,
-    ['ls-tree -z --full-tree ' + 'a'.repeat(40)]: { status: 0, stdout: `040000 tree ${subId}\tsub\0` },
+    ['ls-tree -z --full-tree ' + 'a'.repeat(40)]: { status: 0, stdout: `040000 tree ${subId}\t.agents\0` },
     ['ls-tree -z --full-tree ' + subId]: { status: 128, stderr: 'fatal: bad subtree' },
   });
   resetGitNotes();

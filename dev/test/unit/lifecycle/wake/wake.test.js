@@ -461,6 +461,7 @@ test('restored profile session admission requires local configuration and pins b
     meta.writeMeta(address, { address, role: 'worker', parent: null, children: [], contacts: [], restored_from_profile: true,
       state: stateValue, node_id: '12345678-1234-4234-8234-123456789abc', model: activation?.model ?? null, effort: activation ? 'low' : null, local_activation: activation,
       limits: activation ? { depth_max: 2, fanout_max: 3, budget_usd: 1 } : {}, sessions: {}, ledger: {} });
+    mkdirSync(state.cellDir(address), { recursive: true });
   };
   const oldArgs = state.args._; const oldBackend = state.args.backend; let calls = 0;
   try {
@@ -480,6 +481,7 @@ test('restored profile session admission requires local configuration and pins b
     assert.equal(calls, 0);
     delete state.args.backend;
     meta.writeMeta('ordinary-model', { address: 'ordinary-model', role: 'worker', parent: null, children: [], contacts: [], model: 'passport-model', sessions: {}, ledger: {} });
+    mkdirSync(state.cellDir('ordinary-model'), { recursive: true });
     state.args._ = ['new', 'ordinary-model', 'first']; // --model is not a session new flag; passport-local model applies
     lifecycle.sessionNew();
     assert.equal(calls, 1);

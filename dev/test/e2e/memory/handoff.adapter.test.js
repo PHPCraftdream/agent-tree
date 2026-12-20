@@ -178,7 +178,7 @@ test('cmdDelegateAreaHandoff snapshots notes, records the pending request and pu
     timeoutMs: () => 5000, validateOpts: () => {},
     call: () => { throw new Error('the registry stub must never be called directly; no birth happens here'); },
   };
-  meta.updateMeta(LEAD, (parentMeta) => { parentMeta.sessions.main = { backend: 'fake', backendOpts: {}, model: 'fake-model' }; });
+  meta.updateMeta(LEAD, (parentMeta) => { parentMeta.sessions.main = { backend: 'fake', backendOpts: {}, model: 'fake-model' }; parentMeta.model = 'fake-model'; });
   const id = '10000000-0000-4000-8000-00000000002d';
   const child = `${LEAD}/delegated`;
   const restoreStdin = handoff.setHandoffStdin(() => Buffer.from(`  Review the notes.\n`));
@@ -352,7 +352,7 @@ test('cmdDelegateAreaHandoff refuses a cross-tree recipient without publishing s
     timeoutMs: () => 5000, validateOpts: () => {},
     call: () => { throw new Error('the registry stub must never be called directly'); },
   };
-  meta.updateMeta(LEAD, (parentMeta) => { parentMeta.sessions.main = { backend: 'fake', backendOpts: {}, model: 'fake-model' }; });
+  meta.updateMeta(LEAD, (parentMeta) => { parentMeta.sessions.main = { backend: 'fake', backendOpts: {}, model: 'fake-model' }; parentMeta.model = 'fake-model'; });
   const id = '10000000-0000-4000-8000-00000000002e';
   const restoreStdin = handoff.setHandoffStdin(() => Buffer.from('Review.'));
   try {
@@ -378,7 +378,7 @@ test('cmdDelegateAreaHandoff refuses a destination reserved by another operation
     timeoutMs: () => 5000, validateOpts: () => {},
     call: () => { throw new Error('the registry stub must never be called directly'); },
   };
-  meta.updateMeta(LEAD, (parentMeta) => { parentMeta.sessions.main = { backend: 'fake', backendOpts: {}, model: 'fake-model' }; });
+  meta.updateMeta(LEAD, (parentMeta) => { parentMeta.sessions.main = { backend: 'fake', backendOpts: {}, model: 'fake-model' }; parentMeta.model = 'fake-model'; });
   const reservedId = '10000000-0000-4000-8000-000000000031';
   const conflictId = '10000000-0000-4000-8000-000000000032';
   const legacyId = '10000000-0000-4000-8000-000000000033';

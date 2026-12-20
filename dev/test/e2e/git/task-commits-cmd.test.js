@@ -271,7 +271,7 @@ test('task done: a failed commit prints NOT committed with the retry promise', (
   stdinBody = 'report d';
   setCmd(['done', ADDR, 'zz-d.md']);
   const { err } = capture(() => display.cmdTask());
-  assert.equal(err.some((l) => /NOT committed \(.*\) — the change stays uncommitted on disk; the next task close of this cell retries it/.test(l)), true);
+  assert.equal(err.some((l) => /NOT committed \([\s\S]*\) — the change stays uncommitted on disk; the next task close of this cell retries it/.test(l)), true);
   assert.equal(pendingStore().commits[0].message, 'task done: zz-d.md');
   assert.ok(commands.some((a) => a[0] === 'update-index') && commands.some((a) => a[0] === 'commit-tree')
     && commands.some((a) => a[0] === 'update-ref'),
@@ -414,7 +414,7 @@ test('core: a bracket-named tracked path reaches git with :(literal) magic, raw 
   writeFileSync(join(dir, 'notes', 'a[1].md'), 'v0\n');
   bindTaskFiles(addr, 'zz-br.md', ['notes/a[1].md']); // RAW path in the store
   assert.equal(trackingStore(addr).tasks['zz-br.md'][0].path, 'notes/a[1].md');
-  writeFileSync(join(dir, 'notes', 'a[1].md'), 'v1\n');
+  writeFileSync(join(dir, 'notes', 'a[1].md'), 'v1\n'); mkdirSync(join(dir, 'tasks', 'done'), { recursive: true }); writeFileSync(join(dir, 'tasks', 'done', 'zz-br.md'), 'moved\n');
   scripted({ ...SAFE, ...PUB,
     capture: '', prepared: `100644 ${'b'.repeat(40)} 0\t.agents/${addr}/tasks/done/zz-br.md\u{0}100644 ${'b'.repeat(40)} 0\t.agents/${addr}/notes/a[1].md\0`,
     'ls-files -- :(literal)tasks/zz-br.md': { status: 0, stdout: '' }, 'ls-files -- :(literal)tasks/done/zz-br.md': { status: 0, stdout: 'tasks/done/zz-br.md\n' },
@@ -477,7 +477,7 @@ test('task done: an unconfirmed kill AFTER the pending intent write keeps the en
   stdinBody = 'report pk';
   setCmd(['done', addr, 'zz-pk.md']);
   const { err } = capture(() => display.cmdTask());
-  assert.equal(err.some((l) => /NOT committed \(.*\) — the change stays uncommitted on disk; the next task close of this cell retries it/.test(l)), true,
+  assert.equal(err.some((l) => /NOT committed \([\s\S]*\) — the change stays uncommitted on disk; the next task close of this cell retries it/.test(l)), true,
     'the intent was already written, so the retry clause prints (not the no-intent wording) ' + JSON.stringify(err));
   assert.equal(err.some((l) => /no retry intent could be recorded/.test(l)), false);
   assert.deepEqual(pendingStore(addr).commits, [{ message: 'task done: zz-pk.md', spec: ['tasks/done/zz-pk.md'], attempts: 0,

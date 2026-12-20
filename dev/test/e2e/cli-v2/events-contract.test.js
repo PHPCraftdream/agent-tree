@@ -393,7 +393,8 @@ test('concurrent first use: simultaneous appenders and key creators share one st
     "import { existsSync, readFileSync } from 'node:fs';",
     `const go = ${JSON.stringify(goPath)};`,
     `const deadline = Date.now() + 30000;`,
-    `while (!existsSync(go)) { if (Date.now() > deadline) process.exit(3); }`,
+    `const pause = new Int32Array(new SharedArrayBuffer(4));`,
+    `while (!existsSync(go)) { if (Date.now() > deadline) process.exit(3); Atomics.wait(pause, 0, 0, 2); }`,
     `const run = process.argv[2];`, // the worker's run id, before argv is redirected
     `process.argv = [process.execPath, 'events-child', 'status', '--cwd', ${JSON.stringify(project)}, '--agents-root', ${JSON.stringify(agents)}];`,
     `const capture = await import('${pathToFileURL(join(engine, 'lib', 'events', 'capture.js')).href}');

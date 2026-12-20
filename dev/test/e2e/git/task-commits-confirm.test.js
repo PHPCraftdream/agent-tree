@@ -211,7 +211,7 @@ test('task done with a kill-unconfirmed failure prints the no-retry wording', ()
   stdinBody = 'report k';
   setCmd(['done', addr, 'zz-k.md']);
   const err = capture(() => display.cmdTask());
-  assert.equal(err.some((l) => /NOT committed \(.*\) — not recorded for retry; the data stays uncommitted — commit by hand/.test(l)), true, JSON.stringify(err));
+  assert.equal(err.some((l) => /NOT committed \([\s\S]*\) — not recorded for retry; the data stays uncommitted — commit by hand/.test(l)), true, JSON.stringify(err));
   assert.equal(err.some((l) => /the next task close of this cell retries it/.test(l)), false,
     'without a pending entry the retry promise is never printed');
   clearCellGitOrphanSuspected(addr);

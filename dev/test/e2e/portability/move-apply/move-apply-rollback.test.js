@@ -251,7 +251,7 @@ test('a PHANTOM plan row (its addresses exist nowhere) is a dual-hierarchy ident
   const refused = rollbackOnce(['rollback', SRC]);
   expectOutcome(refused, 'move_apply_conflict', { code: 4, workStarted: false, partial: false });
   assert.match(refused.machine.detail ?? '', /ghost/);
-  assert.equal(journalOf(onlyRunDir()).some((row) => row.step === 'rolled_back'), false, 'the run is not marked reversed: the identity refusal is pre-write');
+  assert.equal(existsSync(join(onlyRunDir(), 'journal.jsonl')) && journalOf(onlyRunDir()).some((row) => row.step === 'rolled_back'), false, 'the run is not marked reversed: the identity refusal is pre-write');
 });
 test('a foreign directory at the OLD meta path is a dual-hierarchy COLLISION: the pre-write identity phase refuses as a conflict before any rename or journal line', () => {
   setupTree();

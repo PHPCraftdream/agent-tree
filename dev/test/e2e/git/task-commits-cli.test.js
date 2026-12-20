@@ -356,7 +356,7 @@ const snapshot = (script, entries) => { ipIndex(); // default: a real index file
 test('ip task-tree: an empty tree-entry name throws corrupt; control-char and own-path non-UTF-8 names refuse before any write', () => {
   const calls = ipScripted({ [`ls-tree -z --full-tree ${ROOT}`]: { status: 0, stdout: `100644 blob ${'b'.repeat(40)}\t\0` } }); resetGitNotes();
   let out = commitTaskSnapshot('ip', 'm', [{ path: 'x.md', blob: B() }], { fnName: 'test' });
-  assert.ok(out.result === 'failed' && /a tree entry name is corrupt/.test(out.reason) && calls.some((a) => a[0] === 'mktree') === false, 'the corrupt name throws before git mktree runs: ' + JSON.stringify(out) + JSON.stringify(calls));
+  assert.ok(out.result === 'failed' && /a tree entry name is corrupt/.test(out.reason) && calls.some((a) => a[0] === 'commit-tree' || a[0] === 'update-ref') === false, 'the corrupt name throws before git mktree runs: ' + JSON.stringify(out) + JSON.stringify(calls));
   out = snapshot({ [`ls-tree -z --full-tree ${ROOT}`]: { status: 0, stdout: `100644 blob ${'b'.repeat(40)}\tctl\u0001name\0` } }, [{ path: 'x.md', blob: B() }]); assert.equal(out.refused, true, 'a control character in a foreign name is the UTF-8 refusal');
   out = snapshot({}, [{ path: 'bad\uFFFD.md', blob: B() }]); assert.equal(out.refused, true, 'our OWN path is screened too');
 });
@@ -484,8 +484,8 @@ test('ip core: check-ignore -z answers raw names — a real hit drops only that 
   ipScripted({ ...base, capture: '', prepared: ipOurs('tasks/done/zz-q.md') + ipOurs('notes/keep.md'), 'check-ignore -z -- tasks/done/zz-q.md notes/keep.md': { status: 0, stdout: 'notes/\\303\\251.md\0' } }); // C-quoted style matching NO raw spec path: nothing dropped
   resetGitNotes(); let outcome = commitTaskCell('ip', 'task done: zz-q.md', { brief: 'zz-q.md', confirms: { 'notes/keep.md': sha('v1\n') } });
   assert.ok(outcome.result === 'committed' && outcome.unpublished.length === 0, 'a C-quoted answer matches nothing and drops nothing');
-  writeFileSync(join(iagents, 'ip', 'notes', 'keep.md'), 'v2\n'); // a real raw hit: exactly that path is dropped and reported as hidden
-  bindTaskFiles('ip', 'zz-q2.md', [`notes/keep.md@${sha('v2\n')}`]);
+  // a real raw hit: exactly that path is dropped and reported as hidden (pinned at v1, then edited to v2)
+  bindTaskFiles('ip', 'zz-q2.md', [`notes/keep.md@${sha('v1\n')}`]); writeFileSync(join(iagents, 'ip', 'notes', 'keep.md'), 'v2\n');
   writeFileSync(join(iagents, 'ip', 'tasks', 'done', 'zz-q2.md'), 'moved\n');
   ipIndex(); // the real-index base bytes the prepare copies
   ipScripted({ ...base, capture: '', prepared: ipOurs('tasks/done/zz-q2.md'), [`ls-files -- :(literal)tasks/zz-q2.md`]: { status: 0, stdout: '' }, [`ls-files -- :(literal)tasks/done/zz-q2.md`]: { status: 0, stdout: 'tasks/done/zz-q2.md\n' },

@@ -186,6 +186,7 @@ test('core: an unchanged tracked file is excluded, a changed one is included in 
   writeFileSync(join(dir, 'notes', 'edit.md'), 'edit\n');
   bindTaskFiles(addr, 'b.md', ['notes/same.md', 'notes/edit.md']);
   writeFileSync(join(dir, 'notes', 'edit.md'), 'edited\n'); // changed since open
+  mkdirSync(join(dir, 'tasks', 'done'), { recursive: true }); writeFileSync(join(dir, 'tasks', 'done', 'b.md'), 'moved\n');
   scripted({ ...SAFE, ...PUB,
     capture: '', prepared: `100644 ${'b'.repeat(40)} 0\t.agents/sha/tasks/done/b.md\u{0}100644 ${'b'.repeat(40)} 0\t.agents/sha/notes/edit.md\0`,
     'ls-files -- :(literal)tasks/b.md': { status: 0, stdout: '' }, 'ls-files -- :(literal)tasks/done/b.md': { status: 0, stdout: 'tasks/done/b.md\n' },

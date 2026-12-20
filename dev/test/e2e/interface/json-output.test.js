@@ -407,7 +407,7 @@ test('json-v2 exposes detached starts, seeded run outcomes, area decisions, pend
 
   // Sessions: create a second session, list, then close the original (one open session must remain).
   const createdSession = run(['session', 'new', 'worker', 'side', '--output-format', 'json-v2'], '');
-  assert.equal(createdSession.status, 0, createdSession.stderr);
+  assert.equal(createdSession.status, 0, createdSession.stderr + createdSession.stdout);
   const sessionNewDoc = JSON.parse(createdSession.stdout);
   assert.equal(sessionNewDoc.command, 'session new');
   assert.equal(sessionNewDoc.outcome, 'success');
