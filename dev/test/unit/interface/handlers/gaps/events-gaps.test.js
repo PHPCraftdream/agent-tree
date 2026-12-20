@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 
 const root = mkdtempSync(join(tmpdir(), 'agent-tree-events-gaps-'));
 process.argv = [process.execPath, 'unit', 'events', '--agents-root', root];
-const { args, EngineDie } = await import('../../../../../../skills/agent-new/assets/lib/foundation/state.js');
+const { args, EngineDie, MutexTimeoutError } = await import('../../../../../../skills/agent-new/assets/lib/foundation/state.js');
 const capture = await import('../../../../../../skills/agent-new/assets/lib/events/capture.js');
 const keyMod = await import('../../../../../../skills/agent-new/assets/lib/events/key.js');
 const { readEventsPage } = await import('../../../../../../skills/agent-new/assets/lib/events/read.js');
@@ -62,7 +62,7 @@ test('cmdEvents prints bounded pages with a signed next-page hint', () => withJo
   const second = capturing(() => cmdEvents());
   assert.equal(second.value.count, 2);
   assert.equal(second.value.has_more, false);
-  assert.doesNotMatch(second.stderr[0], /next page/);
+  assert.match(second.stderr[0], /count=2 has_more=false/);
   assert.match(second.stdout[0], /run_started .*lead\/a$/);
 }));
 
@@ -169,3 +169,11 @@ test('a key path that cannot be probed fails closed instead of being created', (
     assert.match(error.message, /could not be determined/);
   } finally { restore(); rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('an exhausted events mutex drops the append and refuses the cold read with exit 7', () => withJournal(() => {
+  const restore = capture.setEventsMutexDepsForTests({ mutex: () => { throw new MutexTimeoutError('events-journal'); } });
+  try {
+    assert.equal(capture.appendEvent('run_started', { agent: 'lead', run: '1-2', call: 'send', status: 'started' }), false);
+    assert.equal(refusal(() => readEventsPage({ scope: null, limit: 5 })).code, 7);
+  } finally { restore(); }
+}));

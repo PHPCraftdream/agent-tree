@@ -113,6 +113,52 @@ test('unsafe_path finding keeps only bounded string causes', () => {
   assert.equal(projectMoveFinding({ code: 'source_missing' }).causes, undefined);
 });
 
+test('move/handoff machine outcomes re-apply the finding and move allowlists', () => {
+  const moves = [{ id: OP, old: 'lead/a', new: 'lead/b', extra: 1 }, { id: 'bad', old: 'x', new: 'y' }, null];
+  const findings = [{ code: 'active_lock', severity: 'error', address: 'lead/a' }, { code: 'bogus' }];
+  const kept = [{ id: OP, old: 'lead/a', new: 'lead/b' }];
+  const base = { ids: { address: 'lead/a' }, target: 'lead/b', moves, findings };
+  assert.deepEqual(machineResult('move apply', { ...base, reason_code: 'move_apply_blockers_present' }), {
+    src: 'lead/a', target: 'lead/b', moves: kept, findings: [{ code: 'active_lock', severity: 'error', address: 'lead/a' }],
+  });
+  assert.deepEqual(machineResult('move preview', { ...base, reason_code: 'move_preview_blockers_present' }), {
+    scope: 'lead/a', src: 'lead/a', target: 'lead/b', moves: kept, findings: [{ code: 'active_lock', severity: 'error', address: 'lead/a' }],
+  });
+  assert.deepEqual(machineResult('move preview', { reason_code: 'move_preview_blockers_present', ids: {}, findings: [] }),
+    { src: null, findings: [] });
+  assert.deepEqual(machineResult('area handoff', { reason_code: 'diagnostics_findings_present', ids: { address: 'lead' },
+    findings: [{ code: 'handoff_incomplete', severity: 'warn', sender: 'lead' }, { code: 'bogus' }] }),
+  { scope: 'lead', findings: [{ code: 'handoff_incomplete', severity: 'warn', sender: 'lead' }] });
+  assert.deepEqual(machineResult('delegate area', { reason_code: 'area_request_pending', ids: { address: 'lead/a', operation_id: OP } }),
+    { address: 'lead/a', status: 'pending', operation_id: OP });
+  assert.deepEqual(machineResult('delegate area', { reason_code: 'area_request_pending', ids: { address: 'lead/a' } }),
+    { address: 'lead/a', status: 'pending' });
+  assert.equal(machineResult('runs wait', { outcome: 'failure_before_work' }), undefined);
+  assert.deepEqual(machineResult('runs result', { outcome: 'failure_after_work', exit_code: 1, answer: 'partial' }),
+    { status: 'failed', exit: 1, answer: 'partial' });
+});
+
+test('specialist search keeps only positive integer explanation indexes', () => {
+  const out = projectResult('specialist search', {
+    scope: 'lead', status: 'one_match',
+    matches: [
+      { address: 'lead/a', explanation: { role: true, competencies: [1, 0, 'x', 3], boundaries: [2, -1] } },
+      { address: '../bad', explanation: {} },
+      { address: 'lead/b', explanation: { role: 1, competencies: 'no', boundaries: null } },
+      { address: 'lead/c' },
+    ],
+  });
+  assert.deepEqual(out, {
+    scope: 'lead', status: 'one_match', selected: null,
+    matches: [
+      { address: 'lead/a', explanation: { role: true, competencies: [1, 3], boundaries: [2] } },
+      { address: 'lead/b', explanation: { role: false, competencies: [], boundaries: [] } },
+    ],
+  });
+  assert.deepEqual(projectResult('specialist search', { status: 'weird' }),
+    { scope: null, status: 'no_match', selected: null, matches: [] });
+});
+
 test('move apply/rollback refusal outcomes keep identity, target, moves and findings', () => {
   const machine = {
     reason_code: 'move_apply_locked',

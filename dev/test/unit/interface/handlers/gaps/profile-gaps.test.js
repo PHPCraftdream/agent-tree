@@ -102,7 +102,7 @@ test('profile export reports a passport/node.json field conflict and a passport-
   const conflict = join(project, 'export-conflict');
   mkdirSync(join(conflict, '_meta', 'pc'), { recursive: true });
   writeFileSync(join(conflict, '_meta', 'pc', 'passport.json'), JSON.stringify({ role: 'worker', state: 'live', competencies: [], boundaries: [] }));
-  profileAt(conflict, 'pc', { role: 'other' });
+  profileAt(conflict, 'pc', { competencies: ['x'] });
   assert.throws(() => cmdProfile({ parsedArgs: { _: ['export'], 'agents-root': conflict }, output: () => {} }),
     /Passport fields conflict with node\.json for pc/);
 
@@ -125,10 +125,10 @@ test('removeNodeProfile unlinks only an unchanged profile', () => {
 
 test('profile restore refuses an unreadable local parent passport', () => {
   const tree = join(project, 'restore-tree');
-  profileAt(tree, 'parent/child', { role: 'child' });
-  mkdirSync(join(tree, '_meta', 'parent'), { recursive: true });
+  profileAt(tree, 'branch/child', { role: 'child' });
+  mkdirSync(join(tree, '_meta', 'branch'), { recursive: true });
   writeFileSync(join(tree, '_meta', 'config.json'), JSON.stringify({ format_version: 6, prompt_retention: 'local' }));
-  writeFileSync(join(tree, '_meta', 'parent', 'passport.json'), '{not json');
+  writeFileSync(join(tree, '_meta', 'branch', 'passport.json'), '{not json');
   assert.throws(() => cmdProfileRestore({ _: ['restore'], 'agents-root': tree, check: true }, () => {}),
-    /Invalid local parent passport for parent\/child/);
+    /Invalid local parent passport for branch\/child/);
 });
