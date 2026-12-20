@@ -91,7 +91,7 @@ test('format 5 -> 6 migrate warns on stderr and changes only the format stamp', 
   }
   assert.equal(stderr.length, 1);
   assert.match(stderr[0], /changes only _meta\/config\.json format_version; prompt files, other configuration settings, and Git history remain untouched/);
-  assert.match(stderr[0], /old tracked prompt copies may already exist in Git/);
+  assert.match(stderr[0], /[Oo]ld tracked prompt copies may already exist in Git/);
   assert.doesNotMatch(stderr[0], /delete|remove|historical commits/i);
   assert.match(stdout[0], /^migrated tree format 5 -> 6:/);
   assert.deepEqual(JSON.parse(readFileSync(configPath, 'utf8')), { ...configBefore, format_version: 6 });

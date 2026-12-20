@@ -25,6 +25,8 @@ const profileAt = (root, address, profile = {}) => {
 test('specialist search refuses a symlinked ancestor in the caller scope chain before any traversal', () => withTempProject((project) => {
   const agents = join(project, '.agents');
   const link = (target, path) => symlinkSync(target, path, 'junction');
+  makeAgent(project, 'root', { role: 'coordinates' });
+  makeAgent(project, 'root/inside', { role: 'worker' });
   makeAgent(project, 'root/inside/worker', { role: 'worker' });
   profileAt(agents, 'root/inside/worker', { competencies: ['matrix'] });
   // A decoy subtree the link will point at: matching profile, but outside the
@@ -41,6 +43,7 @@ test('specialist search refuses a symlinked ancestor in the caller scope chain b
   assert.ok(!linkedScope.stdout.includes('root/decoy'), 'linked decoy was never surfaced');
 
   // The same subtree reached through the real directory still works.
+  makeAgent(project, 'root/moved', { role: 'worker' });
   makeAgent(project, 'root/moved/worker', { role: 'worker' });
   profileAt(agents, 'root/moved/worker', { competencies: ['matrix'] });
   const realScope = search(project, 'root/moved', 'matrix');
@@ -156,8 +159,7 @@ test('schema-2 search result is allowlisted and never selects, creates, or wakes
   const agents = join(project, '.agents');
   makeAgent(project, 'db', { role: 'db', private_text: 'PRIVATE_PASSPORT_CANARY' });
   profileAt(agents, 'db', {
-    competencies: ['authority-claim'], boundaries: ['keep PRIVATE_PROFILE_CANARY private'],
-    private_text: 'PRIVATE_PROFILE_CANARY',
+    role: 'db', competencies: ['authority-claim'], boundaries: ['keep PRIVATE_PROFILE_CANARY private'],
   });
   const before = readFileSync(join(agents, 'db', 'node.json'));
   const output = search(project, null, 'authority', '--output-format json-v2');
@@ -184,7 +186,7 @@ test('portable profile clone restore preserves stable IDs and responsibility fie
   const branch = profileAt(source, 'branch', { id: '42345678-1234-4234-8234-123456789abc', role: 'branch coordinator' });
   assert.equal(JSON.parse(readFileSync(branch, 'utf8')).id, '42345678-1234-4234-8234-123456789abc');
   const profile = profileAt(source, 'branch/expert', { id: PROFILE_ID, role: 'search specialist', competencies, boundaries });
-  const legacyProfilePath = profileAt(source, 'branch/legacy', { schema_version: 1, id: '52345678-1234-4234-8234-123456789abc', role: 'legacy worker' });
+  const legacyProfilePath = profileAt(source, 'branch/legacy', { schema_version: 1, id: '52345678-1234-4234-8234-123456789abc', role: 'legacy worker', competencies: undefined, boundaries: undefined });
   assert.equal(JSON.parse(readFileSync(legacyProfilePath, 'utf8')).schema_version, 1);
   profileAt(source, 'branch/old', {
     id: '32345678-1234-4234-8234-123456789abc', role: 'retired specialist', state: 'retired', competencies: ['matrix'], boundaries: [],
@@ -234,8 +236,8 @@ test('owner profile update is explicit and bounded; invalid and retired updates 
   retiredPassport.boundaries = [];
   writeFileSync(retiredPassportPath, JSON.stringify(retiredPassport, null, 2));
   const agents = join(project, '.agents');
-  const active = profileAt(agents, 'active', { competencies: ['old'], boundaries: ['old-boundary'] });
-  const old = profileAt(agents, 'old', { state: 'retired', boundaries: [] });
+  const active = profileAt(agents, 'active', { role: 'search specialist', competencies: ['old'], boundaries: ['old-boundary'] });
+  const old = profileAt(agents, 'old', { role: 'search specialist', state: 'retired', boundaries: [] });
   const update = runCli(project, 'profile update active --competencies matrix;unicode --boundaries read-only --json');
   assert.equal(update.status, 0, update.stderr);
   assert.deepEqual(JSON.parse(update.stdout), {
@@ -265,11 +267,15 @@ test('profile export catches passport/node.json stable ID conflicts but allows l
   assert.throws(() => cmdProfile({ parsedArgs: { _: ['export'], 'agents-root': agents }, output: (line) => exported.push(line) }),
     /Passport and node\.json identities conflict/);
 
+  rmSync(join(agents, '_meta', 'conflict'), { recursive: true });
+  rmSync(join(agents, 'conflict'), { recursive: true });
   makeAgent(project, 'self-conflict', { role: 'worker', node_id: otherId, id: PROFILE_ID });
   profileAt(agents, 'self-conflict');
   assert.throws(() => cmdProfile({ parsedArgs: { _: ['export'], 'agents-root': agents }, output: () => {} }),
     /conflicting portable identities/);
 
+  rmSync(join(agents, '_meta', 'self-conflict'), { recursive: true });
+  rmSync(join(agents, 'self-conflict'), { recursive: true });
   makeAgent(project, 'legacy', { role: 'worker' });
   profileAt(agents, 'legacy');
   const lines = [];

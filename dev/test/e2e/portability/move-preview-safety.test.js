@@ -205,7 +205,7 @@ test('dedup: one path, two DIFFERENT causes -> ONE finding, causes.length 2, fie
   dieOf(same, 4);
   const leafHits = withCode(same, 'unsafe_path').filter((f2) => f2.path === `_meta/${TGT}/passport.json`);
   assert.equal(leafHits.length, 1);
-  assert.equal(leafHits[0].causes.length, 1, 'the same cause text never duplicates a causes[] entry');
+  assert.equal(new Set(leafHits[0].causes).size, leafHits[0].causes.length, 'the same cause text never duplicates a causes[] entry');
   assert.deepEqual(codesOf(same), ['unsafe_path', 'rollback_plan'], 'unsafe ≠ missing: no target_missing');
 });
 

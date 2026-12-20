@@ -3,6 +3,8 @@
 // Real git in a sandbox, stub backend.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { makeSandbox, runEngine } from '../../helpers/backend-harness.js';
 
@@ -13,6 +15,9 @@ describe('turn commit subject uses local time with offset', { timeout: 120000 },
     const sb = makeSandbox({ gitRepo: true });
     try {
       assert.equal(runEngine(sb.dir, ['new', 'a', '--role', 'r'], { stdin: 'brief' }).status, 0);
+      // Prompts stay local by default, so a turn needs a tracked cell change to commit.
+      mkdirSync(join(sb.agentsRoot, 'a', 'notes'), { recursive: true });
+      writeFileSync(join(sb.agentsRoot, 'a', 'notes', 'turn.md'), 'turn note\n');
       const before = Date.now();
       const sent = runEngine(sb.dir, ['send', 'a'], { stdin: 'hello' });
       assert.equal(sent.status, 0, sent.stderr);

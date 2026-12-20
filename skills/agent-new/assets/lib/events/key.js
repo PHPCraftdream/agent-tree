@@ -122,9 +122,12 @@ export function loadEventsKey() {
   // followed. ONLY an ENOENT probe means first use: any other probe error
   // (EACCES, ...) is fail-closed generically, never converted into a creation
   // that could overwrite an unreadable key.
-  try { lstatSync(keyPath); return readEventsKey(keyPath); } catch (error) {
+  let present = true;
+  try { lstatSync(keyPath); } catch (error) {
     if (error.code !== 'ENOENT') refuseUnprobeable();
+    present = false;
   }
+  if (present) return readEventsKey(keyPath);
   const key = { tree_id: randomBytes(16).toString('hex'), key: randomBytes(32).toString('hex') };
   try {
     if (!ensureServiceParent(parent)) refuseParent();

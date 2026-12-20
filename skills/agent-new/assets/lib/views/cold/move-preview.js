@@ -163,17 +163,19 @@ export function movePreviewScan(src, target) {
       // A passport fallback id must pass the strict portable UUID pattern; a present-but-
       // invalid passport id next to a VALID profile id is an explicit schema conflict.
       const passportId = rawId && PROFILE_ID_PATTERN.test(rawId) ? rawId.toLowerCase() : null;
+      let reported = profile.problem === 'unreadable'; // one combined finding per node, never one per source
       if (rawId && !passportId) {
         if (profile.id) {
           push('node_id_conflict', { address: old },
             'The passport carries a non-UUID node_id/id while the node.json identity is valid; the identity schemas disagree and must be reconciled before the move.');
-        } else {
+        } else if (!reported) {
           push('node_identity_missing', { address: old },
             'The passport id is not a portable UUID and node.json carries no usable identity either; the move map has no stable ID for this node.');
+          reported = true;
         }
       }
       if (!uuid) {
-        if (!passportId) {
+        if (!passportId && !reported) {
           push('node_identity_missing', { address: old },
             'Neither the passport nor node.json carries a usable portable UUID; the move map has no stable ID for this node.');
         } else {

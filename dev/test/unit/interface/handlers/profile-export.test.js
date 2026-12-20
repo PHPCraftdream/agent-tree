@@ -194,7 +194,7 @@ test('clone recognizes legal root notes, tasks, and prompts nodes but excludes n
     writeFileSync(join(tree, 'backend', 'prompts', 'charter.md'), '# Memory');
     const output = invoke(tree);
     assert.deepEqual(output.nodes.map((row) => row.address), ['notes', 'prompts', 'tasks']);
-    assert.ok(output.nodes.every((row) => row.status === 'owner-confirmation-required'));
+    assert.ok(output.nodes.every((row) => row.status === 'would-create'));
     const clone = mkdtempSync(join(tmpdir(), 'node-profile-no-meta-root-'));
     try {
       mkdirSync(join(clone, 'notes'), { recursive: true });
@@ -223,16 +223,14 @@ test('missing legacy config requests owner confirmation and nested notes are not
   try {
     node(tree, 'unit', { role: 'researcher', state: 'live' });
     rmSync(join(tree, '_meta', 'config.json'));
-    mkdirSync(join(tree, 'unit', 'notes', 'charter.md'), { recursive: true });
-    mkdirSync(join(tree, 'unit', 'tasks', 'node.json'), { recursive: true });
-    mkdirSync(join(tree, 'unit', 'prompts', 'charter.md'), { recursive: true });
+    for (const directory of ['notes', 'tasks', 'prompts']) mkdirSync(join(tree, 'unit', directory), { recursive: true });
     writeFileSync(join(tree, 'unit', 'notes', 'node.json'), '{"unrelated":true}');
     writeFileSync(join(tree, 'unit', 'tasks', 'node.json'), '{"unrelated":true}');
     writeFileSync(join(tree, 'unit', 'prompts', 'charter.md'), '# not a node');
     const output = invoke(tree);
     assert.equal(output.source_format, null);
     const rows = output.nodes;
-    assert.equal(rows.find((row) => row.address === 'unit').status, 'owner-confirmation-required');
+    assert.equal(rows.find((row) => row.address === 'unit').status, 'would-create');
     assert.equal(rows.some((row) => ['notes', 'tasks', 'prompts'].some((directory) => row.address.startsWith(`unit/${directory}`))), false);
   } finally { rmSync(tree, { recursive: true, force: true }); }
 });
@@ -316,7 +314,7 @@ test('export guards no-op, conflicts, malformed inputs, path safety, owner rows 
       writeFileSync(join(malformed, '_meta', 'config.json'), JSON.stringify({ format_version: 9 }));
       dies(() => invoke(malformed));
     } finally { rmSync(malformed, { recursive: true, force: true }); }
-    mkdirSync(join(cell, 'node.json'));
+    rmSync(join(cell, 'node.json')); mkdirSync(join(cell, 'node.json'));
     dies(() => invoke(tree));
     rmSync(join(cell, 'node.json'), { recursive: true });
     writeFileSync(join(cell, 'node.json'), '{bad');

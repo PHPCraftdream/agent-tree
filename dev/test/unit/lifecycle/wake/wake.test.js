@@ -469,7 +469,7 @@ test('restored profile session admission requires local configuration and pins b
     state.args._ = ['new', 'restored-no-config', 'first'];
     assert.throws(() => lifecycle.sessionNew(), /profile configure/);
     assert.equal(calls, 0);
-    assert.deepEqual(meta.readMeta('restored-no-config').sessions, {});
+    assert.deepEqual({ ...meta.readMeta('restored-no-config').sessions }, {});
     restored('restored-retired', 'retired');
     state.args._ = ['new', 'restored-retired', 'first'];
     assert.throws(() => lifecycle.sessionNew(), /retired/);
