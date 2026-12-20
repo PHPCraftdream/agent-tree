@@ -268,7 +268,7 @@ When admission, migration, or outbox behavior changes, update the money invarian
 [identity-test]: ../../test/unit/core/process/identity.test.js#L5-L34
 [locks-test]: ../../test/unit/core/process/locks.test.js#L16-L202
 [reclaim-test]: ../../test/unit/core/process/reclaim.test.js#L15-L66
-[journal-test]: ../../test/unit/core/journal-integration.test.js
+[journal-test]: ../../test/unit/core/coordination/journal-integration.test.js
 [meta-test]: ../../test/unit/lifecycle/meta.test.js
 [core-modules-test]: ../../test/unit/core/core-modules.test.js
 [budget-estimate-test]: ../../test/unit/core/budget-estimate.test.js#L7-L17

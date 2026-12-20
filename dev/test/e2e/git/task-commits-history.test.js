@@ -343,7 +343,7 @@ test('task-tree: a mode-null entry reuses the existing tree entry mode; foreign 
     // check sees an unchanged owner entry; the prepared listing carries BOTH
     // published paths with the re-hashed (PUB) blob id.
     capture: `100755 ${'a'.repeat(40)} 0\t.agents/addr/keep.sh\0`,
-    prepared: `100755 ${'b'.repeat(40)} 0\t.agents/addr/keep.sh\0100644 ${'b'.repeat(40)} 0\t.agents/addr/new.md\0`,
+    prepared: `100755 ${'b'.repeat(40)} 0\t.agents/addr/keep.sh\u{0}100644 ${'b'.repeat(40)} 0\t.agents/addr/new.md\0`,
     [`ls-tree -z --full-tree ${'a'.repeat(40)}`]: { status: 0, stdout: [`040000 tree ${'d'.repeat(40)}\t.agents`, `160000 commit 1234567890123456789012345678901234567890\tsubmod`, `120000 blob ${'9'.repeat(40)}\tlink`].join('\0') + '\0' },
     [`ls-tree -z --full-tree ${'d'.repeat(40)}`]: { status: 0, stdout: `040000 tree ${'e'.repeat(40)}\taddr\0` },
     [`ls-tree -z --full-tree ${'e'.repeat(40)}`]: { status: 0, stdout: `100755 blob ${'a'.repeat(40)}\tkeep.sh\0` },
@@ -464,7 +464,7 @@ test('task-tree: the git tree sort order — a directory sorts as if it carried 
   resetScenario('task');
   calls = [];
   scripted({ ...PUB, capture: '',
-    prepared: `100644 ${'b'.repeat(40)} 0\t.agents/${ADDR}/sub.md\0100644 ${'b'.repeat(40)} 0\t.agents/${ADDR}/sub/x.md\0` });
+    prepared: `100644 ${'b'.repeat(40)} 0\t.agents/${ADDR}/sub.md\u{0}100644 ${'b'.repeat(40)} 0\t.agents/${ADDR}/sub/x.md\0` });
   resetGitNotes();
   // '.'(0x2E) < '/'(0x2F), and git sorts a directory as 'sub/': the FILE sorts FIRST.
   const snapshot = commitTaskSnapshot(ADDR, 'm', [

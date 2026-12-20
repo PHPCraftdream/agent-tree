@@ -13,13 +13,13 @@ import { sandbox, useAgentsRoot } from '../../../helpers/lifecycle/fixture.js';
 const agentsRoot = sandbox('agent-tree-move-apply-rollback-');
 useAgentsRoot(agentsRoot);
 process.argv.push('--cwd', agentsRoot);
-const state = await import('../../../../skills/agent-new/assets/lib/foundation/state.js');
-const meta = await import('../../../../skills/agent-new/assets/lib/coordination/meta.js');
-const preview = await import('../../../../skills/agent-new/assets/lib/views/cold/move-preview.js');
-const outcome = await import('../../../../skills/agent-new/assets/lib/foundation/backend-call/outcome.js');
-const apply = await import('../../../../skills/agent-new/assets/lib/views/cold/move-apply.js');
+const state = await import('../../../../../skills/agent-new/assets/lib/foundation/state.js');
+const meta = await import('../../../../../skills/agent-new/assets/lib/coordination/meta.js');
+const preview = await import('../../../../../skills/agent-new/assets/lib/views/cold/move-preview.js');
+const outcome = await import('../../../../../skills/agent-new/assets/lib/foundation/backend-call/outcome.js');
+const apply = await import('../../../../../skills/agent-new/assets/lib/views/cold/move-apply.js');
 // Direct module import for the run-location TOCTOU guards (see the last test; driven directly).
-const rollbackCore = await import('../../../../skills/agent-new/assets/lib/views/cold/move/move-apply-rollback.js');
+const rollbackCore = await import('../../../../../skills/agent-new/assets/lib/views/cold/move/move-apply-rollback.js');
 const SRC = 'mover';
 const K1 = `${SRC}/kid-one`;
 const K2 = `${K1}/kid-two`; // NESTED: a grandchild — moves and rolls back with the root
@@ -492,8 +492,7 @@ test('executeRollback run-location guards: a vanished run and a plan naming a di
   assert.ok(vanished.error instanceof state.EngineDie && vanished.error.code === 4, `${vanished.error?.message}`);
   assert.deepEqual([vanished.machine?.reason_code, vanished.machine?.work_started], ['move_apply_conflict', false]);
   assert.match(vanished.machine?.detail ?? '', /vanished while the mutex was acquired/);
-  // A plan substituted between the CLI's pre-mutex src filter and the in-mutex re-read:
-  // refused, never rolled back against a different source.
+  // A plan substituted between the pre-mutex src filter and the in-mutex re-read is refused.
   const foreign = run(() => rollbackCore.executeRollback({ runId: RUN1, src: 'other-address' }), { args: ['rollback', SRC] });
   assert.ok(foreign.error instanceof state.EngineDie && foreign.error.code === 4
     && foreign.machine?.reason_code === 'move_apply_conflict', `${foreign.error?.message}`);

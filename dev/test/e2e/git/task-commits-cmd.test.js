@@ -391,7 +391,7 @@ test('core: a stale binding for a since-deleted brief is pruned and is no ambigu
   rmSync(join(dir, 'tasks', 'zz-live.md')); // removed before the close: the pre-move path is absent from worktree and index
   writeFileSync(join(dir, 'notes', 'shared-s.md'), 'v1\n');
   scripted({ ...SAFE, ...PUB,
-    capture: '', prepared: `100644 ${'b'.repeat(40)} 0\t.agents/${addr}/tasks/done/zz-live.md\0100644 ${'b'.repeat(40)} 0\t.agents/${addr}/notes/shared-s.md\0`,
+    capture: '', prepared: `100644 ${'b'.repeat(40)} 0\t.agents/${addr}/tasks/done/zz-live.md\u{0}100644 ${'b'.repeat(40)} 0\t.agents/${addr}/notes/shared-s.md\0`,
     'ls-files -- :(literal)tasks/zz-live.md': { status: 0, stdout: '' }, 'ls-files -- :(literal)tasks/done/zz-live.md': { status: 0, stdout: 'tasks/done/zz-live.md\n' },
     'ls-files -- :(literal)notes/shared-s.md': { status: 0, stdout: 'notes/shared-s.md\n' }, 'diff --quiet -- :(literal)notes/shared-s.md': { status: 0 },
     'diff --cached --quiet -- :(literal)notes/shared-s.md': { status: 0 },
@@ -416,7 +416,7 @@ test('core: a bracket-named tracked path reaches git with :(literal) magic, raw 
   assert.equal(trackingStore(addr).tasks['zz-br.md'][0].path, 'notes/a[1].md');
   writeFileSync(join(dir, 'notes', 'a[1].md'), 'v1\n');
   scripted({ ...SAFE, ...PUB,
-    capture: '', prepared: `100644 ${'b'.repeat(40)} 0\t.agents/${addr}/tasks/done/zz-br.md\0100644 ${'b'.repeat(40)} 0\t.agents/${addr}/notes/a[1].md\0`,
+    capture: '', prepared: `100644 ${'b'.repeat(40)} 0\t.agents/${addr}/tasks/done/zz-br.md\u{0}100644 ${'b'.repeat(40)} 0\t.agents/${addr}/notes/a[1].md\0`,
     'ls-files -- :(literal)tasks/zz-br.md': { status: 0, stdout: '' }, 'ls-files -- :(literal)tasks/done/zz-br.md': { status: 0, stdout: 'tasks/done/zz-br.md\n' },
     'ls-files -- :(literal)notes/a[1].md': { status: 0, stdout: 'notes/a[1].md\n' }, 'diff --quiet -- :(literal)notes/a[1].md': { status: 0 },
     'diff --cached --quiet -- :(literal)notes/a[1].md': { status: 0 },

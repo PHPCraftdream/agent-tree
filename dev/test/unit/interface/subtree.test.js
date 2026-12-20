@@ -5,6 +5,7 @@ import { join, relative } from 'node:path';
 import { makeAgent, runCli, runDirect, withTempProject, writeCostJournal, writeText } from '../../helpers/interface/cli.js';
 import { inSubtree, resolveSubtreeStart } from '../../../../skills/agent-new/assets/lib/views/subtree/scope.js';
 import { digestNote, SUMMARY_CHARS } from '../../../../skills/agent-new/assets/lib/views/subtree/knowledge.js';
+import { renderText } from '../../../../skills/agent-new/assets/lib/views/subtree/render.js';
 import { cmdProfileRestore } from '../../../../skills/agent-new/assets/lib/work/profile-restore.js';
 
 const now = '2026-01-01T00:00:00.000Z';

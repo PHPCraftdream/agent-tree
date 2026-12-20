@@ -127,7 +127,7 @@ test('H7: a mismatched --confirm refuses; a matching one commits the final bytes
   assert.deepEqual(trackingStore(addr).tasks['zz-cf.md'][0].unconfirmed, true);
 
   scripted({ ...script, diff: { status: 1 }, ...PUB, capture: '',
-    prepared: `100644 ${'b'.repeat(40)} 0\t.agents/${addr}/tasks/done/zz-cf.md\0100644 ${'b'.repeat(40)} 0\t.agents/${addr}/notes/c.md\0` });
+    prepared: `100644 ${'b'.repeat(40)} 0\t.agents/${addr}/tasks/done/zz-cf.md\u{0}100644 ${'b'.repeat(40)} 0\t.agents/${addr}/notes/c.md\0` });
   resetGitNotes();
   capture(() => { outcome = commitTaskCell(addr, 'task done: zz-cf.md', { brief: 'zz-cf.md', confirms: { 'notes/c.md': sha } }); });
   assert.equal(outcome.result, 'committed');
@@ -174,7 +174,7 @@ test('H7: a retained UNCONFIRMED entry never prunes and never blocks another tas
   rmSync(join(dir, 'tasks', 'zz-nb.md'));
   scripted({ ...SAFE,
     ...PUB, capture: '',
-    prepared: `100644 ${'b'.repeat(40)} 0\t.agents/${addr}/tasks/done/zz-nb.md\0100644 ${'b'.repeat(40)} 0\t.agents/${addr}/notes/nb.md\0`,
+    prepared: `100644 ${'b'.repeat(40)} 0\t.agents/${addr}/tasks/done/zz-nb.md\u{0}100644 ${'b'.repeat(40)} 0\t.agents/${addr}/notes/nb.md\0`,
     'ls-files -- :(literal)tasks/zz-nb.md': { status: 0, stdout: '' }, 'ls-files -- :(literal)tasks/done/zz-nb.md': { status: 0, stdout: 'tasks/done/zz-nb.md\n' },
     'ls-files -- :(literal)notes/nb.md': { status: 0, stdout: 'notes/nb.md\n' }, 'diff --quiet -- :(literal)notes/nb.md': { status: 0 },
     'diff --cached --quiet -- :(literal)notes/nb.md': { status: 0 },

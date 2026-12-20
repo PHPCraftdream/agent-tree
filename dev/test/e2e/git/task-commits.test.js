@@ -187,7 +187,7 @@ test('core: an unchanged tracked file is excluded, a changed one is included in 
   bindTaskFiles(addr, 'b.md', ['notes/same.md', 'notes/edit.md']);
   writeFileSync(join(dir, 'notes', 'edit.md'), 'edited\n'); // changed since open
   scripted({ ...SAFE, ...PUB,
-    capture: '', prepared: `100644 ${'b'.repeat(40)} 0\t.agents/sha/tasks/done/b.md\0100644 ${'b'.repeat(40)} 0\t.agents/sha/notes/edit.md\0`,
+    capture: '', prepared: `100644 ${'b'.repeat(40)} 0\t.agents/sha/tasks/done/b.md\u{0}100644 ${'b'.repeat(40)} 0\t.agents/sha/notes/edit.md\0`,
     'ls-files -- :(literal)tasks/b.md': { status: 0, stdout: '' }, 'ls-files -- :(literal)tasks/done/b.md': { status: 0, stdout: 'tasks/done/b.md\n' },
     'ls-files -- :(literal)notes/same.md': { status: 0, stdout: 'notes/same.md\n' }, 'ls-files -- :(literal)notes/edit.md': { status: 0, stdout: 'notes/edit.md\n' },
     'diff --quiet -- :(literal)notes/same.md': { status: 0 }, 'diff --cached --quiet -- :(literal)notes/same.md': { status: 0 },
@@ -294,7 +294,7 @@ test('core: the pre-move brief path joins only when indexed or present in the wo
 
   // Not in the index but present on disk: still included (the ls-files answer changes, the real file exists).
   scripted({ ...SAFE, ...PUB, capture: '',
-    prepared: `100644 ${'b'.repeat(40)} 0\t.agents/premove/tasks/done/pre.md\0100644 ${'b'.repeat(40)} 0\t.agents/premove/tasks/pre.md\0`,
+    prepared: `100644 ${'b'.repeat(40)} 0\t.agents/premove/tasks/done/pre.md\u{0}100644 ${'b'.repeat(40)} 0\t.agents/premove/tasks/pre.md\0`,
     'ls-files -- :(literal)tasks/pre.md': { status: 0, stdout: '' }, 'ls-files -- :(literal)tasks/done/pre.md': { status: 0, stdout: '' },
     headDiff: { status: 0 }, // both paths untracked-only: the gate reads ls-files --others
     others: { status: 0, stdout: 'tasks/done/pre.md\0tasks/pre.md\0' },
@@ -358,7 +358,7 @@ test('core: a failed commit records {message, spec} in the pending store', () =>
   mkdirSync(join(dir, 'tasks', 'done'), { recursive: true });
   writeFileSync(join(dir, 'tasks', 'done', 'f.md'), 'moved\n');
   scripted({ ...SAFE, ...PUB, capture: '',
-    prepared: `100644 ${'b'.repeat(40)} 0\t.agents/failed/tasks/done/f.md\0100644 ${'b'.repeat(40)} 0\t.agents/failed/notes/f.md\0`,
+    prepared: `100644 ${'b'.repeat(40)} 0\t.agents/failed/tasks/done/f.md\u{0}100644 ${'b'.repeat(40)} 0\t.agents/failed/notes/f.md\0`,
     'ls-files -- :(literal)tasks/f.md': { status: 0, stdout: '' }, 'ls-files -- :(literal)tasks/done/f.md': { status: 0, stdout: '' },
     'ls-files -- :(literal)notes/f.md': { status: 0, stdout: 'notes/f.md\n' },
     'diff --quiet -- :(literal)notes/f.md': { status: 0 }, 'diff --cached --quiet -- :(literal)notes/f.md': { status: 0 },

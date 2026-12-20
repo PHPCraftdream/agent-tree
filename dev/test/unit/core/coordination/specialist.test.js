@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, w
 import { join } from 'node:path';
 import {
   makeAgent, runCli, withTempProject,
-} from '../../../../helpers/interface/cli.js';
+} from '../../../helpers/interface/cli.js';
 import { cmdProfile } from '../../../../../skills/agent-new/assets/lib/work/profile-export.js';
 import { cmdProfileRestore } from '../../../../../skills/agent-new/assets/lib/work/profile-restore.js';
 import { cmdProfileUpdate } from '../../../../../skills/agent-new/assets/lib/work/profiles/profile-update.js';

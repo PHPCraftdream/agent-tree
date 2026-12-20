@@ -9,7 +9,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { AGENTS_ROOT } from '../../foundation/state.js';
+import { AGENTS_ROOT } from '../foundation/state.js';
 import { stat, rel, unsafeAncestor } from '../views/cold/move-preview-scan.js';
 import { readReturnManifest, stateOf } from './store.js';
 

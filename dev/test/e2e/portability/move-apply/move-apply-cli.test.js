@@ -25,12 +25,12 @@ process.env.AT_MUTEX_WAIT_MS = '300'; // test seam (state/args.js): short withMu
 const agentsRoot = sandbox('agent-tree-move-apply-cli-');
 useAgentsRoot(agentsRoot);
 process.argv.push('--cwd', agentsRoot);
-const state = await import('../../../../skills/agent-new/assets/lib/foundation/state.js');
-const meta = await import('../../../../skills/agent-new/assets/lib/coordination/meta.js');
-const preview = await import('../../../../skills/agent-new/assets/lib/views/cold/move-preview.js');
-const outcome = await import('../../../../skills/agent-new/assets/lib/foundation/backend-call/outcome.js');
-const { newLockToken } = await import('../../../../skills/agent-new/assets/lib/coordination/locks-core/process.js');
-const apply = await import('../../../../skills/agent-new/assets/lib/views/cold/move-apply.js');
+const state = await import('../../../../../skills/agent-new/assets/lib/foundation/state.js');
+const meta = await import('../../../../../skills/agent-new/assets/lib/coordination/meta.js');
+const preview = await import('../../../../../skills/agent-new/assets/lib/views/cold/move-preview.js');
+const outcome = await import('../../../../../skills/agent-new/assets/lib/foundation/backend-call/outcome.js');
+const { newLockToken } = await import('../../../../../skills/agent-new/assets/lib/coordination/locks-core/process.js');
+const apply = await import('../../../../../skills/agent-new/assets/lib/views/cold/move-apply.js');
 
 const SRC = 'mover';
 const K1 = `${SRC}/kid-one`;

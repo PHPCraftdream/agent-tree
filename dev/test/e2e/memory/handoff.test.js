@@ -80,7 +80,7 @@ test('normalization enforces bounded, canonical selected paths, SHA-256 and usef
   assert.equal(handoff.newHandoffOperationId().match(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)?.[0] !== undefined, true);
   const value = plan();
   assert.deepEqual(handoff.normalizeHandoffPlan(value), value);
-  for (const path of ['/absolute.md', '../outside.md', 'notes/../../outside.md', 'C:/notes.md', 'bad\\name.md']) {
+  for (const path of ['/absolute.md', '../outside.md', 'notes/../../outside.md', 'C:' + '/notes.md', 'bad\\name.md']) {
     const bad = { ...value, selected_notes: [{ path, sha256: HASH('x') }] };
     assert.throws(() => handoff.normalizeHandoffPlan(bad), codeOne, path);
   }

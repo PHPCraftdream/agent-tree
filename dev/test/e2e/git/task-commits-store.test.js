@@ -138,7 +138,7 @@ test('a store whose `tasks` value is not an object, and a junk binding for ANOTH
     }, }) + '\n');
   writeFileSync(join(dir2, 'tasks', 'done', 'zz-bj.md'), 'moved\n');
   scripted({ ...SAFE, ...PUB, capture: '',
-    prepared: `100644 ${'b'.repeat(40)} 0\t.agents/${addr2}/tasks/done/zz-bj.md\0100644 ${'b'.repeat(40)} 0\t.agents/${addr2}/notes/s.md\0`,
+    prepared: `100644 ${'b'.repeat(40)} 0\t.agents/${addr2}/tasks/done/zz-bj.md\u{0}100644 ${'b'.repeat(40)} 0\t.agents/${addr2}/notes/s.md\0`,
     'ls-files -- :(literal)tasks/zz-bj.md': { status: 0, stdout: '' }, 'ls-files -- :(literal)tasks/done/zz-bj.md': { status: 0, stdout: '' }, 'ls-files -- :(literal)notes/s.md': { status: 0, stdout: 'notes/s.md\n' }, 'diff --quiet -- :(literal)notes/s.md': { status: 0 },
     'diff --cached --quiet -- :(literal)notes/s.md': { status: 0 }, 'ls-files -m -o -d --exclude-standard -z': { status: 0, stdout: '' },
     diff: { status: 1 }, });
@@ -210,7 +210,7 @@ test('malformed entries in a hand-written store are dropped with a diagnostic', 
   writeFileSync(join(dir, 'tasks', 'done', 'zz-mm.md'), 'moved\n');
   rmSync(briefPath(addr, 'zz-mm.md')); // the pre-move brief is removed, so the close is brief-only and the exact commit argv matches
   scripted({ ...SAFE, ...PUB, capture: '',
-    prepared: `100644 ${'b'.repeat(40)} 0\t.agents/${addr}/tasks/done/zz-mm.md\0100644 ${'b'.repeat(40)} 0\t.agents/${addr}/notes/m.md\0`,
+    prepared: `100644 ${'b'.repeat(40)} 0\t.agents/${addr}/tasks/done/zz-mm.md\u{0}100644 ${'b'.repeat(40)} 0\t.agents/${addr}/notes/m.md\0`,
     'ls-files -- :(literal)tasks/zz-mm.md': { status: 0, stdout: '' }, 'ls-files -- :(literal)tasks/done/zz-mm.md': { status: 0, stdout: 'tasks/done/zz-mm.md\n' }, 'ls-files -- :(literal)notes/m.md': { status: 0, stdout: 'notes/m.md\n' }, 'diff --quiet -- :(literal)notes/m.md': { status: 0 },
     'diff --cached --quiet -- :(literal)notes/m.md': { status: 0 }, 'ls-files -m -o -d --exclude-standard -z': { status: 0, stdout: '' },
     diff: { status: 1 }, });

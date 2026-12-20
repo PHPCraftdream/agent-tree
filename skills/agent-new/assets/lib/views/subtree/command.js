@@ -47,3 +47,4 @@ export function cmdSubtree({ caller = resolveCaller() } = {}) {
   if (json) { emitJson(doc); return doc; }
   for (const line of renderText(doc)) console.log(line);
   return doc;
+}

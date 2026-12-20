@@ -8,7 +8,7 @@ const agentsRoot = sandbox('agent-tree-area-return-resume-');
 useAgentsRoot(agentsRoot);
 process.argv.push('--cwd', agentsRoot);
 const fx = await import('./fixtures.js');
-const { state, meta, model, store, scan, apply, outcome, LEAD, CHILD, OTHER, hashOf, freshTree, writeNote, createNode, nextOperationId, seedPrivate, appendJournalLines, holdReturnMutex, releaseReturnMutex, readManifestFile } = fx;
+const { state, meta, model, store, scan, apply, outcome, LEAD, CHILD, OTHER, OUTSIDER, hashOf, freshTree, writeNote, createNode, nextOperationId, seedPrivate, appendJournalLines, holdReturnMutex, releaseReturnMutex, readManifestFile } = fx;
 
 // ---- helpers ---------------------------------------------------------------
 
@@ -93,7 +93,7 @@ test('1d resume of an unknown operation id refuses with operation_conflict', () 
 test('1e outsider cannot resume; bogus decision dies with exit 1', () => {
   const { id } = prepareFresh();
   seedAccepted(id, []);
-  const run = resume(id, OUTSIDER);
+  const run = resume(id, { agent: OUTSIDER });
   assert.ok(run.error instanceof state.EngineDie && run.error.code === 1);
   assert.match(run.error.message, /not a party/);
   const decide = attempt(() => apply.decideReturn({ caller: null, id, decision: 'bogus' }));

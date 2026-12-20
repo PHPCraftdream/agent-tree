@@ -69,7 +69,7 @@ test('normalizeReturnPlan rejects structurally invalid plans', () => {
 });
 
 test('notePath rejects each unsafe relative path shape', () => {
-  for (const bad of ['/abs', '../x', 'a\\b', 'C:/x', 'a:b', 'a//b', '.', 'x/./y', 'x%y', 'x?y', 'x#y') {
+  for (const bad of ['/abs', '../x', 'a\\b', 'C:' + '/x', 'a:b', 'a//b', '.', 'x/./y', 'x%y', 'x?y', 'x#y']) {
     diesOne(() => model.notePath(bad));
   }
   diesOne(() => model.normalizeReturnPlan(rawPlan({ notes: [{ path: '../x', sha256: hashOf('x'), destination: null }] })));

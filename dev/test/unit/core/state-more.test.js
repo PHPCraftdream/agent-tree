@@ -477,7 +477,7 @@ test('restored active profiles appear in subtree without sessions', () => withTe
   const root = join(project, '.agents');
   restoreProfile(root, 'active-node', { state: 'active' });
   restore(root, { apply: true, 'confirm-root': root });
-  const doc = JSON.parse(owner(project, 'subtree active-node --json').stdout);
+  const doc = JSON.parse(asCaller(undefined, () => runCli(project, 'subtree active-node --json')).stdout);
   assert.equal(doc.nodes[0].state, 'live');
   assert.equal(doc.nodes[0].sessions, 0);
   assert.equal(doc.nodes[0].calls, 0);
@@ -487,13 +487,13 @@ test('profile configure is local-only and cannot configure retired portable stat
   restoreProfile(root, 'active-node', { state: 'active' });
   restoreProfile(root, 'retired-node', { id: '22345678-1234-4234-8234-123456789abc', state: 'retired' });
   restore(root, { apply: true, 'confirm-root': root });
-  const configured = owner(project, 'profile configure active-node --backend claude --model claude-sonnet-4-5 --depth-max 2 --fanout-max 3 --budget 5');
+  const configured = asCaller(undefined, () => runCli(project, 'profile configure active-node --backend claude --model claude-sonnet-4-5 --depth-max 2 --fanout-max 3 --budget 5'));
   assert.equal(configured.status, 0, configured.stderr);
   const passport = JSON.parse(readFileSync(join(root, '_meta', 'active-node', 'passport.json'), 'utf8'));
   assert.equal(passport.local_activation.backend, 'claude');
   assert.equal(passport.model, 'claude-sonnet-4-5');
   assert.deepEqual(passport.sessions, {});
-  const refused = owner(project, 'profile configure retired-node --backend claude --depth-max 2 --fanout-max 3 --budget 5');
+  const refused = asCaller(undefined, () => runCli(project, 'profile configure retired-node --backend claude --depth-max 2 --fanout-max 3 --budget 5'));
   assert.notEqual(refused.status, 0);
   assert.match(refused.stderr, /retired/);
   assert.equal(JSON.parse(readFileSync(join(root, '_meta', 'retired-node', 'passport.json'), 'utf8')).state, 'retired');

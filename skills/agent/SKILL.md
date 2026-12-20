@@ -78,6 +78,7 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 | `log <address> [--n N] [--json]` | Read exchanges; `--n 0` means all. Same agent rule as `status`. |
 | `runs [address] [--n N] [--json]` | Inspect recorded backend calls and their outcomes. An agent without an address gets its own subtree. |
 | `cost [address] [--json]` | Show recorded cost and unknown-cost warnings. An agent without an address gets its own subtree total. |
+| `events [address] [--limit N] [--cursor C] --output-format json-v2` | Cold read of the safe-event journal: one bounded page of status-only events with an opaque signed `next_cursor`; an agent sees only its own subtree. Schema 2 only; see `references/json-output.md`. |
 | `cost unresolved [address] [--json]` | Inspect unresolved cost records before reconciling them. Same agent rule as `cost`. |
 | `send <address> [--session <name>] [--json] [--detach]` | Send stdin to that node; session defaults to `main`. `--detach` starts the call in the background and returns at once with `run <id>` (see "Waiting, routing and accepting results"). |
 | `runs wait <run-id> [--timeout <seconds>] [--json]` | Wait for a detached call to end (default 90 s, at most 600). Prints what the foreground call would have printed and exits with its code; exit 10 = still running, wait again; nothing is stopped. An agent may wait for runs it started and for runs on its strict descendants. |
