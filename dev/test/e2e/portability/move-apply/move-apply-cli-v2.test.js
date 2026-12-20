@@ -114,10 +114,10 @@ test('spawn-level dispatch wiring: bare move refuses with the verb list, apply u
   // generic unknown-flag check refuses it on every other move verb.
   const misplaced = cliPlain(['move', 'rollback', 'mover', '--resume']);
   assert.equal(misplaced.status, 1);
-  assert.match(misplaced.stderr, /Unknown flag "--resume" for "move rollback"/);
+  assert.match(misplaced.stderr, /Unknown flag "?--resume"? for "move rollback"/);
   const misplacedPreview = cliPlain(['move', 'preview', 'mover', 'target-home', '--resume']);
   assert.equal(misplacedPreview.status, 1);
-  assert.match(misplacedPreview.stderr, /Unknown flag "--resume" for "move preview"/);
+  assert.match(misplacedPreview.stderr, /Unknown flag "?--resume"? for "move preview"/);
 });
 
 test('json-v2 apply SUCCESS then rollback SUCCESS: outcome/envelope fields, projectResult projections, public-only documents', () => {

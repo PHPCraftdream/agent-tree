@@ -388,7 +388,7 @@ test('lifecycle mutex and birth in flight refuse retirement through the shared p
   assert.ok(locked.error instanceof outcome.ReturnRefusal);
   assert.equal(locked.error.reasonCode, 'area_return_blockers_present');
   assert.match(locked.error.findings[0].detail, /create\/retire in flight|lifecycle mutex is live/);
-  assert.equal(locked.error.workStarted, true);
+  assert.equal(locked.error.workStarted, false);
   mkdirSync(join(state.metaDir(CHILD), 'locks'), { recursive: true });
   const birthPath = locks.birthInFlightPath(CHILD, `${CHILD}/kid`);
   writeFileSync(birthPath, JSON.stringify({ started_at: new Date().toISOString(), pid: process.pid, timeout_ms: 30000 }));

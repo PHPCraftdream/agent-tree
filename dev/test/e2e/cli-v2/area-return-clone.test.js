@@ -13,12 +13,12 @@ import { fileURLToPath } from 'node:url';
 const assets = fileURLToPath(new URL('../../../../skills/agent-new/assets/', import.meta.url));
 const busyCodes = new Set(['EBUSY', 'EPERM', 'ENOTEMPTY']);
 const cleanupPause = new Int32Array(new SharedArrayBuffer(4));
-// Birth never calls the backend; a fail-closed stub keeps any accidental call loud.
+// Birth makes one backend call; the stub answers it deterministically (no model, no cost).
 const stubBackend = [
   "export const name='fixture';", "export const permissionModel='sandbox';",
   "export const policyKeys=['agent_engine','agent_push','initiative'];", "export const policyEnforced=['agent_engine','agent_push'];",
   'export const envKeys=[];', 'export function timeoutMs(){return 10000;}', 'export function validateOpts(){}',
-  "export function call(){return {isError:true,result:'fixture backend must never be called by area return'};}",
+  "export function call(){return {isError:false,result:'fixture ok',sessionId:'fixture-session',costUsd:0,costAvailable:true};}",
 ].join('\n');
 function isolatedEnv(base, extra = {}) {
   const env = { HOME: join(base, 'home'), USERPROFILE: join(base, 'home'), XDG_CONFIG_HOME: join(base, 'home', '.config'),

@@ -57,7 +57,7 @@ function moveOnce({ args = null, caller = null } = {}) {
 const docOf = (run) => run.result ?? run.machine;
 const findingsOf = (run) => docOf(run)?.findings ?? [];
 const codesOf = (run) => findingsOf(run).map((f) => f.code);
-const withCode = (run, code) => findingsOf(run).filter((f) => f.code === code);
+const withCode = (run, code) => findingsOf(run).filter((f) => f.code === code); const movesOf = (run) => docOf(run)?.moves ?? [];
 const dieOf = (run, code) => {
   assert.ok(run.error instanceof state.EngineDie && run.error.code === code, `dies with exit ${code}: ${run.error?.message}`);
   assert.equal(run.result, null, 'a dying preview returns nothing');
@@ -116,7 +116,7 @@ function writeMap({ id = newId(), link = null, sender = SRC, name = null, label 
   return id;
 }
 const agentLink = (address) => `agent:${address.split('/').map(encodeURIComponent).join('%2F')}`;
-const copyLink = (address, id) => `../../${address}/notes/.handoff/${id}/`;
+const copyLink = (address, id, sender = SRC) => `${"../".repeat(sender.split("/").length + 2)}${address}/notes/.handoff/${id}/`;
 function writeLock(address, session, body) {
   const dir = join(agentsRoot, '_meta', ...address.split('/'), 'locks');
   mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, `${session}.json`), body);

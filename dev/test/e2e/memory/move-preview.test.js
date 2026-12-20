@@ -255,6 +255,7 @@ test('stable IDs: real UUIDs; non-UUID passport ids vs node.json; duplicated and
   const dirProfile = moveOnce({});
   dieOf(dirProfile, 4);
   assert.ok(withCode(dirProfile, 'node_identity_missing').some((f) => f.address === K1));
+  rmSync(join(agentsRoot, ...K1.split('/'), 'node.json'), { recursive: true });
   writeFileSync(join(agentsRoot, ...K1.split('/'), 'node.json'), JSON.stringify({ schema_version: 1, id: 'short-id', state: 'active' }));
   const offPattern = moveOnce({});
   dieOf(offPattern, 4);

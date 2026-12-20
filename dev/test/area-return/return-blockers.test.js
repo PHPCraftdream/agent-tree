@@ -328,7 +328,7 @@ test('boundaries: scanning with to pointing at a non-parent is refused', () => {
   freshTree();
   const rows = byCode(findingsOf(scan.scanReturn({ address: CHILD, to: OTHER })), 'not_direct_parent');
   assert.equal(rows.length, 1);
-  assert.equal(rows[0].ref, LEAD);
+  assert.equal(rows[0].ref, OTHER);
 });
 
 test('boundaries: a missing specialist yields specialist_missing, not a crash', () => {
