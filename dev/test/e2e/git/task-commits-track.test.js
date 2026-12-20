@@ -99,9 +99,7 @@ test('ambiguity (b) with real git: owner-staged edit is preserved, the brief sti
   }]);
   assert.deepEqual(showFiles(), ['.agents/addr/tasks/done/own.md'], 'only the brief enters the commit');
   // The owner's staged version survived, byte for byte.
-  const staged = run(proj, ['diff', '--cached', '--', rel]).stdout;
-  assert.match(staged, /\+v1/, `${staged}|${run(proj, ['ls-files', '-s', '--', rel]).stdout}|${run(proj, ['cat-file', '-p', `:${rel}`]).stdout}`);
-  assert.doesNotMatch(staged, /\+v2/);
+  assert.equal(run(proj, ['cat-file', '-p', `:${rel}`]).stdout, 'v1\n', 'the staged blob is still the owner version');
   assert.equal(run(proj, ['diff', '--cached', '--quiet', '--', rel]).status, 1, 'still staged, waiting for the owner');
 });
 

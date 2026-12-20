@@ -169,7 +169,7 @@ test('cmdAreaHandoff routes status, accept, reject and finalize through the shar
 test('cmdDelegateAreaHandoff snapshots notes, records the pending request and publishes no child', () => {
   setupParties(); writeFileSync(join(agentsRoot, LEAD, 'notes', 'topic.md'), '# Compatibility\n\nSelf-contained note.\n');
   meta.writeConfig({ depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' });
-  plan();
+  plan({ paths: ['topic.md'] });
   // Same registry-level stub family as installSafeStubs: the command inherits the requester's
   // main session, so a local fake backend keeps the whole path model-free.
   const FAKE_POLICY_DELEGATE = ['agent_engine', 'agent_push', 'initiative'];
@@ -371,7 +371,7 @@ test('cmdDelegateAreaHandoff refuses a cross-tree recipient without publishing s
 test('cmdDelegateAreaHandoff refuses a destination reserved by another operation without publishing a manifest, and exact same-ID retries stay idempotent', () => {
   setupParties(); writeFileSync(join(agentsRoot, LEAD, 'notes', 'topic.md'), '# Compatibility\n\nSelf-contained note.\n');
   meta.writeConfig({ depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' });
-  plan();
+  plan({ paths: ['topic.md'] });
   const FAKE_POLICY_CONFLICT = ['agent_engine', 'agent_push', 'initiative'];
   state.backendRegistry.fake = {
     name: 'fake', permissionModel: 'none', policyKeys: FAKE_POLICY_CONFLICT, policyEnforced: FAKE_POLICY_CONFLICT, envKeys: [],
