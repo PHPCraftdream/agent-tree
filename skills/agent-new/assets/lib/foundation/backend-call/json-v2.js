@@ -36,7 +36,7 @@ const SUBCOMMANDS = {
   contacts: { verbs: ['add', 'remove', 'list'], addressOperand: 1 },
   locks: { verbs: ['list', 'release', 'clear-git-orphan'], addressOperand: 1 },
   limits: { verbs: ['approve'], addressOperand: null },
-  move: { verbs: ['preview'], addressOperand: 1 },
+  move: { verbs: ['preview', 'apply', 'rollback'], addressOperand: 1 },
 };
 
 const STANDALONE = ['send', 'up', 'relay', 'new', 'tree', 'subtree', 'status', 'log', 'cost', 'request-limit', 'retire', 'compact', 'migrate', 'events'];

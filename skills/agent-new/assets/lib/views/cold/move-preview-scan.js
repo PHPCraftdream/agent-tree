@@ -24,6 +24,12 @@ export function failRead(what, path) { die(`Refused: ${what} (${rel(path)}) coul
 export function stat(path) {
   try { return lstatSync(path); } catch (error) { if (error.code === 'ENOENT') return null; failRead('a move-relevant path', path); }
 }
+// The apply/rollback counterpart of `stat` for RECONCILIATION reads: null on ANY fs error
+// (clean absence AND a transient/unreadable path) — the caller degrades to its absence or
+// conflict decision instead of surfacing preview's exit-1 failRead refusal inside move
+// apply/rollback. Never used by the preview scan itself: preview must never report partial
+// evidence, so its reads keep the dying `stat` contract.
+export function statQuiet(path) { try { return lstatSync(path); } catch { return null; } }
 export function rel(path) { return relative(resolve(AGENTS_ROOT), resolve(path)).split(sep).join('/'); }
 
 // diagnose.js semantics, copied compactly: every ancestor between `.agents` and the leaf is

@@ -245,9 +245,16 @@ export const COMMAND_FLAGS = {
   // passport (a failed birth), which a nested subcommand table would refuse. `--timeout` belongs to
   // `runs wait` only and is refused elsewhere by the dispatcher.
   runs: ['n', 'json', 'timeout'],
-  // `move preview` is a read-only move preview (#45); the applying verb (#46) will get its own
-  // flag list. --json selects the schema-1 preview document.
-  move: ['json'],
+  // `move` verbs as a per-verb table (preview read-only #45; apply/rollback #46, owner-only,
+  // they DO change the tree). `--resume` is a first-class flag of `move apply` ONLY; the
+  // dispatcher's validateCommandFlags refuses it on `move preview`/`move rollback` (and a
+  // dev/scripts/artifacts.js checkCommandTable run validates SKILL.md rows against this
+  // table, so a documented `move apply --resume` needs the verb-scoped entry).
+  move: {
+    preview: ['json'],
+    apply: ['json', 'resume'],
+    rollback: ['json'],
+  },
   // Cold read of the safe-event journal (#41): --limit is 1..100 and --cursor is the
   // opaque page cursor a previous page returned. Schema-2 only (--output-format json-v2).
   events: ['limit', 'cursor'],

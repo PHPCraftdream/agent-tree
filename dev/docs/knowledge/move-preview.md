@@ -5,8 +5,10 @@ read-only preview of moving a subtree under a new parent. `target` is the NEW PA
 new name: `move preview a/b c` moves `a/b` to `c/b` and `a/b/kid` to `c/b/kid`; with no
 target the source itself becomes a root (`b`, `b/kid`). Like `area handoff diagnose`
 (#44) it is an observation pass: it never creates, renames or deletes anything — no file,
-lock, `.mutex` or passport write — and reports findings only. Applying the move is #46 and
-the rollback is #47; neither exists yet. There is no model call, no daemon, no wake, and it
+lock, `.mutex` or passport write — and reports findings only. Applying the move exists as #46 (`lib/views/cold/move-apply.js`,
+`move apply` / `move apply --resume` / `move rollback` — see move-apply.md); the rollback
+as a standalone feature (#47) remains future — a completed move is never rolled back by
+#46. There is no model call, no daemon, no wake, and it
 never follows a symbolic link (a symlink/junction in any ancestor of a read is an
 `unsafe_path` error, not a traversal — every ancestor between `.agents` and the leaf is
 lstat'ed first, and the tree root chain is proven safe before anything else is read). An
@@ -87,10 +89,11 @@ expand inside the subtree — an expansion that is not an inventory node is a st
 | `active_lock` | error | A lock row on a moved node whose status is in the ACTIVE/SUSPECT set of `locks-display/core.js`: `live`, `unknown` (liveness undeterminable), `suspected-orphan` (session) and `git-suspected-orphan` (the cell marker — it carries `stale: true` but means an unconfirmed git process may still be mutating the cell). Stale residue (`reclaimable` locks, stranded reclaim guards) does not block. Read via the read-only `lockEntriesReadOnly` — no legacy `lock.json` is ever unlinked. |
 | `pending_request` | error | A moved passport carries pending requests (`count`); settle them first. |
 | `external_parent_ref` | warn | A parent link crosses the subtree boundary in either direction: an outside passport naming a moved node as parent, or a moved node (including the source itself) naming a parent outside. `address` = the passport, `ref` = the moved/outside node. |
-| `external_child_ref` | warn | A `children[]` link crossing the boundary IN: an outside passport whose expanded child (`<address>/<short name>`) is a moved node (reachable only through the direct parent's list). A moved passport listing a short name whose expansion is NOT an inventory node is a stale `children[]` entry — also `external_child_ref`, out-only (`ref` = the expanded address); there are no external outgoing child links in the real format. |
+| `external_child_ref` | warn | A `children[]` link crossing the boundary IN, in TWO flavors: a nonstandard FULL-address row naming a moved old address is a REWRITE obligation (`move apply` rewrites it, `cross_child`); the OLD PARENT's SHORT-name row (`ref` = its expansion `<old parent>/<moved leaf>`) is a REMOVAL obligation — apply removes exactly that stale entry (`old_parent_children`), rollback re-inserts it. A moved passport listing a short name whose expansion is NOT an inventory node is a stale `children[]` entry — also `external_child_ref`, out-only (`ref` = the expanded address); there are no external outgoing child links in the real format. |
+| `external_contact_ref` | warn | A passport OUTSIDE the moved subtree holds a `contacts[].address` pointing INTO it (`address` = the outside passport, `ref` = the moved address). Incoming contacts are as mandatory as the outgoing ones: `move apply` re-stitches them (`cross_contact`), backed by the plan's `cross_before[].contacts` snapshot. |
 | `contact_ref` | warn | A moved passport's `contacts[].address` points outside the moved subtree. |
 | `cwd_bound_session` | warn/info | A moved passport has a session entry. Open sessions without a lock are `warn` (resume unsafe, see below); CLOSED/RETIRED sessions are `info` — mention only, nothing to resume. |
-| `rollback_plan` | info | ALWAYS present — pushed before any scan step, so it survives even the early unsafe-path refusal of an operand. The planned rollback (#47) is the reverse re-stitching of the moves map (UUID: `old -> new`), with no guarantees while any open operation above remains unresolved. |
+| `rollback_plan` | info | ALWAYS present — pushed before any scan step, so it survives even the early unsafe-path refusal of an operand. The move is applied by `move apply` and reversed, while UNCOMPLETED, by `move rollback` (both #46); this moves map (stable UUID: `old -> new`) is their plan, with no guarantees while any open operation above remains unresolved. |
 
 ## Cwd-bound sessions
 
@@ -108,7 +111,7 @@ Text: the moves map (`Moves (stable UUID: old -> new)`, one line
 `<uuid>: <old> -> <new>`, `(no stable ID)` when a row has none) and the `Rollback plan`
 section print ALWAYS — never hidden by an empty findings list. Then, when present: `Identity`
 (`node_identity_missing`, `node_id_conflict`), `Dependencies and links`
-(`external_parent_ref`, `external_child_ref`, `contact_ref`, `completed_handoff_link`,
+(`external_parent_ref`, `external_child_ref`, `external_contact_ref`, `contact_ref`, `completed_handoff_link`,
 `handoff_map_link`),
 `Active calls and open operations` (`active_run`, `active_lock`, `open_handoff_operation`,
 `pending_request`), `Sessions` (each line with its severity and detail), `Blockers`, then
@@ -148,6 +151,6 @@ Static-contract only; no command or test was run for this change. CI verificatio
 the protected matrix (`npm run test:coverage`, `check:tests`, `check:embedded`,
 `check:structure`, `check:artifacts`). The module lives in `lib/views/cold/move-preview.js`
 with its read-only helpers in `lib/views/cold/move-preview-scan.js`, is registered in
-`commands/dispatch.js` (`COMMAND_FLAGS.move = ['json']`), the schema-2 `SUBCOMMANDS.move`
-table (`verbs: ['preview']`, address operand 1) and is owner-only (the gate is inside
+`commands/dispatch.js` (verb-scoped `COMMAND_FLAGS.move = { preview: ['json'], apply: ['json', 'resume'], rollback: ['json'] }`), the schema-2 `SUBCOMMANDS.move`
+table (`verbs: ['preview', 'apply', 'rollback']`, address operand 1) and is owner-only (the gate is inside
 `cmdMovePreview`; `reachOf` returns null for `move`).

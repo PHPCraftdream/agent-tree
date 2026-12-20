@@ -94,7 +94,62 @@ export function machineResult(command, machine) {
       findings,
     };
   }
+  // `move apply` dies with its observed findings when blockers exist (before any mutation);
+  // the projection keeps the target, the UUID-keyed moves map and the findings the caller
+  // already saw, re-applying the same per-finding allowlist the preview uses. The other
+  // exit-4 outcomes expose only the safe identity fields: the source, the run UUID and (for
+  // a mid-run failure) the move count so far.
+  if (command === 'move apply' && machine.reason_code === 'move_apply_blockers_present'
+    && Array.isArray(machine.findings)) {
+    const findings = machine.findings.map(projectMoveFinding).filter((row) => row !== null);
+    const moves = Array.isArray(machine.moves)
+      ? machine.moves
+        .filter((m) => m && OP.test(m.id ?? '') && safeAddress(m.old ?? '') && safeAddress(m.new ?? ''))
+        .map(({ id, old, new: to }) => ({ id, old, new: to }))
+      : [];
+    return {
+      ...(safeAddress(machine.ids?.address ?? '') ? { src: machine.ids.address } : {}),
+      ...(safeAddress(machine.target ?? '') ? { target: machine.target } : {}),
+      ...(moves.length ? { moves } : {}),
+      findings,
+    };
+  }
+  // Every `move apply` / `move rollback` exit-4 refusal outcome now carries the observation
+  // the caller already saw (target, the UUID-keyed moves map, findings — see emitOutcome's
+  // `extra` in move-apply-run.js / move-apply.js); this projection re-applies the same
+  // allowlists so the json-v2 result loses nothing the schema-1 document showed. `already_resolved`
+  // (a resumed run that was rolled back) is part of the set since the #46 rework.
+  if (command === 'move apply' && ['move_apply_locked', 'move_apply_interrupted', 'move_apply_conflict',
+    'move_apply_already_done', 'move_apply_already_resolved', 'move_apply_step_failed',
+    'move_apply_blockers_present'].includes(machine.reason_code)) {
+    return moveRefusalResult(machine);
+  }
+  if (command === 'move rollback' && ['move_rollback_no_run', 'move_rollback_completed_refused',
+    'move_rollback_already_done', 'move_apply_locked', 'move_apply_conflict', 'move_apply_step_failed']
+    .includes(machine.reason_code)) {
+    return moveRefusalResult(machine);
+  }
   return undefined;
+}
+
+// Shared refusal projection for the move verbs: safe identity fields plus, when the machine
+// outcome observed them, the target, the validated moves map and the per-finding allowlisted
+// findings. Nothing the caller already saw is dropped.
+function moveRefusalResult(machine) {
+  const findings = Array.isArray(machine.findings)
+    ? machine.findings.map(projectMoveFinding).filter((row) => row !== null) : [];
+  const moves = Array.isArray(machine.moves)
+    ? machine.moves
+      .filter((m) => m && OP.test(m.id ?? '') && safeAddress(m.old ?? '') && safeAddress(m.new ?? ''))
+      .map(({ id, old, new: to }) => ({ id, old, new: to }))
+    : [];
+  return {
+    ...(safeAddress(machine.ids?.address ?? '') ? { src: machine.ids.address } : {}),
+    ...(OP.test(machine.ids?.move_run_id ?? '') ? { move_run_id: machine.ids.move_run_id } : {}),
+    ...(safeAddress(machine.target ?? '') ? { target: machine.target } : {}),
+    ...(moves.length ? { moves } : {}),
+    ...(findings.length ? { findings } : {}),
+  };
 }
 
 // --- result projections (per-command allowlists) ----------------------------
@@ -105,8 +160,8 @@ export function machineResult(command, machine) {
 const MOVE_FINDING_CODES = ['source_missing', 'target_missing', 'target_inside_subtree',
   'address_collision', 'child_limit_exceeded', 'depth_limit_exceeded', 'node_identity_missing',
   'node_id_conflict', 'unsafe_path', 'open_handoff_operation', 'active_run', 'active_lock',
-  'pending_request', 'external_parent_ref', 'external_child_ref', 'contact_ref',
-  'completed_handoff_link', 'handoff_map_link', 'cwd_bound_session', 'rollback_plan'];
+  'pending_request', 'external_parent_ref', 'external_child_ref', 'external_contact_ref',
+  'contact_ref', 'completed_handoff_link', 'handoff_map_link', 'cwd_bound_session', 'rollback_plan'];
 
 export function projectMoveFinding(row) {
   if (!row || typeof row !== 'object' || Array.isArray(row) || !MOVE_FINDING_CODES.includes(row.code)) return null;
@@ -287,6 +342,23 @@ export function projectResult(command, result, parsedArgs) {
         .filter((m) => m && OP.test(m.id ?? '') && safeAddress(m.old ?? '') && safeAddress(m.new ?? ''))
         .map(({ id, old, new: to }) => ({ id, old, new: to })),
       findings: result.findings.map(projectMoveFinding).filter((row) => row !== null),
+    };
+  }
+  // `move apply` / `move rollback`: safe addresses, the validated run UUID and the move /
+  // reversed-step counts only — never plan internals, journal lines or paths.
+  if (command === 'move apply' && typeof result.move_run_id === 'string') {
+    return {
+      ...(safeAddress(result.src ?? '') ? { src: result.src } : {}),
+      ...(safeAddress(result.target ?? '') ? { target: result.target } : {}),
+      ...(OP.test(result.move_run_id) ? { move_run_id: result.move_run_id } : {}),
+      ...(Number.isInteger(result.moved) ? { moved: result.moved } : {}),
+    };
+  }
+  if (command === 'move rollback' && typeof result.move_run_id === 'string') {
+    return {
+      ...(safeAddress(result.src ?? '') ? { src: result.src } : {}),
+      ...(OP.test(result.move_run_id) ? { move_run_id: result.move_run_id } : {}),
+      ...(Number.isInteger(result.reversed) ? { reversed: result.reversed } : {}),
     };
   }
   if (command === 'area handoff' && Array.isArray(result?.findings)) {

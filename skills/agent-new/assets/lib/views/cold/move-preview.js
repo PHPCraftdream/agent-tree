@@ -1,16 +1,12 @@
 // `move preview <src-address> [new-parent-address] [--json | --output-format json-v2]`: read-only
 // preview of moving a subtree under a new parent (`target` is the NEW PARENT, not a new name:
 // `move preview a/b c` moves `a/b` to `c/b`; with no target the source itself becomes a root).
-// Like `area handoff diagnose` (#44) it is an observation pass: it never creates, renames or
-// deletes anything — no file, lock, `.mutex` or passport write — and reports findings only; the
-// application of the move is #46 and the rollback is #47, neither of which exists yet.
-//
-// Owner-only: the command dies before ANY tree read when the caller is an agent (caller.agent
-// is set from AGENT_TREE_CALLER or the cwd — see foundation/state/caller.js resolveCaller).
-//
-// Privacy: findings carry only addresses, operation IDs, run IDs, session names/backends,
-// portable UUID identities and paths relative to `.agents`. Charter/notes content, brief text
-// and dialog are never read or output.
+// Like `area handoff diagnose` (#44) it is an observation pass: it never creates, renames
+// or deletes anything and reports findings only; the application is `move apply` (#46),
+// which also ships `move rollback` of an uncompleted run (the standalone #47 AREA rollback
+// is unrelated). Owner-only: it dies before ANY tree read for an agent caller. Privacy:
+// findings carry only addresses, operation/run IDs, session names/backends, portable UUID
+// identities and `.agents`-relative paths; no content is read or output.
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { args, die, inSubtree } from '../../foundation/state.js';
@@ -30,9 +26,10 @@ import { cellDir, checkTreeRoot, failRead, handoffMapLinks, manifestStatuses, pa
 const CODES = ['source_missing', 'target_missing', 'target_inside_subtree', 'address_collision',
   'child_limit_exceeded', 'depth_limit_exceeded', 'node_identity_missing', 'node_id_conflict',
   'unsafe_path', 'open_handoff_operation', 'active_run', 'active_lock', 'pending_request',
-  'external_parent_ref', 'external_child_ref', 'contact_ref', 'completed_handoff_link',
+  'external_parent_ref', 'external_child_ref', 'external_contact_ref', 'contact_ref',
+  'completed_handoff_link',
   'handoff_map_link', 'cwd_bound_session', 'rollback_plan'];
-const SEVERITY = { external_parent_ref: 'warn', external_child_ref: 'warn', contact_ref: 'warn',
+const SEVERITY = { external_parent_ref: 'warn', external_child_ref: 'warn', external_contact_ref: 'warn', contact_ref: 'warn',
   completed_handoff_link: 'info', handoff_map_link: 'info', cwd_bound_session: 'warn', rollback_plan: 'info' };
 // Lock rows that block the move, exactly locks-display/core.js's active/suspect set:
 // live, liveness-unknown, session suspected-orphan and the cell git-suspected-orphan
@@ -42,7 +39,7 @@ const ACTIVE_LOCK_STATUSES = ['live', 'unknown', 'suspected-orphan', 'git-suspec
 const TERMINAL = ['complete', 'rejected'];
 const SESSION_NOTE = 'Native backend resume after the move is unsafe: the backend session is bound to the cwd encoded at its start (the old path). Recover only from the cell memory (charter.md, notes, tasks) at the new location; never pass a resume path.';
 const SESSION_CLOSED_NOTE = 'Closed or retired session; recorded for completeness only — there is nothing to resume and the move does not interact with it.';
-const ROLLBACK_NOTE = 'Applying the move (#46) is not implemented yet; the planned rollback (#47) is the reverse re-stitching of this moves map (stable UUID: old -> new), with no guarantees while any open operation above remains unresolved.';
+const ROLLBACK_NOTE = 'The move is applied by `move apply` and reversed, while UNCOMPLETED, by `move rollback` (both #46); this moves map (stable UUID: old -> new) is their plan, with no guarantees while any open operation above remains unresolved.';
 
 function nameOf(address) { return address.split('/').pop(); }
 
@@ -59,6 +56,13 @@ export function cmdMovePreview({ caller } = {}) {
   }
   if (!safeAddress(src) || (target !== null && !safeAddress(target))) die('Invalid move address.', 1);
   checkTreeRoot();
+  return finish(movePreviewScan(src, target));
+}
+
+// The scan itself, a pure read shared with `move apply` (#46), which re-runs it as the
+// freshness/verification pass before any mutation. Returns { src, target, moves,
+// findings } and WRITES NOTHING.
+export function movePreviewScan(src, target) {
   const findings = [];
   // One unsafe path is ONE finding with ONE cause list: several passes (walkMetaSafe,
   // scanCellLinks, handoffMapLinks' owner-map and copy sweeps, the collision/limit
@@ -111,7 +115,11 @@ export function cmdMovePreview({ caller } = {}) {
     return any;
   };
   if (unsafeBoth(src) || (target && unsafeBoth(target))) {
-    return finish({ src, target, moves: [], findings });
+    // Pure return: the scan NEVER prints or exits — all output/emit/die stays in
+    // cmdMovePreview's finish (and move apply's own refusal paths). Without this, an
+    // early unsafe operand inside `move apply`'s verification pass would print preview
+    // text and die(4) mid-apply.
+    return { src, target, moves: [], findings };
   }
   // An UNSAFE passport is never reported as a MISSING one: blocked=true has already
   // pushed its unsafe_path blocker, and source_missing/target_missing fire only on a
@@ -294,8 +302,7 @@ export function cmdMovePreview({ caller } = {}) {
     push('open_handoff_operation', names,
       `Handoff operation is not terminal (status: ${entry.status}); the move would invalidate its sender/recipient addresses.`);
   }
-  // Portable owner maps (notes/area-handoffs/*.md) survive a clean clone even without the
-  // private manifests; every link touching the moved subtree is an informational finding.
+  // Portable owner maps: every link touching the moved subtree is informational.
   for (const map of handoffMapLinks(push, inMove)) {
     const names = { address: map.address, operation_id: map.id,
       ...(map.ref ? { ref: map.ref } : {}), direction: map.direction };
@@ -308,9 +315,7 @@ export function cmdMovePreview({ caller } = {}) {
 
   // --- 6. external links in both directions ----------------------------------
   // Link format (birth/impl.js, area/handoff.js): `parent` is a FULL address; children[]
-  // holds SHORT names expanded as `<passport address>/<name>`. Incoming: a passport
-  // OUTSIDE the subtree can only reach a moved node when its expanded child IS one (its
-  // direct parent's children[] names the moved leaf); its `parent` is a full address.
+  // holds SHORT names expanded as `<passport address>/<name>`.
   for (const address of previewAddresses()) {
     if (inMove(address) || !safeAddress(address)) continue;
     const { meta } = readPassport(push, address); if (!meta) continue;
@@ -322,16 +327,25 @@ export function cmdMovePreview({ caller } = {}) {
       if (typeof child !== 'string' || !safeName(child)) continue;
       const expanded = `${address}/${child}`;
       if (safeAddress(expanded) && inMove(expanded)) {
-        push('external_child_ref', { address, ref: expanded },
-          'A passport outside the moved subtree lists a moved node among its children; the move must rewrite this link.');
+        // The OLD PARENT of src is covered here: its children[] holds the moved leaf's
+        // SHORT name. Since the #46 apply removes exactly that stale entry
+        // (`old_parent_children` step), a short-name row is reported as a removal
+        // obligation; a nonstandard full-address row stays a rewrite obligation.
+        push('external_child_ref', { address, ref: expanded }, child.includes('/')
+          ? 'A passport outside the moved subtree lists a moved node among its children by full address; the move must rewrite this link.'
+          : 'A passport outside the moved subtree lists a moved node among its children by short name; the move removes this stale entry from children[].');
+      }
+    }
+    for (const contact of meta.contacts || []) {
+      if (contact && typeof contact.address === 'string' && safeAddress(contact.address) && inMove(contact.address)) {
+        push('external_contact_ref', { address, ref: contact.address },
+          'A passport outside the moved subtree holds a contact pointing into it; the move must rewrite this contact address.');
       }
     }
   }
   // Outgoing: moved passports pointing at contacts or a parent outside the subtree.
-  // children[] entries are short names of DIRECT children, so they always expand INSIDE
-  // the moved subtree — an entry whose expansion is not an inventory node is a stale
-  // children[] row the move must reconcile, not an external link (no external outgoing
-  // child link exists in the real format).
+  // children[] entries are short names of DIRECT children (always inside the subtree) —
+  // an entry whose expansion is not an inventory node is a stale row to reconcile.
   const inventorySet = new Set(inventory);
   for (const address of inventory) {
     const { meta } = readPassport(push, address); if (!meta) continue;
@@ -415,14 +429,12 @@ export function cmdMovePreview({ caller } = {}) {
 
   // --- 8. rollback plan is pushed UNCONDITIONALLY at the top (see findings setup) ---
 
-  return finish({ src, target, moves, findings });
+  return { src, target, moves, findings };
 }
 
-// Text sections + schema-1 document + the machine outcome. Blockers (error severity) keep the
-// process exit nonzero (4) via die('',4) exactly like diagnose; warn/info findings exit 0.
-// Every finding line appends the finding's applicable identifiers in a fixed order:
-// address, sender, recipient, operation_id, ref, path, run_id (only present fields; no
-// secrets — these are the same allowlisted identity fields the projections carry).
+// Text sections + schema-1 document + the machine outcome. Blockers keep exit 4 via
+// die('',4) exactly like diagnose; warn/info findings exit 0. Each finding line appends
+// the allowlisted identifiers in a fixed order (no secrets).
 function previewLocks(address) {
   try { return lockEntriesReadOnly(address); }
   catch { failRead('session locks', join(passportAt(address), '..', 'locks')); }
@@ -450,7 +462,7 @@ function finish({ src, target, moves, findings }) {
       for (const f of rows) console.log(`  ${f.code} (${f.severity})${findingTags(f)}: ${f.causes?.join(' ') ?? f.detail}`);
     };
     section('Identity', ['node_identity_missing', 'node_id_conflict']);
-    section('Dependencies and links', ['external_parent_ref', 'external_child_ref', 'contact_ref', 'completed_handoff_link', 'handoff_map_link']);
+    section('Dependencies and links', ['external_parent_ref', 'external_child_ref', 'external_contact_ref', 'contact_ref', 'completed_handoff_link', 'handoff_map_link']);
     section('Active calls and open operations', ['active_run', 'active_lock', 'open_handoff_operation', 'pending_request']);
     const sessions = findings.filter((f) => f.code === 'cwd_bound_session');
     if (sessions.length) {
@@ -469,8 +481,8 @@ function finish({ src, target, moves, findings }) {
     // completed_handoff_link, handoff_map_link, closed sessions) are observations, not warnings.
     if (!blockers.length) console.log(`Preview complete, ${findings.filter((f) => f.severity === 'warn').length} warning(s). The move has NOT been applied.`);
   }
-  // The machine outcome carries the target and the full moves map so the json-v2 blocker
-  // projection (result-projections.js machineResult) loses nothing the caller already saw.
+  // The machine outcome carries the target and the moves map so the json-v2 projection
+  // loses nothing the caller already saw.
   const document = { outcome: 'success',
     reason_code: blockers.length ? 'move_preview_blockers_present' : 'move_preview_ok',
     exit_code: blockers.length ? 4 : 0, work_started: false, partial: false, paid_stage: 'not_started',

@@ -203,7 +203,7 @@ test('children[] short names (birth format): outside parent-of-src expands onto 
   const childRefs = withCode(incoming, 'external_child_ref');
   assert.deepEqual(childRefs.map((f) => [f.address, f.ref]), [['home', 'home/box']],
     'the short name expands to the moved address; box/crate stays inside and is never reported');
-  assert.match(childRefs[0].detail, /children; the move must rewrite this link/);
+  assert.match(childRefs[0].detail, /by short name; the move removes this stale entry from children\[\]/);
   assert.equal(incoming.machine.exit_code, 0);
   assert.match(incoming.lines.at(-1), /Preview complete, \d+ warning\(s\)\. The move has NOT been applied\./);
   // A stale children[] row on a MOVED passport: its expansion is NOT an inventory node.

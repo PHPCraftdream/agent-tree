@@ -34,6 +34,7 @@ import { cmdAreaList } from '../lib/lifecycle/area/list.js';
 import { cmdAreaHandoff } from '../lib/lifecycle/area/handoff.js';
 import { cmdHandoffDiagnose } from '../lib/views/cold/diagnose.js';
 import { cmdMovePreview } from '../lib/views/cold/move-preview.js';
+import { cmdMoveApply, cmdMoveRollback } from '../lib/views/cold/move-apply.js';
 import { cmdEvents } from '../lib/events/view.js';
 import { cmdRetire, cmdCompact } from '../lib/lifecycle/session-lifecycle.js';
 import {
@@ -50,6 +51,8 @@ export const defaultDispatchDeps = Object.freeze({
   cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns, cmdEvents, cmdRetire, cmdCompact, cmdMigrate, cmdProfile, cmdSpecialist: specialistSearch,
   cmdHandoffDiagnose,
   cmdMovePreview,
+  cmdMoveApply,
+  cmdMoveRollback,
   writeError: (...parts) => console.error(...parts),
   eventsAppend: appendEvent,
   assertValidName, requireFlagValue, resolveSessionFlag, parseTaskVars,
@@ -103,6 +106,9 @@ export function validateCommandFlags(commandName, subName, parsedArgs, {
     dieFn(`Unknown flag "--json" for "${scope}".`
       + ' Allowed: --reason, --cwd, --agents-root, --output-format. --json is accepted only for "area handoff diagnose".', 1);
   }
+  // #46: `--resume` is a first-class entry of COMMAND_FLAGS.move.apply (verb-scoped flag
+  // table), so the generic unknown-flag check below refuses it on `move preview` and
+  // `move rollback` — no consumption-point special case is needed any more.
   const allowed = [...ownFlags, ...globalFlags];
   const unknown = Object.keys(parsedArgs).filter((key) => key !== '_' && !allowed.includes(key));
   if (unknown.length) {
@@ -340,7 +346,9 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     case 'area': return subName === 'handoff' ? (parsedArgs._[1] === 'diagnose' ? deps.cmdHandoffDiagnose({ caller }) : deps.cmdAreaHandoff({ caller }))
       : subName === 'list' ? deps.cmdAreaList({ caller }) : deps.cmdArea({ caller });
     case 'move': return subName === 'preview' ? deps.cmdMovePreview({ caller })
-      : die('Usage: move preview <src-address> [new-parent-address] [--json]   (preview only; nothing is ever moved by this command)', 1);
+      : subName === 'apply' ? deps.cmdMoveApply({ caller })
+      : subName === 'rollback' ? deps.cmdMoveRollback({ caller })
+      : die('Usage: move preview <src-address> [new-parent-address] [--json]   (preview changes nothing) | move apply <src-address> [new-parent-address] [--json] [--resume] | move rollback <src-address> [--json]   (apply and rollback DO change the tree and are owner-only)', 1);
     case 'locks': return deps.cmdLocks(...scoped);
     case 'retire': return deps.cmdRetire();
     case 'compact': return deps.cmdCompact();
