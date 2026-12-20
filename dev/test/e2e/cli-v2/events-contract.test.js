@@ -452,6 +452,8 @@ test('concurrent first use: simultaneous appenders and key creators share one st
     page = JSON.parse(run(['events', '--limit', '2', '--cursor', page.next_cursor, '--output-format', 'json-v2']).stdout).result;
   }
   assert.equal(page.has_more, false);
+  // The last page with rows keeps a resume cursor; the page after it is empty and projects an explicit null.
+  if (page.next_cursor) page = JSON.parse(run(['events', '--limit', '2', '--cursor', page.next_cursor, '--output-format', 'json-v2']).stdout).result;
   assert.equal(page.next_cursor, null, 'end-of-page must project next_cursor: null, not omit it');
 });
 

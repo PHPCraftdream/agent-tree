@@ -220,7 +220,7 @@ test('safePassport on the pin chain: a symlinked pin passport INSIDE the subtree
   assert.deepEqual(movesOf(run).map((m) => [m.old, m.new]),
     [[SRC, `${TGT}/mover`], [`${K1}/grand`, `${TGT}/mover/kid-one/grand`], [K2, `${TGT}/mover/kid-two`]],
     'the child BEHIND the linked pin passport is still inventoried and mapped');
-  assert.deepEqual(codesOf(run), ['unsafe_path', 'rollback_plan']);
+  assert.deepEqual(codesOf(run), ['unsafe_path', 'external_child_ref', 'rollback_plan']);
 });
 
 test('unsafe ≠ missing, compact: a symlinked SOURCE passport leaf is a blocker, never source_missing', () => {

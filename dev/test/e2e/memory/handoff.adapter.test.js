@@ -64,7 +64,7 @@ function note(path, content) {
 }
 function plan({ id = ID, recipient = CHILD, topic = 'API compatibility', overview = 'Compatibility overview for the specialist.', paths = ['topic.md', 'details.md'], boundaries = ['API behavior only'] } = {}) {
   const texts = {
-    'topic.md': '# Compatibility\n\nSee [details](<details.md#versioning>) and [overview](#local).\n',
+    'topic.md': paths.includes('details.md') ? '# Compatibility\n\nSee [details](<details.md#versioning>) and [overview](#local).\n' : '# Compatibility\n\nSelf-contained note.\n',
     'details.md': '# Versioning\n\nPreserve the stable response shape.\n',
   };
   for (const path of paths) if (texts[path] !== undefined) note(path, texts[path]);
