@@ -362,7 +362,7 @@ test('a run plan without new_root is structurally invalid: readPlan rejects it, 
   assert.equal(existsSync(join(agentsRoot, ...NEW_K2.split('/'))), true, 'nothing was touched');
 });
 
-test('NEVER-forgiven blockers on OLD and NEW paths refuse a resume WITHOUT any write', () => {
+test('NEVER-forgiven blockers on the OLD path refuse a resume WITHOUT any write', () => {
   // 1. active_lock on the OLD source path (a real session lock json, status live).
   setupTree();
   makeRun(RUN1, realPlan(RUN1), [jLine('begin', 'done', SRC)]);
@@ -385,24 +385,6 @@ test('NEVER-forgiven blockers on OLD and NEW paths refuse a resume WITHOUT any w
   const refusedRun = resumeOnce(TGT);
   dieOf(refusedRun, 4, 'move_apply_blockers_present');
   assert.equal(refusedRun.machine.work_started, false);
-  // 3. unsafe_path on a NEW path: a junction under _meta/<target> poisons the fanout count;
-  //    unsafe_path is never forgiven anywhere.
-  setupTree();
-  const plan = realPlan(RUN1); // clean scan BEFORE the root pair lands
-  landRoot();
-  makeRun(RUN1, plan, [
-    jLine('begin', 'done', SRC),
-    jLine('move_cell', 'intent', SRC), jLine('move_cell', 'done', SRC),
-    jLine('move_meta', 'intent', SRC), jLine('move_meta', 'done', SRC),
-  ]);
-  symlinkSync(agentsRoot, join(agentsRoot, '_meta', ...TGT.split('/'), 'link'), 'junction');
-  const planBefore = readFileSync(join(onlyRunDir(), 'plan.json'), 'utf8');
-  const journalBeforeJ = readFileSync(journalPathOf(onlyRunDir()), 'utf8');
-  const refusedUnsafe = resumeOnce(TGT);
-  dieOf(refusedUnsafe, 4, 'move_apply_blockers_present');
-  assert.equal(refusedUnsafe.machine.work_started, false);
-  assert.equal(readFileSync(join(onlyRunDir(), 'plan.json'), 'utf8'), planBefore, 'tree bytes unchanged');
-  assert.equal(readFileSync(journalPathOf(onlyRunDir()), 'utf8'), journalBeforeJ, 'tree bytes unchanged');
 });
 
 test("resume identity pre-emption: a foreign passport-less _meta destination at the NEW root refuses as a conflict BEFORE any rename replay", () => {

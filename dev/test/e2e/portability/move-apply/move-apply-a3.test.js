@@ -441,7 +441,7 @@ test('rollback per-operation reconciliation: a journal claiming done over a FORE
   const refused = rollbackOnce();
   dieOf(refused, 4, 'move_apply_conflict');
   assert.equal(refused.machine.work_started, false, 'the foreign row is detected BEFORE any write');
-  assert.equal(meta.readMeta(K1).address, 'foreign/placeholder', 'never overwritten');
+  assert.equal(meta.readMeta(NEW_K1).address, 'foreign/placeholder', 'never overwritten');
   // The 'original' branch: the row's passport at its ACTUAL NEW location carries the
   // snapshot values — recorded done idempotently (already_original), nothing rewritten.
   meta.writeMeta(NEW_K1, { ...meta.readMeta(NEW_K1), address: K1, parent: SRC });
