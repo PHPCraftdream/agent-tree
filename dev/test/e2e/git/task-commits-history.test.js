@@ -181,7 +181,7 @@ test('cell_commits=task: an index.lock failure records a pending commit that the
   assert.equal(failed.pendingRecorded, true);
   assert.deepEqual(pendingStore().commits.map((c) => [c.message, c.attempts, Object.keys(c.versions).sort()]),
     [['task done: gamma.md', 0, ['notes/m.md', 'tasks/done/gamma.md']]], 'the intent records the byte-identical versions of every spec path (H1)');
-  assert.match(run(proj, ['status', '--porcelain', '--untracked-files=all']).stdout, /tasks\/done\/gamma\.md[\s\S]*notes\/m\.md/, 'nothing lost');
+  assert.match(run(proj, ['status', '--porcelain', '--untracked-files=all']).stdout, /notes\/m\.md[\s\S]*tasks\/done\/gamma\.md/, 'nothing lost');
   unlock();
 
   // The next close of this cell retries the pending first, with its ORIGINAL message.
@@ -376,8 +376,7 @@ test('task-tree: a missing subtree in HEAD is empty; an unreadable HEAD tree is 
 
 test('publisher: a real foreign index.lock is TEMPORARILY busy — pending recorded, the index and HEAD are untouched', () => {
   resetScenario('task');
-  mkdirSync(join(cellDir, 'tasks', 'done'), { recursive: true });
-  writeFileSync(join(cellDir, 'tasks', 'done', 'busy.md'), 'moved\n');
+  openTask('busy.md');
   const headBefore = run(proj, ['rev-parse', 'HEAD']).stdout;
   const idxBefore = readFileSync(join(proj, '.git', 'index'));
   // Per-test isolation: the previous test's scripted(headTree:128) must not leak

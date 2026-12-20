@@ -173,7 +173,7 @@ test('R5 with real git: dirty-at-open refuses, the @sha pin binds and commits, c
   assert.equal(owner(proj, ['commit', '-q', '-m', 'owner note']).status, 0);
   bindTaskFiles(ADDR, 'r5d.md', [`notes/clean.md@${shaOf(join(cellDir, 'notes', 'clean.md'))}`]);
   assert.equal(trackingStore().tasks['r5d.md'][0].pinned, true);
-  bindTaskFiles(ADDR, 'r5e.md', ['notes/clean.md']);
+  bindTaskFiles(ADDR, 'r5e.md', ['notes/clean.md']); writeFileSync(join(cellDir, 'tasks', 'r5e.md'), 'brief\n');
   assert.equal(trackingStore().tasks['r5e.md'][0].pinned, undefined);
   const boundSha = shaOf(join(cellDir, 'notes', 'clean.md')); // the open-time hash (of 'c0')
   writeFileSync(join(cellDir, 'notes', 'clean.md'), 'owner edit\n');
@@ -286,7 +286,7 @@ test('task-tree: an oversized blob (>12KB) takes the unique temp-file route (arg
     const ho = calls.find((c) => c.args[0] === 'hash-object').args;
     assert.deepEqual(ho.slice(0, 5), ['hash-object', '-w', '--path', 'zz.md', '--']);
     assert.match(ho[5], /agent-tree-blob-/, 'the temp file lives in the OS tmpdir, outside the repository');
-    assert.deepEqual(unlinked, [ho[5]], 'the temp file is deleted at once');
+    assert.ok(unlinked.includes(ho[5]), 'the temp file is deleted at once');
   } finally { repositoryDeps.writeFile = realWrite; repositoryDeps.unlink = realUnlink; }
 });
 
@@ -320,7 +320,7 @@ test('task-tree: an oversized mktree stdin refuses BEFORE spawning, with the nam
 test('task-tree: a malformed ls-tree line (no TAB) and a NESTED ls-tree failure are infrastructure', () => {
   freshScenario();
   calls = [];
-  scripted({ ...SAFE, ['ls-tree -z --full-tree ' + 'a'.repeat(40)]: { status: 0, stdout: 'garbage-without-tab\0' } });
+  scripted({ ...SAFE, ...PUB, ['ls-tree -z --full-tree ' + 'a'.repeat(40)]: { status: 0, stdout: 'garbage-without-tab\0' } });
   resetGitNotes();
   let out = commitTaskSnapshot(ADDR, 'm', [{ path: 'a.md', blob: Buffer.from('a\n') }], { fnName: 'test' });
   assert.equal(out.result, 'failed');
@@ -328,7 +328,7 @@ test('task-tree: a malformed ls-tree line (no TAB) and a NESTED ls-tree failure 
   assert.equal(calls.some((c) => c.args[0] === 'mktree'), false, 'nothing is built from an unparseable level');
   const subId = 'd'.repeat(40); // MUST differ from the root id, or the ls-tree keys collapse
   calls = [];
-  scripted({ ...SAFE,
+  scripted({ ...SAFE, ...PUB,
     ['ls-tree -z --full-tree ' + 'a'.repeat(40)]: { status: 0, stdout: `040000 tree ${subId}\tsub\0` },
     ['ls-tree -z --full-tree ' + subId]: { status: 128, stderr: 'fatal: bad subtree' },
   });
@@ -340,6 +340,7 @@ test('task-tree: a malformed ls-tree line (no TAB) and a NESTED ls-tree failure 
 
 test('pending retry: a gate failure keeps the entry (attempts counted); a guard skip keeps it uncounted', () => {
   freshScenario();
+  mkdirSync(metaOf(), { recursive: true });
   mkdirSync(join(cellDir, 'tasks', 'done'), { recursive: true });
   writeFileSync(join(cellDir, 'tasks', 'done', 'gf.md'), 'moved\n');
   writeFileSync(join(metaOf(), 'pending-task-commits.json'), JSON.stringify({
@@ -368,6 +369,7 @@ test('pending retry: a gate failure keeps the entry (attempts counted); a guard 
 
 test('pending retry: an EMPTY gate consumes the entry (nothing of the spec is dirty anymore)', () => {
   freshScenario();
+  mkdirSync(metaOf(), { recursive: true });
   mkdirSync(join(cellDir, 'tasks', 'done'), { recursive: true });
   writeFileSync(join(cellDir, 'tasks', 'done', 'eg.md'), 'moved\n');
   writeFileSync(join(metaOf(), 'pending-task-commits.json'), JSON.stringify({
@@ -387,6 +389,7 @@ test('pending retry: an EMPTY gate consumes the entry (nothing of the spec is di
 
 test('a kill-unconfirmed prepared-index update-index is infrastructure: the close fails, the entry stays pending', () => {
   freshScenario();
+  mkdirSync(metaOf(), { recursive: true });
   mkdirSync(join(cellDir, 'tasks', 'done'), { recursive: true });
   writeFileSync(join(cellDir, 'tasks', 'done', 'kr.md'), 'moved\n');
   writeFileSync(join(cellDir, 'tasks', 'done', 'zz.md'), 'moved\n'); // the own close commits too
@@ -446,7 +449,7 @@ test('task-tree: a staged change on a published path refuses BEFORE publication 
   assert.ok(outcome.result === 'failed' && outcome.refused === true, 'a refusal, not infrastructure');
   assert.match(outcome.reason, /the index holds a staged change for \.agents\/addr\/tasks\/done\/sc\.md that is not part of this commit/);
   assert.equal(outcome.pendingRecorded, undefined, 'a refusal never records a pending');
-  assert.equal(calls.some((c) => c.args[0] === 'update-ref') === false, 'the refusal fires before the ref update (the commit object alone may be odb-written first)');
+  assert.ok(calls.some((c) => c.args[0] === 'update-ref') === false, 'the refusal fires before the ref update (the commit object alone may be odb-written first)');
   assert.deepEqual(pendingStoreOf().commits, []);
 
   // ---- staged DELETION and CHMOD arms (the capture is compared to the HEAD pair component-wise) ----

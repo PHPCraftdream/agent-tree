@@ -478,7 +478,7 @@ test('task done: an unconfirmed kill AFTER the pending intent write keeps the en
   setCmd(['done', addr, 'zz-pk.md']);
   const { err } = capture(() => display.cmdTask());
   assert.equal(err.some((l) => /NOT committed \(.*\) — the change stays uncommitted on disk; the next task close of this cell retries it/.test(l)), true,
-    'the intent was already written, so the retry clause prints (not the no-intent wording)');
+    'the intent was already written, so the retry clause prints (not the no-intent wording) ' + JSON.stringify(err));
   assert.equal(err.some((l) => /no retry intent could be recorded/.test(l)), false);
   assert.deepEqual(pendingStore(addr).commits, [{ message: 'task done: zz-pk.md', spec: ['tasks/done/zz-pk.md'], attempts: 0,
     versions: { 'tasks/done/zz-pk.md': shaOf(join(agents, addr, 'tasks', 'done', 'zz-pk.md')) } }],

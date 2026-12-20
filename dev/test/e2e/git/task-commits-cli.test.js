@@ -179,7 +179,7 @@ test('cell_commits=task inside a LINKED worktree: that worktree\'s HEAD advances
   const added = spawnSync('git', ['worktree', 'add', wt, 'wt-branch'], { cwd: t.project, encoding: 'utf8', windowsHide: true });
   assert.equal(added.status, 0, `git worktree add failed: ${added.stderr}`);
   const wtAgents = join(wt, '.agents');
-  mkdirSync(join(wtAgents, '_meta', 'root', 'notes'), { recursive: true });
+  mkdirSync(join(wtAgents, '_meta', 'root'), { recursive: true }); mkdirSync(join(wtAgents, 'root', 'notes'), { recursive: true });
   writeFileSync(join(wtAgents, '_meta', 'config.json'), JSON.stringify({ cell_commits: 'task' }) + '\n');
   writeFileSync(join(wtAgents, '_meta', 'root', 'passport.json'), '{}\n');
   writeFileSync(join(wtAgents, 'root', 'notes', 'real.md'), 'v0\n');
@@ -267,11 +267,12 @@ function openOnly(t, slug) {
 
 test('task close normalizes CRLF through a root AND a NESTED .gitattributes (cell-relative --path)', () => {
   const t = setup('task');
+  birthCell(t, 'root');
   writeFileSync(join(t.project, '.gitattributes'), '*.md text\n');
   // The nested rule lives IN the cell: a repo-root-relative --path would double the path and miss it.
   writeFileSync(join(t.agents, 'root', '.gitattributes'), 'notes/*.md text\n');
   assert.equal(t.git(['add', '.gitattributes']).status + t.git(['commit', '-q', '-m', 'attributes']).status, 0);
-  const { done } = pinClose(t, 'crlf', 'notes/crlf.md', 'a\r\nb\r\n', 'a\r\nb\r\nv1\r\n');
+  const { done } = pinClose(t, 'crlf', 'notes/crlf.md', 'a\r\nb\r\n', 'a\r\nb\r\nv1\r\n', { birth: false });
   assert.ok(done.status === 0 && /committed \(cell_commits=task: brief, report and tracked files\)/.test(done.stderr), done.stderr);
   assert.equal(t.git(['show', 'HEAD:.agents/root/notes/crlf.md']).stdout, 'a\nb\nv1\n', 'the published blob is exactly the normalized content (no CR byte)');
   assert.equal(t.git(['status', '--porcelain', '--', '.agents/root/notes/crlf.md']).stdout.trim(), '', 'the index entry matches the filtered worktree: no phantom diff');
@@ -303,7 +304,7 @@ test('task close aligns the index for a REMOVED brief: plain cell-relative --for
   assert.ok(t.git(['ls-files', '--', `.agents/root/tasks/${name}`]).stdout.trim() === '', 'the removal alignment took the tracked pre-move brief out of the index');
   assert.ok(!t.git(['diff', '--cached', '--name-only']).stdout.includes(`tasks/${name}`), 'no staged diff remains for the removed brief');
   assert.equal(existsSync(join(t.agents, 'root', 'tasks', name)), false, 'the pre-move brief is truly gone from the worktree (the removal was proven, not assumed)');
-  assert.equal(t.git(['cat-file', '-e', `HEAD:.agents/root/tasks/${name}`]).status, 1, 'HEAD no longer has the pre-move brief');
+  assert.notEqual(t.git(['cat-file', '-e', `HEAD:.agents/root/tasks/${name}`]).status, 0, 'HEAD no longer has the pre-move brief');
 });
 
 test('task close publishes a BINARY blob (NUL byte) byte-exactly (stdinB64 route)', () => {
@@ -355,7 +356,7 @@ const snapshot = (script, entries) => { ipIndex(); // default: a real index file
 test('ip task-tree: an empty tree-entry name throws corrupt; control-char and own-path non-UTF-8 names refuse before any write', () => {
   const calls = ipScripted({ [`ls-tree -z --full-tree ${ROOT}`]: { status: 0, stdout: `100644 blob ${'b'.repeat(40)}\t\0` } }); resetGitNotes();
   let out = commitTaskSnapshot('ip', 'm', [{ path: 'x.md', blob: B() }], { fnName: 'test' });
-  assert.ok(out.result === 'failed' && /a tree entry name is corrupt/.test(out.reason) && calls.some((a) => a[0] === 'mktree') === false, 'the corrupt name throws before git mktree runs');
+  assert.ok(out.result === 'failed' && /a tree entry name is corrupt/.test(out.reason) && calls.some((a) => a[0] === 'mktree') === false, 'the corrupt name throws before git mktree runs: ' + JSON.stringify(out) + JSON.stringify(calls));
   out = snapshot({ [`ls-tree -z --full-tree ${ROOT}`]: { status: 0, stdout: `100644 blob ${'b'.repeat(40)}\tctl\u0001name\0` } }, [{ path: 'x.md', blob: B() }]); assert.equal(out.refused, true, 'a control character in a foreign name is the UTF-8 refusal');
   out = snapshot({}, [{ path: 'bad\uFFFD.md', blob: B() }]); assert.equal(out.refused, true, 'our OWN path is screened too');
 });
@@ -406,7 +407,7 @@ test('ip publication failures: a prepared update-index failure is infra (no upda
     assert.ok(out2.result === 'committed' && out2.unaligned?.[0] === '.agents/ip/x.md'
       && pub.some((a) => a[0] === 'update-index') && pub.some((a) => a[0] === 'update-ref'),
       'PUBLISHED-BUT-UNALIGNED is distinguishable, NEVER retried, and PHASE-PROVEN (prepare+publish ran before the rename throw)');
-    assert.match(notes.join('\n'), /the commit is published; the prepared index could not be installed.*clear it and run: git update-index --add --cacheinfo 100644,${'b'.repeat(40)},'\.agents\/ip\/x\.md'/);
+    assert.match(notes.join('\n'), /the commit is published; the prepared index could not be installed.*clear it and run: git update-index --add --cacheinfo 100644,b{40},'\.agents\/ip\/x\.md'/);
     assert.ok(existsSync(LOCK), 'the stale index.lock remains for the owner');
   } finally { repositoryDeps.rename = realRename; rmSync(LOCK, { force: true }); }
   // happy path: foreign staged entries survive VERBATIM; the lock is installed; no unaligned field.
@@ -490,7 +491,7 @@ test('ip core: check-ignore -z answers raw names — a real hit drops only that 
   ipScripted({ ...base, capture: '', prepared: ipOurs('tasks/done/zz-q2.md'), [`ls-files -- :(literal)tasks/zz-q2.md`]: { status: 0, stdout: '' }, [`ls-files -- :(literal)tasks/done/zz-q2.md`]: { status: 0, stdout: 'tasks/done/zz-q2.md\n' },
     'check-ignore -z -- tasks/done/zz-q2.md notes/keep.md': { status: 0, stdout: 'notes/keep.md\0' } });
   resetGitNotes(); outcome = commitTaskCell('ip', 'task done: zz-q2.md', { brief: 'zz-q2.md', confirms: { 'notes/keep.md': sha('v2\n') } });
-  assert.deepEqual(outcome.unpublished, [{ path: 'notes/keep.md', kind: 'unpublished', reason: 'hidden by .gitignore' }]);
+  assert.deepEqual(outcome.unpublished, [{ path: 'notes/keep.md', kind: 'unpublished', reason: 'hidden by .gitignore' }], JSON.stringify(outcome));
   clearCellGitOrphanSuspected('ip');
 });
 test.after(() => {

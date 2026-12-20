@@ -183,7 +183,7 @@ test('H7: a retained UNCONFIRMED entry never prunes and never blocks another tas
   });
   resetGitNotes();
   let outcome;
-  const { err: notes } = capture(() => { outcome = commitTaskCell(addr, 'task done: zz-nb.md', { brief: 'zz-nb.md', confirms: { 'notes/nb.md': shaOf(join(dir, 'notes', 'nb.md')) } }); });
+  const notes = capture(() => { outcome = commitTaskCell(addr, 'task done: zz-nb.md', { brief: 'zz-nb.md', confirms: { 'notes/nb.md': shaOf(join(dir, 'notes', 'nb.md')) } }); });
   assert.deepEqual(outcome.ambiguous, [], 'the retained unconfirmed entry is NOT a co-tracker');
   assert.equal(outcome.trackedCommitted, 1);
   assert.doesNotMatch(notes.join('\n'), /stale tracking binding for "noblock": tasks\/zz-w\.md/, 'never pruned');
@@ -211,7 +211,7 @@ test('task done with a kill-unconfirmed failure prints the no-retry wording', ()
   stdinBody = 'report k';
   setCmd(['done', addr, 'zz-k.md']);
   const err = capture(() => display.cmdTask());
-  assert.equal(err.some((l) => /NOT committed \(.*\) — not recorded for retry; the data stays uncommitted — commit by hand/.test(l)), true);
+  assert.equal(err.some((l) => /NOT committed \(.*\) — not recorded for retry; the data stays uncommitted — commit by hand/.test(l)), true, JSON.stringify(err));
   assert.equal(err.some((l) => /the next task close of this cell retries it/.test(l)), false,
     'without a pending entry the retry promise is never printed');
   clearCellGitOrphanSuspected(addr);
@@ -395,7 +395,7 @@ test('gate: an UNBORN HEAD is not gated — the publisher refuses it cleanly, wi
     'the intent written before the attempt is removed on the refusal');
   // Through the CLI surface: the unborn refusal prints the unborn-specific NOT
   // committed line (the data stays uncommitted until the owner's first commit).
-  writeFileSync(join(dir, 'tasks', 'zz-un.md'), 'open again\n');
+  rmSync(join(dir, 'tasks', 'done', 'zz-un.md')); writeFileSync(join(dir, 'tasks', 'zz-un.md'), 'open again\n');
   scripted({ ...SAFE,
     'ls-files -- :(literal)tasks/zz-un.md': { status: 0, stdout: '' }, 'ls-files -- :(literal)tasks/done/zz-un.md': { status: 0, stdout: '' },
     verifyHead: { status: 1 },
@@ -420,7 +420,7 @@ test('drift: bytes changed between screening and PUBLICATION refuse the close �
   scripted({ ...script, diff: { status: 1 } });
   resetGitNotes();
   let outcome;
-  const { err: notes } = capture(() => { outcome = commitTaskCell(addr, 'task done: zz-cf.md', { brief: 'zz-cf.md', confirms: { 'notes/c.md': sha } }); });
+  const notes = capture(() => { outcome = commitTaskCell(addr, 'task done: zz-cf.md', { brief: 'zz-cf.md', confirms: { 'notes/c.md': sha } }); });
   repositoryDeps.readFile = realRead; // restore
   assert.equal(outcome.result, 'failed');
   assert.equal(outcome.refused, true);
@@ -487,7 +487,7 @@ test('drift: a retried pending whose publication bytes no longer match the inten
   });
   resetGitNotes();
   let outcome;
-  const { err: notes } = capture(() => { outcome = commitTaskCell(addr, 'task done: x.md', { brief: 'x.md' }); });
+  const notes = capture(() => { outcome = commitTaskCell(addr, 'task done: x.md', { brief: 'x.md' }); });
   repositoryDeps.readFile = realRead; // restore
   assert.equal(outcome.retried, 0, 'the drifted entry is dropped, not published');
   assert.equal(outcome.expiredPending, 1);

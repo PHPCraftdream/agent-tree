@@ -441,7 +441,7 @@ test('task done: an UNCONFIRMED kill at update-ref is UNDETERMINED — no pendin
     capture: '', prepared: `100644 ${'b'.repeat(40)} 0\t.agents/${addr}/tasks/done/zz-rk.md\0`, 'update-index': { status: 0 }, 'update-ref': { killConfirmed: false, stderr: 'taskkill refused' } }); // the publication outcome is UNKNOWN
   resetGitNotes(); stdinBody = 'report rk'; setCmd(['done', addr, 'zz-rk.md']);
   const { err } = capture(() => display.cmdTask());
-  assert.equal(err.some((l) => /publication unknown \(the update-ref outcome is unknown.*\) — not recorded for retry; inspect HEAD/.test(l)), true, 'an UNDETERMINED publication never promises a retry');
+  assert.equal(err.some((l) => /publication unknown \(the update-ref outcome is unknown.*\) — not recorded for retry; inspect HEAD/.test(l)), true, 'an UNDETERMINED publication never promises a retry ' + JSON.stringify(err));
   assert.deepEqual(pendingStore(addr).commits, [], 'no pending is kept for an unknown outcome');
   clearCellGitOrphanSuspected(addr);
 });
