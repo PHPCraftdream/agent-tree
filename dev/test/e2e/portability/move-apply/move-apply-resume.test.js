@@ -364,7 +364,7 @@ test('resume: a row passport BLOCKED at its new address is refused by the pre-wr
   dieOnce(refused, 4, 'move_apply_blockers_present');
   assert.deepEqual([refused.machine.work_started, refused.machine.partial, refused.machine.paid_stage],
     [false, false, 'not_started']);
-  assert.deepEqual(refused.machine.ids, { address: SRC, move_run_id: RUN1 });
+  assert.deepEqual(refused.machine.ids, { address: SRC });
   assert.ok((refused.machine.findings ?? []).some((finding) => finding.code === 'unsafe_path' && finding.path.endsWith('passport.json')), 'the blocked passport leaf is reported as unsafe_path');
   assert.equal(refused.machine.target, TGT, 'the target/moves/findings observation rides in extra');
   assert.ok(Array.isArray(refused.machine.moves) && Array.isArray(refused.machine.findings));

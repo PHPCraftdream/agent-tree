@@ -372,7 +372,7 @@ test('limits: birth-equivalent fanout at the target, pin gluing (src, src/rest),
   // A top-level source moved to the root is the no-op case: nothing but the plan.
   const atRoot = moveOnce({ args: ['preview', SRC] });
   assert.equal(atRoot.error, null);
-  expectMoves(atRoot, [[SRC, 'mover'], [K1, 'mover/kid-one'], [K2, 'mover/kid-two']]);
+  expectMoves(atRoot, [[SRC, 'mover'], [K1, 'mover/kid-one'], [`${K1}/grand`, 'mover/kid-one/grand'], [K2, 'mover/kid-two']]);
   assert.deepEqual(codesOf(atRoot), ['rollback_plan'], 'mover is already at the root: a no-op, no limit findings');
 });
 

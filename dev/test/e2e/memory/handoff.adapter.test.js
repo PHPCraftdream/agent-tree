@@ -167,7 +167,7 @@ test('cmdAreaHandoff routes status, accept, reject and finalize through the shar
 });
 
 test('cmdDelegateAreaHandoff snapshots notes, records the pending request and publishes no child', () => {
-  setupParties();
+  setupParties(); writeFileSync(join(agentsRoot, LEAD, 'notes', 'topic.md'), '# Compatibility\n\nSelf-contained note.\n');
   meta.writeConfig({ depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' });
   plan();
   // Same registry-level stub family as installSafeStubs: the command inherits the requester's
@@ -369,7 +369,7 @@ test('cmdDelegateAreaHandoff refuses a cross-tree recipient without publishing s
 });
 
 test('cmdDelegateAreaHandoff refuses a destination reserved by another operation without publishing a manifest, and exact same-ID retries stay idempotent', () => {
-  setupParties();
+  setupParties(); writeFileSync(join(agentsRoot, LEAD, 'notes', 'topic.md'), '# Compatibility\n\nSelf-contained note.\n');
   meta.writeConfig({ depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' });
   plan();
   const FAKE_POLICY_CONFLICT = ['agent_engine', 'agent_push', 'initiative'];

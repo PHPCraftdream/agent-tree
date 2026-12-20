@@ -408,7 +408,7 @@ test('concurrent first use: simultaneous appenders and key creators share one st
 
   const children = [];
   for (let i = 0; i < WORKERS; i++) {
-    children.push({ id: `c-${i}`, child: spawn(process.execPath, [scriptPath, `c-${i}`], { stdio: ['ignore', 'pipe', 'pipe'] }) });
+    children.push({ id: `${i + 1}-${i + 1}`, child: spawn(process.execPath, [scriptPath, `${i + 1}-${i + 1}`], { stdio: ["ignore", "pipe", "pipe"] }) });
   }
   mkdirSync(meta, { recursive: true });
   writeFileSync(goPath, 'go\n'); // release the barrier: all workers race at once
@@ -435,7 +435,7 @@ test('concurrent first use: simultaneous appenders and key creators share one st
   // Every event is present, exactly once, with the bounded status — no lost
   // or duplicated update from the concurrent appends.
   const doc = JSON.parse(run(['events', '--limit', '100', '--output-format', 'json-v2']).stdout);
-  const rows = doc.result.events.filter((e) => e.kind === 'run_started' && e.agent === 'root' && /^c-\d+$/.test(e.run));
+  const rows = doc.result.events.filter((e) => e.kind === 'run_started' && e.agent === 'root' && /^\d+-\d+$/.test(e.run));
   assert.deepEqual(rows.map((e) => e.run).sort(), children.map(({ id }) => id).sort(), 'a concurrent append was lost or duplicated');
   assert.equal(new Set(rows.map((e) => e.id)).size, WORKERS, 'duplicate event ids across concurrent appends');
   assert.ok(rows.every((e) => e.status === 'started' && Object.keys(e).length <= 7));

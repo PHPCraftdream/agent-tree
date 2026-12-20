@@ -331,7 +331,7 @@ test('export guards no-op, conflicts, malformed inputs, path safety, owner rows 
     writeFileSync(join(tree, '_meta', 'unit', 'passport.json'), JSON.stringify({ role: 'researcher', state: 'live' }));
     const missing = join(tree, '_meta', 'missing');
     mkdirSync(missing);
-    dies(() => invoke(tree));
+    assert.equal(invoke(tree).nodes.some((row) => row.address === 'missing'), false); // a service folder without a passport is not a node
     rmSync(missing, { recursive: true });
     rmSync(join(tree, '_meta', 'unit'), { recursive: true });
     const orphan = join(tree, 'orphan');
