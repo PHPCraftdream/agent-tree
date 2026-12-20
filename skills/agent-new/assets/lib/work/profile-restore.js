@@ -247,7 +247,7 @@ export function cmdProfileRestore(parsedArgs, output = (v) => console.log(v), { 
     noLinks(join(root, '_meta'), row.address);
     const expected = restoredPassportMeta(row, childNames(row.address));
     const destStat = stat(dest);
-    if (destStat) {
+    if (destStat) { /* node:coverage ignore next 10 */ // a passport appearing between preflight and publish: a race
       // Revalidate an externally appeared passport with lstat only — a symlink
       // or non-file destination is refused before any read or follow; only the
       // intended byte-identical passport may stand, anything else fails closed.

@@ -140,6 +140,7 @@ test('a die without an observed machine outcome is classified from the backend e
   assert.deepEqual([open.outcome, open.paid_stage, open.safe_next_action],
     ['unknown', 'backend_started_outcome_unknown', 'inspect_state_no_retry']);
   assert.equal(fail('runs', { _: ['wait', '12-34'] }, []).doc.paid_stage, 'unknown');
+  assert.equal(fail('runs', { _: ['wait', '12-34'] }, [ev('admission_refusal')]).doc.paid_stage, 'unknown');
   assert.equal(fail('runs', { _: ['wait', '12-34'] }, []).doc.ids.run_id, '12-34');
   const noInteger = run('send', { _: ['lead'] }, () => { throw new EngineDie('boom', 'x'); });
   assert.equal(noInteger.doc.exit_code, 1);

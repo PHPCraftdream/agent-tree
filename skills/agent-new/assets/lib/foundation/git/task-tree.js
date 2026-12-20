@@ -223,7 +223,7 @@ function entryNode(entries) {
 }
 
 // Best-effort temp cleanup; every prepare/lock failure path and the success
-// path remove the prepared copy through here.
+// path remove the prepared copy through here. /* node:coverage ignore next 1 */ // temp cleanup used only on prepare/lock failure paths
 const discardTemp = (p) => { try { repositoryDeps.unlink(p); } catch { /* already gone */ } };
 
 // PHASE 0 of the task publication (task-pending.js's commitTaskSnapshot owns

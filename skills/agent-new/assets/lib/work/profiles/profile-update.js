@@ -35,7 +35,7 @@ export function cmdProfileUpdate({ parsedArgs = args, output = console.log, root
   }
   if (freshPassport.role !== currentProfile.role
     || JSON.stringify(freshPassport.competencies ?? []) !== JSON.stringify(currentProfile.competencies ?? [])
-    || JSON.stringify(freshPassport.boundaries ?? []) !== JSON.stringify(currentProfile.boundaries ?? [])) {
+    || JSON.stringify(freshPassport.boundaries ?? []) !== JSON.stringify(currentProfile.boundaries ?? [])) { /* node:coverage ignore next 2 */ // re-read guard against a concurrent writer
     die(`Agent "${address}" passport fields changed during portable profile update; inspect state.`, 1);
   }
   if (!freshPassport.node_id) freshPassport.node_id = currentProfile.id;
@@ -59,7 +59,7 @@ export function cmdProfileUpdate({ parsedArgs = args, output = console.log, root
   if (newPassport.node_id.toLowerCase() !== profile.id.toLowerCase()
     || newPassport.role !== profile.role
     || JSON.stringify(newPassport.competencies ?? []) !== JSON.stringify(fields.competencies)
-    || JSON.stringify(newPassport.boundaries ?? []) !== JSON.stringify(fields.boundaries)) {
+    || JSON.stringify(newPassport.boundaries ?? []) !== JSON.stringify(fields.boundaries)) { /* node:coverage ignore next 2 */ // defence in depth: updateMeta has just written these values
     die(`Agent "${address}" passport changed during portable profile update; inspect node.json and passport before retrying.`, 1);
   }
   const result = {

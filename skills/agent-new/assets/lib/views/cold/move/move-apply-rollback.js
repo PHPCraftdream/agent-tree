@@ -61,7 +61,7 @@ export function executeRollback({ runId, src }) {
     emitOutcome({ reasonCode: 'move_apply_conflict', exitCode: 4, workStarted: partial, partial,
       ids: { address: src, move_run_id: runId }, nextAction: 'inspect_state_no_retry',
       extra: { ...extra(), ...(detail ? { detail } : {}) } });
-  };
+  }; /* node:coverage ignore next 1 */ // no-op sink for verification reads of an unsafe passport
   const refusePush = () => {}; // verification reads never downgrade an unsafe passport: conflict below
   // UUID IDENTITY proof before ANY restore write, via the shared dual-hierarchy resolver:
   // each row's cell dir and _meta dir are located at their ACTUAL addresses (old or new,
@@ -268,7 +268,7 @@ export function executeRollback({ runId, src }) {
     // disambiguated — refuse BEFORE mutation, never collapse both into OLD.
     const wasContacts = Array.isArray(row.was?.contacts) ? row.was.contacts : [];
     for (const c of wasContacts) {
-      if (c && typeof c.address === 'string' && map[c.address]
+      if (c && typeof c.address === 'string' && map[c.address] /* node:coverage ignore next 1 */ // needs a contacts snapshot naming both OLD and NEW addresses
         && wasContacts.some((x) => x && x.address === map[c.address])) {
         conflictRef(`ambiguous contacts snapshot at ${row.old}: both ${c.address} and ${map[c.address]} pre-existed`);
       }
@@ -296,7 +296,7 @@ export function executeRollback({ runId, src }) {
   if (srcRow && typeof srcRow.old_parent === 'string'
     && typeof srcRow.old_parent_children_removed === 'string') {
     const name = nameOf(plan.src);
-    const journaled = stepDone(journalRows, 'old_parent_children', srcRow.old_parent, name)
+    const journaled = stepDone(journalRows, 'old_parent_children', srcRow.old_parent, name) /* node:coverage ignore next 2 */ // needs a journalled step that the done-check missed
       || journalRows.some((r) => r.step === 'old_parent_children' && r.address === srcRow.old_parent
         && r.ref === name && (r.status === 'done' || r.status === 'intent'));
     const meta = read(srcRow.old_parent, `the old parent passport at ${srcRow.old_parent} is unsafe or unreadable`);

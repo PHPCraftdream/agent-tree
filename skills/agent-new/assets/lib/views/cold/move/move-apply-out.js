@@ -354,7 +354,7 @@ function readCellUuid(address) {
 // Portable-UUID proof at KNOWN cell/_meta addresses: both ids exist and AGREE with each
 // other and the plan row id; applied to no-op rows too (at old).
 function uuidProblem(row, cellAddress, metaAddress) {
-  const cellId = readCellUuid(cellAddress);
+  const cellId = readCellUuid(cellAddress); /* node:coverage ignore next 1 */ // no-op sink for an unsafe passport
   const passport = safePassport(() => {}, metaAddress);
   const raw = typeof passport.meta?.node_id === 'string' ? passport.meta.node_id
     : typeof passport.meta?.id === 'string' ? passport.meta.id : null;

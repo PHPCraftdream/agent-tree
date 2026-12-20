@@ -67,3 +67,9 @@ test('a recipient outside the tree is linked by agent address instead of a relat
   assert.equal(existsSync(mapOf(stored)), true);
   assert.match(readFileSync(mapOf(stored), 'utf8'), /\(agent:\.\.\/outside\/spec\)/);
 });
+
+test('reserved URL characters in a recipient are percent-encoded in the owner-map link', () => {
+  const stored = { ...STORED, operation_id: '90000000-0000-4000-8000-000000000003', recipient: "lead/a(b)'c!*" };
+  publishOwnerMap(stored);
+  assert.match(readFileSync(mapOf(stored), 'utf8'), /a%28b%29%27c%21%2A\/notes\/\.handoff\//);
+});

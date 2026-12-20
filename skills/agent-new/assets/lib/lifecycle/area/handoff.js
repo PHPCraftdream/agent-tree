@@ -228,7 +228,7 @@ export function stateOf(stored) {
   }
   return { ...stored, status, receipt, progress: Object.fromEntries(Object.entries(phases).map(([key, value]) => [key, !!value])) };
 }
-function publishExclusive(path, value, label, before = () => {}) {
+function publishExclusive(path, value, label, before) {
   if (stat(path)) invalid(`${label} already exists; refusing to replace it.`);
   const temp = `${path}.${randomUUID()}.tmp`;
   let owned = false;

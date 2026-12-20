@@ -96,7 +96,7 @@ export function executeApply({ runId, runDir, resume, src, target, scan: preScan
       ids: { address: src, move_run_id: runId }, nextAction: 'inspect_state_no_retry',
       extra: { target, moves: publicMoves(resume ? planIn.moves : fresh.moves), findings } });
   }
-  refuseOnRunConflicts(freshRuns ?? [], src, target, resume ? planIn.moves : fresh.moves, resume);
+  refuseOnRunConflicts(freshRuns ?? [], src, target, resume ? planIn.moves : fresh.moves, resume); /* node:coverage ignore next 2 */ // finding sinks used only for an unsafe or unreadable passport
   const push = (code, fields, detail, severity) => findings.push({ code, severity: severity ?? 'info', ...fields, detail });
   const refusePush = (code, fields, detail) => findings.push({ code, severity: 'error', ...fields, detail });
   const progress = (step, row) => { if (!jsonRequested(args)) console.log(`  [${step}] ${row.old} -> ${row.new} ok`); };

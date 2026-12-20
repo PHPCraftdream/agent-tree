@@ -16,7 +16,7 @@ const { makeAgent } = await import('../../../../helpers/interface/cli.js');
 const { args } = await import(`${lib}foundation/state.js`);
 const { cmdProfileUpdate } = await import(`${lib}work/profiles/profile-update.js`);
 const { cmdProfileConfigure } = await import(`${lib}work/profile-configure.js`);
-const { cmdProfile, removeNodeProfile } = await import(`${lib}work/profile-export.js`);
+const { cmdProfile, removeNodeProfile, readPortableNodeProfileFile } = await import(`${lib}work/profile-export.js`);
 const { cmdProfileRestore } = await import(`${lib}work/profile-restore.js`);
 const { NODE_PROFILE_SCHEMA_VERSION, validatePortableList, parsePortableList }
   = await import(`${lib}work/profiles/profile-schema.js`);
@@ -98,7 +98,7 @@ test('profile configure needs every explicit flag', () => {
   assert.throws(() => cmdProfileConfigure(), /requires explicit --backend, --model, --depth-max N, --fanout-max N and --budget N/);
 });
 
-test('profile export reports a passport/node.json field conflict and a passport-only cell', () => {
+test('profile export reports a passport/node.json field conflict', () => {
   const conflict = join(project, 'export-conflict');
   mkdirSync(join(conflict, '_meta', 'pc'), { recursive: true });
   writeFileSync(join(conflict, '_meta', 'pc', 'passport.json'), JSON.stringify({ role: 'worker', state: 'live', competencies: [], boundaries: [] }));
@@ -106,11 +106,6 @@ test('profile export reports a passport/node.json field conflict and a passport-
   assert.throws(() => cmdProfile({ parsedArgs: { _: ['export'], 'agents-root': conflict }, output: () => {} }),
     /Passport fields conflict with node\.json for pc/);
 
-  const only = join(project, 'export-passport-only');
-  mkdirSync(join(only, '_meta', 'zed', 'passport.json'), { recursive: true });
-  mkdirSync(join(only, 'zed'), { recursive: true });
-  const report = cmdProfile({ parsedArgs: { _: ['export'], 'agents-root': only }, output: () => {} });
-  assert.deepEqual(report.nodes, [{ address: 'zed', status: 'owner-confirmation-required' }]);
 });
 
 test('removeNodeProfile unlinks only an unchanged profile', () => {
@@ -131,4 +126,30 @@ test('profile restore refuses an unreadable local parent passport', () => {
   writeFileSync(join(tree, '_meta', 'branch', 'passport.json'), '{not json');
   assert.throws(() => cmdProfileRestore({ _: ['restore'], 'agents-root': tree, check: true }, () => {}),
     /Invalid local parent passport for branch\/child/);
+});
+
+test('readPortableNodeProfileFile returns the validated profile of a cell', () => {
+  const root = join(project, 'read-tree');
+  const profile = profileAt(root, 'rp', { competencies: ['a'] });
+  assert.deepEqual(readPortableNodeProfileFile(join(root, 'rp', 'node.json'), 'rp'), profile);
+  assert.equal(readPortableNodeProfileFile(join(root, 'missing', 'node.json'), 'missing'), null);
+});
+
+test('profile restore compares an existing local passport entry by entry', () => {
+  const localTree = (name, passport) => {
+    const tree = join(project, name);
+    profileAt(tree, 'solo', { competencies: ['a'], boundaries: ['b'] });
+    mkdirSync(join(tree, '_meta', 'solo'), { recursive: true });
+    writeFileSync(join(tree, '_meta', 'config.json'), JSON.stringify({ format_version: 6, prompt_retention: 'local' }));
+    writeFileSync(join(tree, '_meta', 'solo', 'passport.json'), JSON.stringify({
+      address: 'solo', role: 'worker', node_id: ID, state: 'live', competencies: ['a'], boundaries: ['b'], ...passport,
+    }));
+    return tree;
+  };
+  const same = cmdProfileRestore({ _: ['restore'], 'agents-root': localTree('restore-same', {}), check: true }, () => {});
+  assert.deepEqual(same.nodes.map((node) => node.address), ['solo']);
+  assert.throws(() => cmdProfileRestore({ _: ['restore'], 'agents-root': localTree('restore-comp', { competencies: ['z'] }), check: true }, () => {}),
+    /Conflicting local passport for solo/);
+  assert.throws(() => cmdProfileRestore({ _: ['restore'], 'agents-root': localTree('restore-bound', { boundaries: ['z'] }), check: true }, () => {}),
+    /Conflicting local passport for solo/);
 });

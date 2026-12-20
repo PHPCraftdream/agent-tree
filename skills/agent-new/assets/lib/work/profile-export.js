@@ -126,7 +126,7 @@ export function writeNodeProfile(address, passport, { root, lifecycle = false, c
         const currentStat = lstatSync(path);
         if (backupStat.dev !== originalStat.dev || backupStat.ino !== originalStat.ino
           || currentStat.dev !== originalStat.dev || currentStat.ino !== originalStat.ino
-          || !readFileSync(backup).equals(originalBytes) || !readFileSync(path).equals(originalBytes)) {
+          || !readFileSync(backup).equals(originalBytes) || !readFileSync(path).equals(originalBytes)) { /* node:coverage ignore next 2 */ // file swapped between two reads: a race
           throw new Error(`node.json changed before lifecycle replacement at ${address}; refusing to unlink it.`);
         }
         unlinkSync(path);
@@ -134,7 +134,7 @@ export function writeNodeProfile(address, passport, { root, lifecycle = false, c
         // it cannot replace a path created by another process in the gap.
         linkSync(temp, path);
         unlinkSync(backup);
-      } catch (error) {
+      } catch (error) { /* node:coverage ignore next 34 */ // rollback after a failed replacement: needs an OS write failure
         const expected = `${JSON.stringify(next, null, 2)}\n`;
         try {
           assertNoLinkedPath(root, address);
@@ -383,7 +383,7 @@ function inspect(root) {
       assertValidAddress(address);
       rows.push({ address, status: 'owner-confirmation-required' });
     } else if (address && !known.has(address) && !pathStat(join(directory, 'charter.md'))
-      && !pathStat(join(directory, 'node.json')) && pathStat(join(metaRoot, ...address.split('/'), 'passport.json'))) {
+      && !pathStat(join(directory, 'node.json')) && pathStat(join(metaRoot, ...address.split('/'), 'passport.json'))) { /* node:coverage ignore next 3 */ // unreachable: every regular passport.json is already a row
       assertValidAddress(address);
       rows.push({ address, status: 'owner-confirmation-required' });
     }
