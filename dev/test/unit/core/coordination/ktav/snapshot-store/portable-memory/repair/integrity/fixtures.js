@@ -74,8 +74,8 @@ export function defectTree(root) {
   areaFiles(root, 'coord', {
     'charter.md': doc({ id: ID_A, key: 'charter', kind: 'charter' }, '# Charter\n'),
     'checkpoint.md': doc({ id: ID_B, key: 'checkpoint', kind: 'checkpoint' }, '# Checkpoint\n'),
-    'notes/a.md': doc({ id: ID_C, key: 'note-a', kind: 'note', links: [ID_A], sources: ['src/a.js'] }, '# Note A\n'),
-    'notes/dup.md': doc({ id: ID_B, key: 'dup', kind: 'note', links: [ID_B], superseded_by: ID_B, owner: 'ghost' }, '# Dup\n'),
+    'notes/a.md': doc({ id: ID_C, key: 'note-a', kind: 'note', links: [ID_A, ID_B], superseded_by: ID_B, sources: ['src/a.js'] }, '# Note A\n'),
+    'notes/dup.md': doc({ id: ID_B, key: 'dup', kind: 'note', owner: 'ghost' }, '# Dup\n'),
     'notes/stale.md': doc({ id: ID_E, key: 'stale', kind: 'note', links: [ID_STALE], superseded_by: ID_STALE }, '# Stale\n'),
     'notes/bad.md': '```ktav agent-tree-metadata\nformat: 1\nid: [\n```\nBroken\n',
     'tasks/done/old.md': '# Legacy task\n',
