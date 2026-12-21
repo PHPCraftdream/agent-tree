@@ -34,6 +34,31 @@
     "pure/values.js": "89458f85a44176a1c926853ba3d69c1679e44b2f737a67007b7a021a7aa25e2e",
     "pure/writer.js": "faea1f3bb1621a530c13af37abe701fd726f291d2b46137db3e2edb4374e9eff"
   },
+  "sourceMaps": {
+    "internal/api.js.map": "045487953ce75cc303421a094e0e936bf5b074c7564a1185f44e29d5c7fb26d9",
+    "pure.js.map": "b2f6703437c8e0a713bb28b4cd59f7b3e0cb4bf733ee28963701c4a7bc09fc8b",
+    "pure/bytes.js.map": "7e93b42cc8ea96e47427c34884f003537f09f39ef9b2c3effdf133a46af6c23c",
+    "pure/canonical.js.map": "9a1405800377d4dca33ce96ab0b8519f014d73db634ca26dcaa9a5475ab9beca",
+    "pure/classify.js.map": "66f7977b608cc0507a77b9757f55c0ed16ed762cffd27a3e5f5fb6106c511c5f",
+    "pure/edit.js.map": "42dd48c5988385f27500993776a48904ad7912a08dabcb95651dbddef3e357b7",
+    "pure/edit/layout.js.map": "95ba559e9be2dca520b49bd625af64f2685d609c67bd7e310f0ca69d2babc4de",
+    "pure/edit/mutate.js.map": "733542711671ad6e5c86a57cf5b55aabe9a223f21ee4de5fb061ddb91b90a21c",
+    "pure/edit/path.js.map": "7ebeef32c70d3ddb2a6e63450288c40f6d7fecb198469290de0501f3074c1dba",
+    "pure/edit/shared.js.map": "715f4ef02240a692982c0360c0aa9e220f7c19df9f0a0296abd5b5214514d102",
+    "pure/edit/splice.js.map": "d7e7a4f955f7fa068cf689767116d5c57829cd0099ccd135f24824ade408ce02",
+    "pure/edit/tree.js.map": "0085442d3bf9531698a5747ef5309d0d79d289ae65595e608aebe2f64b473a86",
+    "pure/errors.js.map": "58b87a811eb4f5d130f1e9cfe6275f813a047f1a545d5f732d4055802c0d8601",
+    "pure/formatter.js.map": "ac3a66c0c909e6fa550dddc81ed16fb4590f073edfcd3c8999c28d32c25a78b2",
+    "pure/inline.js.map": "ba0b882e624dcb96957702c19a46f27d0d99f76aabffa6127afcbf3c36356477",
+    "pure/insert.js.map": "06a4cc955dc830d6110e8085982ecb963d31b71d294a330271e4f4f44d50669f",
+    "pure/ktavvalue.js.map": "b295c245191b81470bbaec8a715e3535fffbb278b1cc399a62c54b5d412a84a5",
+    "pure/lexer.js.map": "fd14029584517e95f43b92f8d7d36948412260d7626ced8f9fb9da0d56af5735",
+    "pure/numbers.js.map": "adec9c533ae71aab51ab1965adc5e4cb211e4a1c3f7651f8d4b96c4e548e89ca",
+    "pure/parse.js.map": "6f360d255c3f65e37969f608a00c59bf1412ea67f5bb4794f7a633ccf794a1ea",
+    "pure/parser.js.map": "591e617b362f4639bf0ee7b465b96cc9a5a109aadbf98aeb09ab2b3daa19ffa9",
+    "pure/values.js.map": "ae1e20d213e1dafc248b3d07149f533aeaab406e2a4c2ca03d1e0e2abd1f6fe0",
+    "pure/writer.js.map": "220009910f460bad8acd3fa0f29d7f34c417473422061a6fe32c951e9b4a565b"
+  },
   "licenses": {
     "LICENSE-MIT": "dab3570e779bf2a81f0331e5346b8f663278e624df1daf052751fa5ca2dbab5d",
     "LICENSE-APACHE": "a6dc86d5f5d6c98462c1361d7c062ca8d3a932aa13ecbffbb2ab9f8b1586feec"

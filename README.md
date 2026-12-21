@@ -97,8 +97,9 @@ Writing another adapter is one file; see
 Node.js >= 18.17.0 is required. Runtime code uses Node builtins only and declares
 no npm package dependencies. Ktav parsing and writing use the vendored
 `@ktav-lang/ktav/pure` 0.9.0 subset under
-`skills/agent-new/assets/ktav/vendor/ktav-0.9.0/` (MIT OR Apache-2.0): pure
-JavaScript globals only, with no native binary, WASM, FFI or network at runtime;
+`skills/agent-new/assets/ktav/vendor/ktav-0.9.0/` (MIT OR Apache-2.0), with its
+upstream `.js.map` source maps: pure JavaScript globals only, with no native
+binary, WASM, FFI or network at runtime;
 see [third-party notices](THIRD-PARTY-NOTICES.md). Engine operations that call a
 backend also need Git and that backend's CLI (`claude`, `rush` or `codex`) on
 `PATH`. Those calls can incur charges. Inspection and other engine commands
@@ -172,8 +173,9 @@ are not measured; branch coverage is reported separately. Older supported Node
 versions run coverage without that full-run threshold.
 
 The vendored Ktav subtree is excluded from the own-code coverage and structure
-limits; `npm run check:artifacts` verifies its provenance, file hashes, licenses
-and relative-only imports instead.
+limits; `npm run check:artifacts` verifies its provenance, file hashes, licenses,
+relative-only imports and that every `sourceMappingURL` resolves to a listed,
+hash-checked `.js.map` file instead.
 
 CI runs on Ubuntu and Windows with Node 18.17, 20, 22, and 24 (see the badge and
 the Actions tab). Windows is necessary for the Windows-specific process-tree,
@@ -198,7 +200,8 @@ with its own tree" in the [integration guide](skills/agent/references/integratio
 - `skills/agent-new/assets/lib/`: state, coordination, lifecycle, views, and work.
 - `skills/agent-new/assets/backends/`: backend contract, the Claude, rush and codex adapters, and their worker modules.
 - `skills/agent-new/assets/ktav/`: shared Ktav parse/serialize/schema-validation
-  and comment-preserving edit layer, with the vendored pure runtime.
+  and comment-preserving edit layer, with the vendored pure runtime and its
+  upstream source maps.
 - `installer/bin/` and `installer/lib/`: installer entry point and scope, source,
   sentinel, filesystem, installation, and CLI modules.
 - `dev/test/` and `dev/scripts/`: tests and repository checks.

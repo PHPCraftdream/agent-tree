@@ -13,18 +13,28 @@ Source baseline: task #60, §2 of the portable-memory plan
 - `skills/agent-new/assets/ktav/vendor/ktav-0.9.0/` is the upstream
   `@ktav-lang/ktav@0.9.0` `/pure` entry point and its runtime import closure
   (`pure.js`, `pure/**/*.js`, `internal/api.js`), copied byte-for-byte from the
-  official npm tarball. `PROVENANCE.json` pins the package, entry, license,
-  tarball hashes and per-file SHA-256 (over LF-normalized UTF-8 text).
-  `LICENSE-MIT` and `LICENSE-APACHE` ship beside it; see
+  official npm tarball together with the matching upstream `.js.map` source
+  maps. `PROVENANCE.json` pins the package, entry, license, tarball hashes and
+  per-file SHA-256 (over LF-normalized UTF-8 text) for runtime files, source
+  maps and licenses. `LICENSE-MIT` and `LICENSE-APACHE` ship beside it; see
   [third-party notices](../../../THIRD-PARTY-NOTICES.md). The pure runtime uses
   JavaScript globals only (`TextEncoder`, `TextDecoder`, `BigInt`, JSON): no
   native binary, WASM, FFI, subprocess, network or npm dependency.
+- Every vendored JS file ends with the upstream `//# sourceMappingURL=<name>.js.map`
+  comment; the matching `.map` files ship beside them as data only (never
+  imported at runtime). They are required: Node 20's coverage reporter reads the
+  map referenced by the comment, and with the `.js.map` absent it aborted with
+  `Cannot read properties of null (reading 'sourcesContent')`. Never edit,
+  delete or unstub a map or strip the comment without regenerating
+  `PROVENANCE.json`.
 - Do not write another Ktav parser and do not hand-edit files under `vendor/`.
   Update by re-downloading the official npm tarball as data, replacing the
-  listed files, regenerating `PROVENANCE.json`, then running CI.
-  `npm run check:artifacts` verifies `PROVENANCE.json` (metadata, both licenses,
-  all hashes, no unexpected files) and that every vendored import stays inside
-  the vendored subtree.
+  listed files (runtime JS, source maps and licenses), regenerating
+  `PROVENANCE.json`, then running CI. `npm run check:artifacts` verifies
+  `PROVENANCE.json` (metadata, both licenses, all hashes, no unexpected files),
+  that every vendored import stays inside the vendored subtree, and that every
+  `//# sourceMappingURL=` in vendored JS resolves to a listed, hash-checked
+  `.js.map` file.
 
 ## Shared API
 
@@ -113,5 +123,6 @@ Node 18.17/20/22/24) with no network or native addon required:
   must keep 100% line and function coverage. `dev/scripts/structure.js` exempts
   only `skills/agent-new/assets/ktav/vendor/ktav-0.9.0/` from own-code line and
   directory-count limits while still reporting symlinks. `check:artifacts`
-  guards provenance, licenses, hashes and vendored imports. Details in
-  [tests.md](tests.md) and [CONTRIBUTING](../../../.github/CONTRIBUTING.md).
+  guards provenance, licenses, hashes, vendored imports and source-map
+  resolution. Details in [tests.md](tests.md) and
+  [CONTRIBUTING](../../../.github/CONTRIBUTING.md).

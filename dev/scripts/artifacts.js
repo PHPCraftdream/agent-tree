@@ -265,8 +265,9 @@ export const readTracked = (root, file) => readFileSync(resolve(root, file), 'ut
 const sha256Text = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
 
 // The shipped @ktav-lang/ktav/pure subset is third-party code: verify its provenance
-// manifest, per-file hashes, both upstream licenses and that every module import stays
-// inside the vendored subtree (no bare/node/native/WASM/network specifiers).
+// manifest, per-file hashes, both upstream licenses, that every module import stays
+// inside the vendored subtree (no bare/node/native/WASM/network specifiers), and that
+// every sourceMappingURL resolves to a listed, hash-checked vendored source map.
 export function checkKtavVendor({ tracked, required }) {
   const out = [];
   const manifestText = required(KTAV_PROVENANCE);
@@ -289,9 +290,10 @@ export function checkKtavVendor({ tracked, required }) {
   }
   const expected = new Set([KTAV_PROVENANCE]);
   const runtimeFiles = [];
-  for (const section of ['files', 'licenses']) {
+  const sourceMaps = new Set();
+  for (const section of ['files', 'sourceMaps', 'licenses']) {
     const entries = manifest[section];
-    const label = section === 'files' ? 'runtime' : 'license';
+    const label = section === 'files' ? 'runtime' : section === 'sourceMaps' ? 'source map' : 'license';
     if (entries === null || typeof entries !== 'object' || Array.isArray(entries) || Object.keys(entries).length === 0) {
       out.push(finding(KTAV_PROVENANCE, 1, `must list vendored ${label} files with sha256 hashes`));
       continue;
@@ -302,11 +304,25 @@ export function checkKtavVendor({ tracked, required }) {
     for (const [rel, hash] of Object.entries(entries)) {
       const file = `${KTAV_VENDOR_DIR}/${rel}`;
       expected.add(file);
+      if (section === 'sourceMaps') {
+        if (!rel.endsWith('.js.map')) {
+          out.push(finding(file, 1, 'source map entry must be a .js.map file'));
+        }
+        sourceMaps.add(file);
+      }
       const content = required(file);
       if (tracked.has(file) && sha256Text(content) !== hash) {
         out.push(finding(file, 1, 'sha256 does not match the Ktav provenance manifest'));
       }
       if (section === 'files') runtimeFiles.push([file, content]);
+    }
+  }
+  for (const [file, content] of runtimeFiles) {
+    for (const match of content.matchAll(/\/\/# sourceMappingURL=(\S+)/g)) {
+      const target = posix.normalize(posix.join(posix.dirname(file), match[1]));
+      if (!sourceMaps.has(target)) {
+        out.push(finding(file, 1, `sourceMappingURL "${match[1]}" is not a listed vendored source map`));
+      }
     }
   }
   for (const [file, content] of runtimeFiles) {

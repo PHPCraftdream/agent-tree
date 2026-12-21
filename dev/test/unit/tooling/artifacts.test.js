@@ -204,7 +204,8 @@ test('readTracked normalizes a CRLF checkout to LF so the line rules see the sam
 
 const KTAV_VENDOR = 'skills/agent-new/assets/ktav/vendor/ktav-0.9.0';
 const hashOf = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
-const KTAV_JS = 'export const value = 1;\n';
+const KTAV_JS = 'export const value = 1;\n//# sourceMappingURL=pure.js.map\n';
+const KTAV_MAP = '{"version":3,"file":"pure.js","sources":["../../ts/pure.ts"],"mappings":"AAAA"}\n';
 const KTAV_LICENSE = 'license text\n';
 
 function validKtavManifest() {
@@ -219,6 +220,7 @@ function validKtavManifest() {
     tarballSha512Integrity: 'sha512-AAAA==',
     hash: 'sha256 of LF-normalized UTF-8 bytes',
     files: { 'pure.js': hashOf(KTAV_JS) },
+    sourceMaps: { 'pure.js.map': hashOf(KTAV_MAP) },
     licenses: { 'LICENSE-MIT': hashOf(KTAV_LICENSE), 'LICENSE-APACHE': hashOf(KTAV_LICENSE) },
   };
 }
@@ -227,6 +229,7 @@ function runKtavVendorCheck({ manifest = validKtavManifest(), text = {} } = {}) 
   const files = {
     [`${KTAV_VENDOR}/PROVENANCE.json`]: typeof manifest === 'string' ? manifest : JSON.stringify(manifest),
     [`${KTAV_VENDOR}/pure.js`]: KTAV_JS,
+    [`${KTAV_VENDOR}/pure.js.map`]: KTAV_MAP,
     [`${KTAV_VENDOR}/LICENSE-MIT`]: KTAV_LICENSE,
     [`${KTAV_VENDOR}/LICENSE-APACHE`]: KTAV_LICENSE,
     ...text,
@@ -257,10 +260,23 @@ test('Ktav vendor provenance accepts a complete manifest and rejects each invari
     /runtime files/,
   );
   assert.match(
+    runKtavVendorCheck({ manifest: { ...validKtavManifest(), sourceMaps: {} } })
+      .map((item) => item.message).join(' '),
+    /source map files/,
+  );
+  assert.match(
     runKtavVendorCheck({ manifest: { ...validKtavManifest(), licenses: [] } })
       .map((item) => item.message).join(' '),
     /license files/,
   );
+  const badExtension = {
+    ...validKtavManifest(),
+    sourceMaps: { ...validKtavManifest().sourceMaps, 'pure.js.txt': hashOf('notes') },
+  };
+  assert.ok(runKtavVendorCheck({
+    manifest: badExtension,
+    text: { [`${KTAV_VENDOR}/pure.js.txt`]: 'notes' },
+  }).some((item) => /source map entry must be a \.js\.map file/.test(item.message)));
   const badLicenses = {
     ...validKtavManifest(),
     licenses: { 'LICENSE-MIT': hashOf(KTAV_LICENSE), OTHER: hashOf(KTAV_LICENSE) },
@@ -272,6 +288,20 @@ test('Ktav vendor provenance accepts a complete manifest and rejects each invari
   const badHash = { ...validKtavManifest(), files: { 'pure.js': hashOf('other') } };
   assert.ok(runKtavVendorCheck({ manifest: badHash })
     .some((item) => /sha256 does not match/.test(item.message)));
+  const badMapHash = {
+    ...validKtavManifest(),
+    sourceMaps: { 'pure.js.map': hashOf('other') },
+  };
+  assert.ok(runKtavVendorCheck({ manifest: badMapHash })
+    .some((item) => /sha256 does not match/.test(item.message)));
+  const danglingJs = 'export const value = 1;\n//# sourceMappingURL=missing.js.map\n';
+  const dangling = runKtavVendorCheck({
+    manifest: { ...validKtavManifest(), files: { 'pure.js': hashOf(danglingJs) } },
+    text: { [`${KTAV_VENDOR}/pure.js`]: danglingJs },
+  }).map((item) => item.message);
+  assert.ok(dangling.some((message) => (
+    message === 'sourceMappingURL "missing.js.map" is not a listed vendored source map'
+  )));
   const imports = 'import "node:fs";\nimport "./missing.js";\n';
   const importManifest = { ...validKtavManifest(), files: { 'pure.js': hashOf(imports) } };
   const importMessages = runKtavVendorCheck({

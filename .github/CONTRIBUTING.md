@@ -9,9 +9,10 @@ implementation. Open an issue before a large change.
 Node.js >= 18.17.0 is required. Runtime code and tests use Node builtins only;
 keep runtime and tests dependency-free and do not add lockfiles or depend on a
 user project's `node_modules`. The only third-party code is the vendored
-`@ktav-lang/ktav/pure` 0.9.0 subset shipped inside
-`skills/agent-new/assets/ktav/vendor/`; never edit it by hand — update it with
-its provenance manifest and let CI verify the hashes.
+`@ktav-lang/ktav/pure` 0.9.0 subset (runtime JS, licenses and matching upstream
+`.js.map` source maps) shipped inside `skills/agent-new/assets/ktav/vendor/`;
+never edit it by hand — update it with its provenance manifest and let CI verify
+the hashes.
 
 ## Checks
 
@@ -30,8 +31,9 @@ npm run check:artifacts
 table vs dispatcher, dead links, npm references, machine-specific paths, tree
 format and skill registry. Exceptions are listed in `dev/scripts/artifacts-allowlist.js`.
 `check:artifacts` also verifies the vendored Ktav provenance manifest, per-file
-hashes, both upstream license files and that every vendored import stays inside
-the vendored subtree.
+hashes (runtime JS, source maps and licenses), both upstream license files, that
+every vendored import stays inside the vendored subtree and that every
+`sourceMappingURL` resolves to a listed, hash-checked `.js.map` file.
 
 Tests are discovered recursively under `dev/test/` by the `*.test.js` suffix;
 there is no separate registration list. Put unit tests in `dev/test/unit/`,
@@ -46,8 +48,9 @@ user's agent tree or invoke a paid backend.
 included in coverage. On Node 22 and later, the full `test:coverage` run enforces
 100% line and function coverage across `skills/**/*.js` (except the vendored Ktav
 subtree `skills/agent-new/assets/ktav/vendor/ktav-0.9.0/**/*.js`), `dev/scripts/*.js`, and
-`installer/lib/**/*.js`; the vendored third-party runtime is checked by
-`check:artifacts` instead of own-code thresholds. It does not measure `installer/bin/` or embedded worker
+`installer/lib/**/*.js`; the vendored third-party runtime (and its shipped `.js.map`
+data files) is checked by `check:artifacts` instead of own-code thresholds, and
+the maps must stay shipped so coverage tooling can resolve `sourceMappingURL`. It does not measure `installer/bin/` or embedded worker
 strings. Branch coverage is reported separately. CI is configured for Ubuntu and
 Windows on Node 18.17, 20, 22, and 24; the Actions tab shows the current
 results of that matrix.
