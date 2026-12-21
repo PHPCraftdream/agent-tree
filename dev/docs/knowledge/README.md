@@ -15,6 +15,7 @@ protects them, traps, why decisions were made, how to check a change, and what i
 | [tests.md](tests.md) | Test runner, coverage and structure gates, process-test cleanup and timing, CI lessons |
 | [ktav.md](ktav.md) | Vendored Ktav pure runtime, shared parse/serialize/validate/edit layer, provenance and safe-refusal rules |
 | [portable-memory-index.md](portable-memory-index.md) | Allowed-area discovery and the owner-only `index sync` / `index rebuild` CLI (#85) |
+| [portable-memory-integrity.md](portable-memory-integrity.md) | Portable memory integrity check, doctor and confirmed repair CLI (#87) |
 
 ## Rules for a page
 

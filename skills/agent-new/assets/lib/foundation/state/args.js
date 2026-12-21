@@ -267,6 +267,8 @@ export const COMMAND_FLAGS = {
   events: ['limit', 'cursor'],
   migrate: ['check', 'rollback', 'portable'],
   index: { sync: [], rebuild: [] },
+  integrity: { check: ['owners', 'sources'], repair: ['confirm', 'owners', 'sources'] },
+  doctor: ['owners', 'sources'],
   profile: {
     export: ['apply', 'confirm-root', 'dry-run'],
     restore: ['check', 'apply', 'confirm-root'],

@@ -38,6 +38,7 @@ const SUBCOMMANDS = {
   limits: { verbs: ['approve'], addressOperand: null },
   move: { verbs: ['preview', 'apply', 'rollback'], addressOperand: 1 },
   index: { verbs: ['sync', 'rebuild'], addressOperand: null },
+  integrity: { verbs: ['check', 'repair'], addressOperand: null },
 };
 
 const STANDALONE = ['send', 'up', 'relay', 'new', 'tree', 'subtree', 'status', 'log', 'cost', 'request-limit', 'retire', 'compact', 'migrate', 'events'];
