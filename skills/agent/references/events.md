@@ -101,6 +101,20 @@ area prompt journal and `dialog.md` are never read by `events`.
   A crash can also leave a torn final line, which readers skip. Do not build
   exactly-once accounting on this journal — `runs.jsonl`, passports and the
   cost journal remain the ledgers of record.
+- **Failure diagnostics (opt-in test seam).** The product append stays
+  silent: best-effort drops print nothing. The concurrent-first-use contract
+  test enables the test-only seam `setEventsAppendDiagnosticsForTests` in its
+  worker; only then does a valid event whose journal attempt fails (mutex
+  exhaustion, a refusal inside the journal body, or an I/O/lock error) write
+  ONE marked diagnostics line to stderr: `[agent-tree] events-append-flake
+  {json}` carrying the closed `stage` (`mutex`, `journal-root` …
+  `journal-close`), `outcome` (`error`/`refused`/`exhausted`), the 1-based
+  mutex `attempt`, `body_entered`, measured `wait_ms`/`elapsed_ms`, an error
+  `code` from a closed allowlist (any other code is reported as `null`), the
+  event `kind`, the validated `run` id when present, and `platform`/`node`/
+  `pid` worker context. It carries no paths, keys, error prose or unvalidated
+  field text; a successful append and a caller-contract drop (unknown kind or
+  invalid/missing/hostile fields) print nothing.
 - **Retention.** Nothing rotates or compacts `events.jsonl`; it grows with
   tree activity and is ignored by git like the rest of `_meta/`. Deleting it
   (or `events-key.json`) loses history; deleting the key also invalidates

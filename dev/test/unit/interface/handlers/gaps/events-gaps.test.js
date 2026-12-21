@@ -4,7 +4,7 @@
 // and the fail-closed probes. Everything lives in its own temp directories.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -30,6 +30,13 @@ function capturing(fn) {
   console.error = (line) => out.stderr.push(line);
   try { out.value = fn(); } finally { console.log = log; console.error = err; }
   return out;
+}
+const FLAKE_PREFIX = '[agent-tree] events-append-flake ';
+function flakeReports(stderr) {
+  return stderr.map((line) => {
+    assert.ok(line.startsWith(FLAKE_PREFIX), `unexpected stderr line: ${line}`);
+    return JSON.parse(line.slice(FLAKE_PREFIX.length));
+  });
 }
 function refusal(fn) {
   try { fn(); } catch (error) { assert.ok(error instanceof EngineDie, String(error)); return error; }
@@ -111,9 +118,13 @@ test('a cursor reads on from its offset and refuses a page limit it was not issu
 
 test('journal appends drop silently when the producing fields throw', () => withJournal(() => {
   const hostile = { get agent() { throw new Error('boom'); } };
-  assert.equal(capture.appendEvent('run_started', hostile), false);
-  assert.equal(capture.appendEvent('no_such_kind', {}), false);
-  assert.equal(capture.appendEvent('run_started', {}), false);
+  const dropped = capturing(() => [
+    capture.appendEvent('run_started', hostile),
+    capture.appendEvent('no_such_kind', {}),
+    capture.appendEvent('run_started', {}),
+  ]);
+  assert.deepEqual(dropped.value, [false, false, false]);
+  assert.deepEqual(dropped.stderr, [], 'a caller-contract drop stays silent');
 }));
 
 test('the default events mutex can be restored after a seam and still serializes appends', () => withJournal(() => {
@@ -129,7 +140,22 @@ test('a journal path that cannot be probed is an error for the cold read, a sile
   const restore = capture.setEventsJournalPathForTests(join(dir, 'ev\0ents.jsonl'));
   try {
     assert.throws(() => capture.journalLines());
-    assert.equal(capture.appendEvent('run_started', { agent: 'lead', run: '1-2', call: 'send', status: 'started' }), false);
+    const ordinary = capturing(() => capture.appendEvent('run_started', { agent: 'lead', run: '1-2', call: 'send', status: 'started' }));
+    assert.equal(ordinary.value, false);
+    assert.deepEqual(ordinary.stderr, [], 'the product append stays silent by default');
+    const restoreDiagnostics = capture.setEventsAppendDiagnosticsForTests(true);
+    let out;
+    try {
+      out = capturing(() => capture.appendEvent('run_started', { agent: 'lead', run: '1-2', call: 'send', status: 'started' }));
+    } finally { restoreDiagnostics(); }
+    assert.equal(out.value, false);
+    const [report] = flakeReports(out.stderr);
+    assert.equal(report.stage, 'journal-lstat');
+    assert.equal(report.outcome, 'refused');
+    assert.equal(report.body_entered, true);
+    assert.equal(report.code, null);
+    assert.equal(report.run, '1-2');
+    assert.ok(!out.stderr[0].includes(dir), 'the temp path leaked into the flake log');
   } finally { restore(); rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -176,4 +202,118 @@ test('an exhausted events mutex drops the append and refuses the cold read with 
     assert.equal(capture.appendEvent('run_started', { agent: 'lead', run: '1-2', call: 'send', status: 'started' }), false);
     assert.equal(refusal(() => readEventsPage({ scope: null, limit: 5 })).code, 7);
   } finally { restore(); }
+}));
+
+test('diagnostics are opt-in: an ordinary failed append stays silent, the enabled report is one marked JSON line with safe worker context', () => withJournal((dir) => {
+  const ok = capturing(() => capture.appendEvent('run_started', { agent: 'lead', run: '6-6', call: 'send', status: 'started' }));
+  assert.equal(ok.value, true);
+  assert.deepEqual(ok.stderr, [], 'a successful append must stay silent');
+
+  const restore = capture.setEventsMutexDepsForTests({
+    mutex: () => { throw Object.assign(new Error('denied at /private/tmp/secret PRIVATE-TEXT'), { code: 'EIO' }); },
+  });
+  try {
+    const ordinary = capturing(() => capture.appendEvent('run_started', { agent: 'lead', run: '6-6', call: 'send', status: 'started' }));
+    assert.equal(ordinary.value, false);
+    assert.deepEqual(ordinary.stderr, [], 'the product append must stay silent unless the test seam enables diagnostics');
+
+    const restoreDiagnostics = capture.setEventsAppendDiagnosticsForTests(true);
+    let failed;
+    try {
+      failed = capturing(() => capture.appendEvent('run_started', { agent: 'lead', run: '6-6', call: 'send', status: 'started' }));
+    } finally { restoreDiagnostics(); }
+    assert.equal(failed.value, false);
+    assert.equal(failed.stderr.length, 1);
+    const [report] = flakeReports(failed.stderr);
+    assert.deepEqual(Object.keys(report).sort(),
+      ['attempt', 'body_entered', 'code', 'elapsed_ms', 'kind', 'marker', 'node', 'outcome', 'pid', 'platform', 'run', 'stage', 'wait_ms']);
+    assert.equal(report.marker, 'events-append-flake');
+    assert.equal(report.stage, 'mutex');
+    assert.equal(report.outcome, 'error');
+    assert.equal(report.attempt, 1);
+    assert.equal(report.body_entered, false);
+    assert.equal(report.wait_ms, null);
+    assert.equal(typeof report.elapsed_ms, 'number');
+    assert.ok(report.elapsed_ms >= 0);
+    assert.equal(report.code, 'EIO');
+    assert.equal(report.kind, 'run_started');
+    assert.equal(report.run, '6-6');
+    assert.equal(report.platform, process.platform);
+    assert.equal(report.node, Number(process.versions.node.split('.')[0]));
+    assert.equal(report.pid, process.pid);
+    assert.ok(!failed.stderr[0].includes('PRIVATE-TEXT') && !failed.stderr[0].includes('/private/tmp/secret'),
+      'raw error prose or a path leaked into the flake log');
+    assert.ok(!failed.stderr[0].includes(dir), 'the journal directory leaked into the flake log');
+  } finally { restore(); }
+}));
+
+test('a journal-body refusal, lock retry and exhaustion report stage/attempt/timings; an unknown error code is never echoed', () => withJournal((dir) => {
+  const restoreDiagnostics = capture.setEventsAppendDiagnosticsForTests(true);
+  try {
+    mkdirSync(join(dir, 'events.jsonl'));
+    const refused = capturing(() => capture.appendEvent('run_started', { agent: 'lead', run: '2-2', call: 'send', status: 'started' }));
+    assert.equal(refused.value, false);
+    const [refusedReport] = flakeReports(refused.stderr);
+    assert.equal(refusedReport.stage, 'journal-existing');
+    assert.equal(refusedReport.outcome, 'refused');
+    assert.equal(refusedReport.attempt, 1);
+    assert.equal(refusedReport.body_entered, true);
+    assert.equal(refusedReport.code, null);
+    assert.equal(typeof refusedReport.wait_ms, 'number');
+    assert.ok(refusedReport.wait_ms >= 0 && refusedReport.elapsed_ms >= refusedReport.wait_ms);
+
+    let calls = 0;
+    const restoreRetry = capture.setEventsMutexDepsForTests({ mutex: () => {
+      calls++;
+      if (calls === 1) throw new MutexTimeoutError('events-journal');
+      throw Object.assign(new Error('no code here'), {});
+    } });
+    try {
+      const errored = capturing(() => capture.appendEvent('run_started', { agent: 'lead', run: '7-7', call: 'send', status: 'started' }));
+      assert.equal(errored.value, false);
+      const [errorReport] = flakeReports(errored.stderr);
+      assert.equal(errorReport.attempt, 2);
+      assert.equal(errorReport.stage, 'mutex');
+      assert.equal(errorReport.outcome, 'error');
+      assert.equal(errorReport.body_entered, false);
+      assert.equal(errorReport.code, null);
+      assert.equal(errorReport.run, '7-7');
+      assert.equal(calls, 2);
+    } finally { restoreRetry(); }
+
+    const restoreExhausted = capture.setEventsMutexDepsForTests({
+      mutex: () => { throw new MutexTimeoutError('events-journal'); },
+    });
+    try {
+      const exhausted = capturing(() => capture.appendEvent('run_started', { agent: 'lead', run: '3-3', call: 'send', status: 'started' }));
+      assert.equal(exhausted.value, false);
+      const [exhaustedReport] = flakeReports(exhausted.stderr);
+      assert.equal(exhaustedReport.stage, 'mutex');
+      assert.equal(exhaustedReport.outcome, 'exhausted');
+      assert.equal(exhaustedReport.attempt, capture.EVENTS_MUTEX_ATTEMPTS);
+      assert.equal(exhaustedReport.body_entered, false);
+      assert.equal(exhaustedReport.wait_ms, null);
+      assert.equal(exhaustedReport.code, null);
+    } finally { restoreExhausted(); }
+
+    const restoreSecret = capture.setEventsMutexDepsForTests({
+      mutex: () => { throw Object.assign(new Error('private'), { code: 'SECRET_PRIVATE_CODE' }); },
+    });
+    try {
+      const secret = capturing(() => capture.appendEvent('run_started', { agent: 'lead', run: '8-8', call: 'send', status: 'started' }));
+      assert.equal(secret.value, false);
+      const [secretReport] = flakeReports(secret.stderr);
+      assert.equal(secretReport.code, null, 'a code outside the allowlist is never echoed');
+      assert.ok(!secret.stderr[0].includes('SECRET_PRIVATE_CODE'));
+    } finally { restoreSecret(); }
+  } finally { restoreDiagnostics(); }
+}));
+
+test('a broken stderr cannot break the best-effort append contract', () => withJournal(() => {
+  const restore = capture.setEventsMutexDepsForTests({ mutex: () => { throw new Error('plain failure'); } });
+  const restoreDiagnostics = capture.setEventsAppendDiagnosticsForTests(true);
+  const log = console.error;
+  console.error = () => { throw new Error('stderr closed'); };
+  try { assert.equal(capture.appendEvent('run_started', { agent: 'lead', run: '4-4', call: 'send', status: 'started' }), false); }
+  finally { console.error = log; restoreDiagnostics(); restore(); }
 }));
