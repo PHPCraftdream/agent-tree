@@ -110,6 +110,20 @@ test('new birth refuses preexisting portable profiles without changing bytes', (
       assert.deepEqual(readFileSync(path), priorBytes);
       assert.equal(meta.readMeta(address), null);
     }
+    const ktavAddress = 'birth-existing-profile-ktav';
+    const ktavCell = state.cellDir(ktavAddress);
+    mkdirSync(ktavCell, { recursive: true });
+    const ktavBytes = Buffer.from('schema_version: 1\nid: 12345678-1234-4234-8234-123456789abc\nrole: same-role\nstate: active\n');
+    writeFileSync(join(ktavCell, 'agent.ktav'), ktavBytes);
+    state.args._ = [ktavAddress];
+    state.args.role = 'same-role';
+    state.args.backend = 'claude';
+    let ktavCalls = 0;
+    birth.setBirthDeps({ backendCall: () => { ktavCalls++; return { isError: false, result: 'born', sessionId: 'unexpected', costUsd: 0, costAvailable: true }; } });
+    assert.throws(() => birth.cmdNew(), /agent\.ktav already exists/);
+    assert.equal(ktavCalls, 0);
+    assert.deepEqual(readFileSync(join(ktavCell, 'agent.ktav')), ktavBytes);
+    assert.equal(meta.readMeta(ktavAddress), null);
     const unknownAddress = 'birth-existing-profile-unknown';
     const unknownPath = join(state.cellDir(unknownAddress), 'node.json');
     mkdirSync(state.cellDir(unknownAddress), { recursive: true });
@@ -149,6 +163,7 @@ test('birth removes the just-published profile when passport publication fails',
     assert.throws(() => birth.cmdNew(), /injected passport write failure/);
     assert.equal(meta.readMeta(address), null);
     assert.equal(existsSync(join(state.cellDir(address), 'node.json')), false);
+    assert.equal(existsSync(join(state.cellDir(address), 'agent.ktav')), false);
   } finally {
     birth.setBirthDeps();
     state.args._ = oldArgs;

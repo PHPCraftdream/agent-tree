@@ -3,8 +3,8 @@
 // `move preview a/b c` moves `a/b` to `c/b`; with no target the source itself becomes a root).
 // Like `area handoff diagnose` (#44) it is an observation pass: it never creates, renames
 // or deletes anything and reports findings only; the application is `move apply` (#46),
-// which also ships `move rollback` of an uncompleted run (the standalone #47 AREA rollback
-// is unrelated). Owner-only: it dies before ANY tree read for an agent caller. Privacy:
+// which also ships `move rollback` of an uncompleted run. Owner-only: it dies before ANY tree
+// read for an agent caller. Privacy:
 // findings carry only addresses, operation/run IDs, session names/backends, portable UUID
 // identities and `.agents`-relative paths; no content is read or output.
 import { readdirSync } from 'node:fs';
@@ -21,8 +21,7 @@ import { cellDir, checkTreeRoot, failRead, handoffMapLinks, manifestStatuses, pa
   previewAddresses, readPassport, rel, safeConfig, safeCountLiveOrReservedChildren, safeLockFiles, safePassport,
   safeResolveLimit, scanCellLinks, stat, unsafeAncestor, walkMetaSafe } from './move-preview-scan.js';
 
-// Sorted finding order. `error` severity = a blocker: the move must not be applied (#46 would
-// refuse). `warn` = something to rewrite or be careful about; `info` = observation only.
+// Sorted finding order. `error` = a blocker: apply must refuse; `warn` = rewrite/care; `info` = observation.
 const CODES = ['source_missing', 'target_missing', 'target_inside_subtree', 'address_collision',
   'child_limit_exceeded', 'depth_limit_exceeded', 'node_identity_missing', 'node_id_conflict',
   'unsafe_path', 'open_handoff_operation', 'active_run', 'active_lock', 'pending_request',
@@ -92,8 +91,7 @@ export function movePreviewScan(src, target) {
     }
     findings.push({ code, severity: severity ?? SEVERITY[code] ?? 'error', ...fields, detail });
   };
-  // The rollback plan is ALWAYS reported, even when an early refusal (an unsafe operand
-  // path) short-circuits the scan below: it is an unconditional informational finding.
+  // The rollback plan is ALWAYS reported, even on an early refusal below: unconditional info.
   push('rollback_plan', {}, ROLLBACK_NOTE);
   const inMove = (value) => inSubtree(src, value);
   // Config is read ONLY after its own path is proven safe (safeConfig lstats `_meta`
@@ -153,9 +151,13 @@ export function movePreviewScan(src, target) {
     if (profile.problem === 'unsafe') {
       // The cell path was proven unsafe before ANY read: report the path, nothing else.
       push('unsafe_path', { path: profile.unsafe }, 'unsafe or symlinked cell path ancestor; the node profile is not read and no identity is emitted for this node.');
+    } else if (profile.problem === 'conflict') {
+      // Both node.json and agent.ktav exist: no winner, the identity must be reconciled.
+      push('node_id_conflict', { address: old, ...(profile.path ? { path: rel(profile.path) } : {}) },
+        'Both node.json and agent.ktav exist for this node; the portable identities must be reconciled before the move.');
     } else if (profile.problem === 'unreadable') {
-      push('node_identity_missing', { address: old, path: rel(join(cellDir(old), 'node.json')) },
-        'The portable node profile (node.json) is unreadable or carries no usable UUID; the stable ID for this move row is unknown.');
+      push('node_identity_missing', { address: old, path: rel(profile.path ?? join(cellDir(old), 'node.json')) },
+        'The portable node profile is unreadable or carries no usable UUID; the stable ID for this move row is unknown.');
     }
     let uuid = profile.id ? profile.id.toLowerCase() : null;
     if (!passportBlocked) {
@@ -434,8 +436,7 @@ export function movePreviewScan(src, target) {
   return { src, target, moves, findings };
 }
 
-// Text sections + schema-1 document + the machine outcome. Blockers keep exit 4 via
-// die('',4) exactly like diagnose; warn/info findings exit 0. Each finding line appends
+// Text sections + schema-1 document + machine outcome; blockers keep exit 4 via die('',4) like diagnose; warn/info exit 0.
 // the allowlisted identifiers in a fixed order (no secrets).
 function previewLocks(address) {
   try { return lockEntriesReadOnly(address); }

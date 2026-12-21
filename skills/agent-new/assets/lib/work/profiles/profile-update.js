@@ -1,7 +1,8 @@
 // Owner-authorized update of bounded portable responsibility fields.
 import { args, die, assertValidAddress } from '../../foundation/state.js';
 import { readMeta, updateMeta } from '../../coordination/meta.js';
-import { writeNodeProfile, readNodeProfile } from '../profile-export.js';
+import { writeNodeProfile } from '../profile-export.js';
+import { readProfileFileAt, profileKindLabel } from './profile-store.js';
 import { parsePortableList, validatePortableFields } from './profile-schema.js';
 import { emitJson, jsonRequested } from '../../views/json.js';
 
@@ -21,17 +22,19 @@ export function cmdProfileUpdate({ parsedArgs = args, output = console.log, root
   const passport = readMeta(address);
   if (!passport) die(`Agent "${address}" not found.`, 3);
   if (passport.state !== 'live') die(`Agent "${address}" is not active; portable profile update refused.`, 6);
-  const currentProfile = readNodeProfile(address, { root });
+  const stored = readProfileFileAt(address, { root });
+  const label = stored ? profileKindLabel(stored.kind) : 'node.json';
+  const currentProfile = stored?.profile ?? null;
   if (!currentProfile) die(`Agent "${address}" has no portable node profile; explicitly export profiles before updating responsibility fields.`, 1);
   const freshPassport = readMeta(address);
   if (!freshPassport || freshPassport.state !== 'live') die(`Agent "${address}" is no longer active; portable profile update refused.`, 6);
   if (passport.node_id && passport.node_id.toLowerCase() !== currentProfile.id.toLowerCase()) {
-    die(`Agent "${address}" passport identity conflicts with node.json; no files changed.`, 1);
+    die(`Agent "${address}" passport identity conflicts with ${label}; no files changed.`, 1);
   }
   if (passport.role !== currentProfile.role
     || JSON.stringify(passport.competencies ?? []) !== JSON.stringify(currentProfile.competencies ?? [])
     || JSON.stringify(passport.boundaries ?? []) !== JSON.stringify(currentProfile.boundaries ?? [])) {
-    die(`Agent "${address}" passport fields conflict with node.json; no files changed.`, 1);
+    die(`Agent "${address}" passport fields conflict with ${label}; no files changed.`, 1);
   }
   if (freshPassport.role !== currentProfile.role
     || JSON.stringify(freshPassport.competencies ?? []) !== JSON.stringify(currentProfile.competencies ?? [])
@@ -50,7 +53,7 @@ export function cmdProfileUpdate({ parsedArgs = args, output = console.log, root
       die(`Agent "${address}" passport fields changed during portable profile update; inspect state.`, 1);
     }
     if (fresh.node_id && fresh.node_id.toLowerCase() !== profile.id.toLowerCase()) {
-      die(`Agent "${address}" passport identity conflicts with node.json; no files changed.`, 1);
+      die(`Agent "${address}" passport identity conflicts with ${label}; no files changed.`, 1);
     }
     fresh.node_id ??= profile.id;
     fresh.competencies = fields.competencies;
@@ -60,7 +63,7 @@ export function cmdProfileUpdate({ parsedArgs = args, output = console.log, root
     || newPassport.role !== profile.role
     || JSON.stringify(newPassport.competencies ?? []) !== JSON.stringify(fields.competencies)
     || JSON.stringify(newPassport.boundaries ?? []) !== JSON.stringify(fields.boundaries)) { /* node:coverage ignore next 2 */ // defence in depth: updateMeta has just written these values
-    die(`Agent "${address}" passport changed during portable profile update; inspect node.json and passport before retrying.`, 1);
+    die(`Agent "${address}" passport changed during portable profile update; inspect ${label} and passport before retrying.`, 1);
   }
   const result = {
     address,

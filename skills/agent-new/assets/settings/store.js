@@ -16,6 +16,7 @@ import { parseKtav, setKtavValue, writeKtavFile } from '../ktav/index.js';
 import {
   parseConfigKtav, parseLocalKtav, serializeConfigObject, serializeLocalObject,
   effectiveFromLayers, normalizeLegacyConfig, CONFIG_KTAV_SCHEMA, LOCAL_KTAV_SCHEMA,
+  LOCAL_TREE_KEYS,
 } from './schema.js';
 import {
   lstatOrNull, assertPlainDir, assertRegularTarget, readRegularText,
@@ -158,6 +159,19 @@ export function writeNewTreeConfig(cfg, override = {}) {
     if (Object.keys(policy).length > 0) local.policy = { ...policy };
   }
   if (Object.prototype.hasOwnProperty.call(cfg, 'prompt_retention')) local.prompt_retention = cfg.prompt_retention;
+  // Preserve existing, valid local.ktav address sections across a rewrite:
+  // a full-tree write must not silently drop private per-address settings.
+  const sections = {};
+  if (lstatOrNull(LOCAL_KTAV_PATH) !== null && lstatOrNull(CONFIG_KTAV_PATH) !== null
+    && lstatOrNull(CONFIG_PATH) !== null) {
+    const existingTree = readKtavTreeAt(AGENTS_ROOT);
+    if (existingTree) {
+      for (const key of Object.keys(existingTree.local)) {
+        if (!LOCAL_TREE_KEYS.includes(key)) sections[key] = existingTree.local[key];
+      }
+    }
+  }
+  for (const key of Object.keys(sections).sort()) local[key] = sections[key];
   const configText = serializeConfigObject(portable);
   const hasLocal = Object.keys(local).length > 0;
   const localText = hasLocal ? serializeLocalObject(local) : null;

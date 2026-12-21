@@ -16,6 +16,7 @@ import { safeName } from '../foundation/backend-call/result-projections.js';
 import { RUNS_DIR, effectiveRunState, readRunDescriptor, validRunId } from '../foundation/state/runs.js';
 import { readManifest, stateOf as handoffStateOf } from '../lifecycle/area/handoff.js';
 import { readPortableProfile } from '../work/profiles/profile-schema.js';
+import { parseProfileKtav } from '../work/profiles/profile-ktav.js';
 import { notePath, plainText, invalid, normalizeReturnPlan, MAX_RETURN_NOTES, sameIdentity, storedPlan } from './model.js';
 
 export const RETURN_FINDING_CODES = [
@@ -49,17 +50,26 @@ export function readReturnIdentity(address) {
     || !meta.role.trim() || meta.state !== 'live') {
     return { ...result, problem: 'missing', detail: 'cannot establish a live node identity.' };
   }
-  const profilePath = join(cellDir(address), 'node.json');
+  // Both portable profile kinds are read; both at once is a conflict (no winner).
+  const legacyPath = join(cellDir(address), 'node.json');
+  const ktavPath = join(cellDir(address), 'agent.ktav');
   const badProfile = unsafeAncestor([...address.split('/'), 'node.json']);
   if (badProfile) return { ...result, meta, problem: 'unsafe', unsafePath: badProfile, detail: 'unsafe profile path' };
-  const profileStat = stat(profilePath);
+  const legacyStat = stat(legacyPath), ktavStat = stat(ktavPath);
   let id = meta.node_id ?? meta.id ?? null;
+  if (legacyStat && ktavStat) return { ...result, meta, problem: 'conflicting', detail: 'conflicting portable identity.' };
+  const profilePath = legacyStat ? legacyPath : ktavPath;
+  const profileStat = legacyStat ?? ktavStat;
   if (profileStat) {
     if (profileStat.isSymbolicLink() || !profileStat.isFile()) {
       return { ...result, meta, problem: 'unsafe', unsafePath: rel(profilePath), detail: 'unsafe profile leaf' };
     }
     let profile;
-    try { profile = JSON.parse(readFileSync(profilePath, 'utf8')); } catch { return { ...result, meta, problem: 'conflicting', detail: 'unreadable portable identity.' }; }
+    try {
+      profile = legacyStat
+        ? JSON.parse(readFileSync(profilePath, 'utf8'))
+        : parseProfileKtav(readFileSync(profilePath, 'utf8'), `agent.ktav at ${address}`);
+    } catch { return { ...result, meta, problem: 'conflicting', detail: 'unreadable portable identity.' }; }
     try { readPortableProfile(profile, address); } catch { return { ...result, meta, problem: 'conflicting', detail: 'conflicting portable identity.' }; }
     if (id && String(id).toLowerCase() !== profile.id.toLowerCase()) {
       return { ...result, meta, problem: 'conflicting', detail: 'conflicting portable identity.' };

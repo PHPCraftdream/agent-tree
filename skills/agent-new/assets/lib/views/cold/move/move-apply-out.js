@@ -87,8 +87,7 @@ export function refuseBlockers(src, target, scan, verb) {
 
 // --- move run/journal/plan reading (used by run + rollback + CLI) -----------
 
-export const MOVES_ROOT = join(META_ROOT, 'moves');
-// The journal is append-only; `writeJsonAtomic` is reserved for plan.json (written ONCE).
+export const MOVES_ROOT = join(META_ROOT, 'moves'); // append-only journal; writeJsonAtomic only for plan.json
 export const MOVE_MUTEX = join(META_ROOT, 'locks', '_move.mutex');
 
 export function journal(runDir, step, status, extra = {}) {
@@ -169,6 +168,7 @@ export function validatePlan(plan) {
   const restitch = (address) => address === plan.src ? plan.new_root : `${plan.new_root}${address.slice(plan.src.length)}`;
   for (const row of plan.moves) {
     if (!row || typeof row !== 'object' || Array.isArray(row)) return 'moves row';
+    if (row.local_section !== undefined && row.local_section !== null && (typeof row.local_section !== 'object' || Array.isArray(row.local_section))) return 'moves row local_section';
     if (typeof row.id !== 'string' || !OP.test(row.id)) return 'moves row id';
     if (typeof row.old !== 'string' || !safeAddress(row.old)) return 'moves row old';
     if (typeof row.new !== 'string' || !safeAddress(row.new)) return 'moves row new';

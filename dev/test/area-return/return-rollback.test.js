@@ -8,6 +8,7 @@ const agentsRoot = sandbox('agent-tree-area-return-rollback-');
 useAgentsRoot(agentsRoot);
 process.argv.push('--cwd', agentsRoot);
 const fx = await import('./fixtures.js');
+const { parseProfileKtav } = await import('../../../skills/agent-new/assets/lib/work/profiles/profile-ktav.js');
 const { state, meta, model, store, apply, LEAD, CHILD, OUTSIDER, hashOf, freshTree, writeNote, callCommand, nextOperationId, seedPrivate, readManifestFile, areaEvents, locks, cellRetire, outcome, journalRows, stepsOf: steps, copyDoneRow, childPath, parentPath, retiredWorld } = fx;
 
 // ---- helpers ---------------------------------------------------------------
@@ -25,7 +26,9 @@ const prepareFresh = ({ notes = ['topic.md', 'details.md'], topic = 'T', id = ne
 };
 const seedAccepted = (id, journal) => seedPrivate(id, { decision: 'accepted', journal });
 const passportPath = () => join(agentsRoot, '_meta', ...CHILD.split('/'), 'passport.json');
-const nodeProfile = () => JSON.parse(readFileSync(childPath('node.json'), 'utf8'));
+const nodeProfile = () => existsSync(childPath('agent.ktav'))
+  ? parseProfileKtav(readFileSync(childPath('agent.ktav'), 'utf8'), `agent.ktav at ${CHILD}`)
+  : JSON.parse(readFileSync(childPath('node.json'), 'utf8'));
 // Materialize the interrupted-apply world: returned note bytes under the parent,
 // the published owner map, and the specialist retired (passport + node.json).
 function materialize(id, manifest, notes = ['topic.md', 'details.md']) {

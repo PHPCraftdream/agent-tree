@@ -12,7 +12,7 @@ The test exports portable node profiles through `profile export --apply`, commit
 
 Git env is minimized and isolated (including system/global config disablement and command-scoped identity/signing); Windows retains only executable/platform variables required to run Git. The copied `claude.js` is replaced with a fail-closed no-network backend. Fake A/B implement the registry contract; only restrictive keys appear in `policyEnforced`, while advisory `initiative` stays in `policyKeys`. Restored finite budget caps are safe for deterministic zero-cost backends.
 
-Private `_meta/area-handoffs` phase/receipt state and child passport operation markers are not asserted portable. Ordinary selected-copy, owner-map, and exported node-profile files are the portable records exercised.
+Private `_meta/area-handoffs` phase/receipt state and child passport operation markers are not asserted portable. Ordinary selected-copy, owner-map, and exported node-profile files are the portable records exercised. Exported portable profiles may be `node.json` (legacy trees) or `agent.ktav` (format-7 Ktav trees); readers accept both kinds and refuse when both exist for one address.
 
 ## Reproduction and CI-only verification (not run)
 

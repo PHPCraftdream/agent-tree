@@ -6,7 +6,7 @@ import { readMeta } from '../../coordination/meta.js';
 import { emitJson, jsonRequested } from '../json.js';
 import { inSubtree } from '../subtree/scope.js';
 import { assertPortableNodeProfilePath } from '../../work/profile-export.js';
-import { readPortableProfile } from '../../work/profiles/profile-schema.js';
+import { inspectProfile, parseProfileText, profileKindLabel } from '../../work/profiles/profile-store.js';
 
 const MEMORY_DIRS = new Set(['notes', 'tasks', 'prompts', 'prompt-journal']);
 const TOKEN = /[\p{L}\p{N}]+/gu;
@@ -62,14 +62,15 @@ function safeProfileAt(root, address) {
   assertPortableNodeProfilePath(root, address);
   const directory = realDirectoryAt(root, address);
   if (!directory) return null;
-  const file = join(directory, 'node.json');
-  const info = statPath(file);
-  if (!info) return null;
-  if (info.isSymbolicLink() || !info.isFile()) die(`Refused linked or non-file node.json at ${address}.`, 1);
-  let data;
-  try { data = JSON.parse(readFileSync(file, 'utf8')); }
-  catch { die(`Invalid node.json at ${address}.`, 1); }
-  return readPortableProfile(data, address);
+  const seen = inspectProfile(address, { root, read: false });
+  if (seen.state === 'missing') return null;
+  if (seen.state === 'conflict') die(`Both node.json and agent.ktav exist at ${address}; refusing to choose a winner.`, 1);
+  const label = profileKindLabel(seen.kind);
+  if (seen.state === 'unsafe') die(`Refused linked or non-file ${label} at ${address}.`, 1);
+  let profile;
+  try { profile = parseProfileText(readFileSync(seen.path, 'utf8'), seen.kind, address); }
+  catch { die(`Invalid ${label} at ${address}.`, 1); }
+  return profile;
 }
 
 function listProfileAddresses(root, scope) {

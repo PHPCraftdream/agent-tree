@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { profileFor, writeNodeProfile, removeNodeProfile, captureNodeProfile, rollbackNodeProfile, NODE_PROFILE_SCHEMA_VERSION, cmdProfile } from '../../../../../skills/agent-new/assets/lib/work/profile-export.js';
 import { EngineDie } from '../../../../../skills/agent-new/assets/lib/foundation/state.js';
+import { parseProfileKtav } from '../../../../../skills/agent-new/assets/lib/work/profiles/profile-ktav.js';
 
 // Profile-export coverage lives here to respect the interface-directory file-count limit.
 function fixture(format = 6) {
@@ -78,9 +79,12 @@ test('format 7 Ktav trees export like legacy trees: dry-run without writes, then
     assert.equal(dry.source_format, 7);
     assert.equal(dry.dry_run, true);
     assert.equal(existsSync(join(cell, 'node.json')), false);
+    assert.equal(existsSync(join(cell, 'agent.ktav')), false);
     const applied = invoke(tree, [['apply', true], ['confirm-root', resolve(tree)]]);
     assert.equal(applied.dry_run, false);
-    const saved = JSON.parse(readFileSync(join(cell, 'node.json'), 'utf8'));
+    assert.equal(existsSync(join(cell, 'node.json')), false);
+    assert.equal(existsSync(join(cell, 'agent.ktav')), true);
+    const saved = parseProfileKtav(readFileSync(join(cell, 'agent.ktav'), 'utf8'), 'unit');
     assert.deepEqual(Object.keys(saved), ['schema_version', 'id', 'role', 'state', 'competencies', 'boundaries']);
     assert.equal(invoke(tree, [['apply', true], ['confirm-root', resolve(tree)]]).nodes[0].status, 'unchanged');
     assert.equal(existsSync(join(tree, '_meta', 'unit', 'prompt-journal')), false);
@@ -399,4 +403,39 @@ test('lifecycle writer preserves identity and refuses foreign profile replacemen
     assert.throws(() => writeNodeProfile('unit', { role: 'researcher', state: 'live' }, { root: tree, lifecycle: true }));
     assert.equal(readFileSync(join(cell, 'node.json'), 'utf8'), 'foreign concurrent data');
   } finally { rmSync(tree, { recursive: true, force: true }); }
+});
+
+test('a cell without a passport but with a non-file profile refuses in the cell scan', () => {
+  const tree = fixture();
+  try {
+    mkdirSync(join(tree, 'orphan', 'node.json'), { recursive: true });
+    assert.throws(() => invoke(tree), /Refused linked or non-file node\.json/);
+  } finally { rmSync(tree, { recursive: true, force: true }); }
+});
+
+test('export apply refuses a non-file publication and a changed created profile during rollback', () => {
+  const tree = fixture();
+  try {
+    node(tree, 'solo', { role: 'researcher', state: 'live' });
+    assert.throws(() => cmdProfile({
+      parsedArgs: { _: ['export'], 'agents-root': tree, apply: true, 'confirm-root': resolve(tree) }, output: () => {},
+      publishLink: (from, to) => { linkSync(from, to); rmSync(to); mkdirSync(to); },
+    }), /Published profile path changed/);
+    assert.equal(lstatSync(join(tree, 'solo', 'node.json')).isDirectory(), true);
+  } finally { rmSync(tree, { recursive: true, force: true }); }
+  const two = fixture();
+  try {
+    node(two, 'alpha', { role: 'researcher', state: 'live' });
+    node(two, 'beta', { role: 'researcher', state: 'live' });
+    let calls = 0;
+    assert.throws(() => cmdProfile({
+      parsedArgs: { _: ['export'], 'agents-root': two, apply: true, 'confirm-root': resolve(two) }, output: () => {},
+      publishLink: (from, to) => {
+        if (++calls === 1) { linkSync(from, to); writeFileSync(to, 'tampered\n'); return; }
+        throw new Error('injected second publication failure');
+      },
+    }), /injected second publication failure/);
+    assert.equal(readFileSync(join(two, 'alpha', 'node.json'), 'utf8'), 'tampered\n');
+    assert.equal(existsSync(join(two, 'beta', 'node.json')), false);
+  } finally { rmSync(two, { recursive: true, force: true }); }
 });

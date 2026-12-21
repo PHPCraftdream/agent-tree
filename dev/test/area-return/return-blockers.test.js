@@ -12,6 +12,7 @@ useAgentsRoot(agentsRoot);
 process.argv.push('--cwd', agentsRoot);
 const fx = await import('./fixtures.js');
 const handoff = await import('../../../skills/agent-new/assets/lib/lifecycle/area/handoff.js');
+const { parseProfileKtav } = await import('../../../skills/agent-new/assets/lib/work/profiles/profile-ktav.js');
 const { meta, scan, apply, outcome, LEAD, CHILD, OTHER, OUTSIDER, hashOf, freshTree, createNode, writeNote, nextOperationId, withCaller, model, store } = fx;
 
 // Normalize a path to forward slashes so expectations are portable across platforms.
@@ -428,21 +429,19 @@ test('apply identity: no node.json but passport node_id completes the return', (
   assert.equal(requestAsChild(id).error.code, 5);
   apply.decideReturn({ caller: null, id, decision: 'accepted' });
   assert.equal(meta.readMeta(CHILD).state, 'retired');
-  assert.equal(readFileSync(join(agentsRoot, LEAD, 'notes', 'topic.md'), 'utf8'),
-    readFileSync(childCell('notes', 'topic.md'), 'utf8'));
+  assert.equal(readFileSync(join(agentsRoot, LEAD, 'notes', 'topic.md'), 'utf8'), readFileSync(childCell('notes', 'topic.md'), 'utf8'));
 });
-
 test('apply identity: born-based fallback completes when node_id and profile are absent', () => {
   freshTree();
   rmSync(childCell('node.json'));
-  const m = meta.readMeta(CHILD);
-  delete m.node_id;
+  const m = meta.readMeta(CHILD); delete m.node_id;
   meta.writeMeta(CHILD, m);
   const id = nextOperationId();
   assert.equal(requestAsChild(id).error.code, 5);
   apply.decideReturn({ caller: null, id, decision: 'accepted' });
   assert.equal(meta.readMeta(CHILD).state, 'retired');
-  const profile = JSON.parse(readFileSync(childCell('node.json'), 'utf8'));
+  const profile = parseProfileKtav(readFileSync(childCell('agent.ktav'), 'utf8'), `agent.ktav at ${CHILD}`);
+  assert.equal(existsSync(childCell('node.json')), false);
   assert.equal(profile.state, 'retired');
   assert.equal(meta.readMeta(CHILD).node_id, profile.id);
   assert.equal(store.readReturnJournal(id).find((r) => r.step === 'retire_intent' && r.status === 'done').adopted_id, profile.id);

@@ -31,6 +31,7 @@ import { cellDir, metaAt, readNodeId, rel, safePassport, statQuiet } from '../mo
 import { movePreviewScan } from '../move-preview.js';
 import { emitOutcome, proveForWrite, restitchVerdict, sessionVerdict, chainPlain, locationOf, verifyRowIdentity } from './move-apply-out.js';
 import { journal, nameOf, stepDone, hasStep, listRuns, readJournal, reconcilableWith } from './move-apply-run.js';
+import { precheckRollbackLocalSections, rollbackLocalSectionTransfers } from './move-local-sections.js';
 
 // Lock rows that block, the same active/suspect set the preview scan uses.
 const ACTIVE_LOCK_STATUSES = ['live', 'unknown', 'suspected-orphan', 'git-suspected-orphan'];
@@ -150,6 +151,10 @@ export function executeRollback({ runId, src }) {
       && r.address === snap.address && (r.status === 'done' || r.status === 'intent'));
     if (journaled || carriesRewrite(snap, meta, map, revMap)) assertCrossIdentity(snap.address, meta);
   }
+  // The local.ktav precheck, BEFORE any journal write or step (started still false): both-present,
+  // lost-original and other conflicts refuse with journal/plan/fs byte-identical.
+  const localConflict = precheckRollbackLocalSections(plan);
+  if (localConflict) conflictRef(localConflict);
   const reversedSteps = [];
   const categoryOf = (error) => error?.code === 'EUNSAFE' ? 'unsafe_path'
     : error?.code === 'ENOENT' ? 'missing_source'
@@ -347,6 +352,9 @@ export function executeRollback({ runId, src }) {
   if (srcRow && srcRow.old !== srcRow.new) {
     unRename('rollback_move_meta', srcRow, metaAt(srcRow.new), metaAt(srcRow.old));
     unRename('rollback_move_cell', srcRow, cellDir(srcRow.new), cellDir(srcRow.old));
+    // After both reverse renames, before `rolled_back`: the CURRENT destination section
+    // (fresh edits preserved) moves back; no layer or nothing-to-move = no journal lines.
+    rollbackLocalSectionTransfers({ plan, step });
   }
   jw('rolled_back', 'done');
   return reversedSteps.length;

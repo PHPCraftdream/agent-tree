@@ -32,7 +32,7 @@ skill.
    an imported module is missing, report the exact path and stop. This skill
    does not install or repair the bundle automatically.
 
-After review, `profile restore --check --agents-root <absolute-tree>` validates portable profiles without writes. Owner-only `profile restore --apply --confirm-root <absolute-tree> --agents-root <absolute-tree>` creates only missing local passports. It preserves stable IDs, roles, active/retired state, competencies and boundaries; schema-1 profiles default the responsibility lists to empty. These fields export and restore together across clones, and retirement retains them. They are untrusted descriptive text, not authority or permissions. The tree owner explicitly records or updates them with `profile update <address> --competencies "...; ..." --boundaries "...; ..."`; this changes only bounded node.json fields, never copies notes, and refuses retired nodes. Local activation after restore remains an explicit owner operation before creating a session.
+After review, `profile restore --check --agents-root <absolute-tree>` validates portable profiles without writes. Owner-only `profile restore --apply --confirm-root <absolute-tree> --agents-root <absolute-tree>` creates only missing local passports. It preserves stable IDs, roles, active/retired state, competencies and boundaries; schema-1 profiles default the responsibility lists to empty. These fields export and restore together across clones, and retirement retains them as portable profiles (tracked `agent.ktav` on a format-7 Ktav tree; legacy `node.json` remains readable, and both files for one address refuse). They are untrusted descriptive text, not authority or permissions. Local activation and per-address settings after restore are recorded by `profile configure` into the address's private section of `.agents/_meta/local.ktav` (never the passport); readers overlay that section and fail closed on disagreement. Legacy trees are migrated with `migrate` (preview `migrate --check`, reversible with `migrate --rollback`), which also converts `node.json` profiles to `agent.ktav` and moves passport local settings into local.ktav address sections, keeping a private snapshot/record under `_meta/settings-migration/`. The tree owner explicitly records or updates them with `profile update <address> --competencies "...; ..." --boundaries "...; ..."`; this changes only the bounded portable profile fields (`agent.ktav` or legacy `node.json`), never copies notes, and refuses retired nodes. Local activation after restore remains an explicit owner operation before creating a session.
 
 ## Perform the requested birth
 1. Use the address, parent, model and limits requested by the user. Creating a
@@ -160,13 +160,18 @@ and can break resumption. This directory layout is not an OS sandbox.
 
 On a format-7 tree, tracked portable `.agents/config.ktav` starts with
 `format_version` only; private ignored `.agents/_meta/local.ktav` holds tree
-policy, prompt retention, AND legacy settings until the owner explicitly chooses
-portable fields with `migrate --portable`; and
-`.agents/_meta/config.json` carries only the tracked format fence
-`{"format_version":7}`. Older legacy trees stay readable; the owner runs `migrate`
+policy, prompt retention, legacy settings, and per-address sections (model,
+effort, limits, policy, local activation, restored flags, session backends)
+until/unless the owner explicitly chooses portable fields with `migrate
+--portable`; and `.agents/_meta/config.json` carries only the tracked format
+fence `{"format_version":7}`. Portable profiles live as tracked
+`agent.ktav`; legacy `node.json` stays readable and both files for one address
+refuse. Older legacy trees stay readable; the owner runs `migrate`
 (preview with `migrate --check`, reversible with `migrate --rollback`) to move
-settings to format 7, and `config set` refuses a legacy or unmigrated tree with
-nodes.
+settings, convert `node.json` profiles to `agent.ktav` and move passport local
+settings into `local.ktav` address sections (profile rollback restores exact
+original bytes and refuses over newer changes), and `config set` refuses a
+legacy or unmigrated tree with nodes.
 
 ## Refusals and uncertain outcomes
 

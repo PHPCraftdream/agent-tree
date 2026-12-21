@@ -5,6 +5,7 @@ import { join, resolve, dirname, parse } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { die, assertValidAddress, assertValidBirthAddress, existingAddressCollision, TREE_KTAV_FORMAT } from '../foundation/state.js';
 import { readPortableProfile, validatePortableFields } from './profiles/profile-schema.js';
+import { parseProfileKtav } from './profiles/profile-ktav.js';
 import { readKtavTreeAt } from '../../settings/store.js';
 import { serializeConfigObject, serializeLocalObject } from '../../settings/schema.js';
 import { fenceText } from '../../settings/fence.js';
@@ -24,11 +25,17 @@ function noLinks(root, address = '') {
   }
 }
 function profile(file, address) {
+  const label = file.split(/[\\/]/).pop();
   const s = stat(file);
   if (!s) return null;
-  if (s.isSymbolicLink() || !s.isFile()) die(`Refused linked or non-file node.json: ${file}`, 1);
-  let d; try { d = JSON.parse(readFileSync(file, 'utf8')); } catch { die(`Invalid node.json at ${address}; no files changed.`, 1); }
-  d = readPortableProfile(d, address);
+  if (s.isSymbolicLink() || !s.isFile()) die(`Refused linked or non-file ${label}: ${file}`, 1);
+  const text = readFileSync(file, 'utf8');
+  let d;
+  if (label === 'agent.ktav') d = parseProfileKtav(text, `agent.ktav at ${address}`);
+  else {
+    try { d = JSON.parse(text); } catch { die(`Invalid node.json at ${address}; no files changed.`, 1); }
+    d = readPortableProfile(d, address);
+  }
   assertValidAddress(address);
   const collision = existingAddressCollision(address);
   if (collision) die(`Invalid/reserved profile path at ${address}; no files changed.`, 1);
@@ -42,7 +49,7 @@ function inspectServiceProfiles(localRoot) {
     for (const ent of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, ent.name), s = stat(path);
       if (ent.isSymbolicLink() || s?.isSymbolicLink()) die(`Refused linked metadata path: ${path}`, 1);
-      if (ent.name === 'node.json') die(`Invalid portable node profile in service storage: ${path}; no files changed.`, 1);
+      if (ent.name === 'node.json' || ent.name === 'agent.ktav') die(`Invalid portable node profile in service storage: ${path}; no files changed.`, 1);
       if (s?.isDirectory()) visit(path);
     }
   };
@@ -54,13 +61,16 @@ function walk(root) {
     const ds = stat(dir); if (!ds) return;
     if (ds.isSymbolicLink() || !ds.isDirectory()) die(`Refused linked or non-directory tree path: ${dir}`, 1);
     if (address) {
-      const p = profile(join(dir, 'node.json'), address);
+      const legacyPath = join(dir, 'node.json'), ktavPath = join(dir, 'agent.ktav');
+      const legacyStat = stat(legacyPath), ktavStat = stat(ktavPath);
+      if (legacyStat && ktavStat) die(`Both node.json and agent.ktav exist at ${address}; refusing to choose a winner.`, 1);
+      const p = profile(legacyStat ? legacyPath : ktavPath, address);
       if (p) rows.push({ address, profile: p });
     }
     for (const ent of readdirSync(dir, { withFileTypes: true })) {
       const child = join(dir, ent.name), cs = stat(child);
       if (ent.isSymbolicLink() || cs?.isSymbolicLink()) die(`Refused linked candidate path: ${child}`, 1);
-      if (!address && ent.name !== '_meta' && !cs?.isDirectory() && ent.name === 'node.json') die(`node.json must be inside a cell directory: ${child}`, 1);
+      if (!address && ent.name !== '_meta' && !cs?.isDirectory() && (ent.name === 'node.json' || ent.name === 'agent.ktav')) die(`${ent.name} must be inside a cell directory: ${child}`, 1);
       if (address && ['notes', 'tasks', 'prompts', 'prompt-journal'].includes(ent.name)) continue;
       if (!cs?.isDirectory() || (!address && ent.name === '_meta')) continue;
       visit(child, address ? `${address}/${ent.name}` : ent.name);

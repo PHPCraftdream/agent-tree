@@ -11,6 +11,7 @@ const state = await import('../../../../skills/agent-new/assets/lib/foundation/s
 const meta = await import('../../../../skills/agent-new/assets/lib/coordination/meta.js?session-meta-unit');
 const git = await import('../../../../skills/agent-new/assets/lib/foundation/git.js?session-git-unit');
 const locks = await import('../../../../skills/agent-new/assets/lib/coordination/locks-core.js?session-locks-unit');
+const { parseProfileKtav } = await import('../../../../skills/agent-new/assets/lib/work/profiles/profile-ktav.js');
 
 test('retire rollback preserves exact prior bytes, absence, and foreign same-role replacement without passport writes/commits', () => {
   const address = 'retire-profile-rollback'; const cell = state.cellDir(address);
@@ -87,9 +88,9 @@ test('session close and retire enforce lifecycle invariants', () => {
     state.args._ = [address];
     lifecycle.cmdRetire();
     assert.equal(meta.readMeta(address).state, 'retired');
-    assert.equal(JSON.parse(readFileSync(join(state.cellDir(address), 'node.json'), 'utf8')).state, 'retired');
-    assert.equal(JSON.parse(readFileSync(join(state.metaDir(address), 'passport.json'), 'utf8')).node_id,
-      JSON.parse(readFileSync(join(state.cellDir(address), 'node.json'), 'utf8')).id);
+    const retiredProfile = parseProfileKtav(readFileSync(join(state.cellDir(address), 'agent.ktav'), 'utf8'), address);
+    assert.equal(retiredProfile.state, 'retired');
+    assert.equal(JSON.parse(readFileSync(join(state.metaDir(address), 'passport.json'), 'utf8')).node_id, retiredProfile.id);
   } finally {
     state.args._ = previous;
   }
