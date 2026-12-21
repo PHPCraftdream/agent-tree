@@ -13,7 +13,7 @@ import {
   readMarkdownSnapshot, sameSizeEdit, summarizePortableMemoryDoctor, throwingDeps,
   tmpRoot, withIntegrityDeps, withWriteForbidden, writeFileSync, writeRawText,
 } from './fixtures.js';
-import { syncMarkdownMemory } from '../portable-memory/repair/fixtures.js';
+import { syncMarkdownMemory } from '../../fixtures.js';
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const codeList = (findings) => findings.map((finding) => finding.code);

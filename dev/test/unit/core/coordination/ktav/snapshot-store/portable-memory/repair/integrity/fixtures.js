@@ -8,21 +8,21 @@ import { join } from 'node:path';
 import {
   applyPortableMemoryRepair, checkPortableMemoryIntegrity, portableIntegrityDeps,
   previewPortableMemoryRepair, projectIntegrityResult, summarizePortableMemoryDoctor,
-} from '../../../../../../../../skills/agent-new/assets/lib/coordination/meta/portable-memory-integrity/index.js';
-import { PortableMemoryError } from '../../../../../../../../skills/agent-new/assets/lib/coordination/meta/portable-memory/index.js';
-import { MarkdownSnapshotError } from '../../../../../../../../skills/agent-new/assets/markdown/snapshot-store.js';
-import { EngineDie } from '../../../../../../../../skills/agent-new/assets/lib/foundation/state.js';
-import { setOutcomeObserver } from '../../../../../../../../skills/agent-new/assets/lib/foundation/backend-call/outcome.js';
+} from '../../../../../../../../../../skills/agent-new/assets/lib/coordination/meta/portable-memory-integrity/index.js';
+import { PortableMemoryError } from '../../../../../../../../../../skills/agent-new/assets/lib/coordination/meta/portable-memory/index.js';
+import { MarkdownSnapshotError } from '../../../../../../../../../../skills/agent-new/assets/markdown/snapshot-store.js';
+import { EngineDie } from '../../../../../../../../../../skills/agent-new/assets/lib/foundation/state.js';
+import { setOutcomeObserver } from '../../../../../../../../../../skills/agent-new/assets/lib/foundation/backend-call/outcome.js';
 import {
   defaultDispatchDeps, dispatchCommand, validateCommandFlags,
-} from '../../../../../../../../skills/agent-new/assets/commands/dispatch.js';
-import { projectResult } from '../../../../../../../../skills/agent-new/assets/lib/foundation/backend-call/result-projections.js';
-import { cmdDoctor, cmdIntegrity } from '../../../../../../../../skills/agent-new/assets/lib/coordination/meta/portable-memory-integrity/index.js';
+} from '../../../../../../../../../../skills/agent-new/assets/commands/dispatch.js';
+import { projectResult } from '../../../../../../../../../../skills/agent-new/assets/lib/foundation/backend-call/result-projections.js';
+import { cmdDoctor, cmdIntegrity } from '../../../../../../../../../../skills/agent-new/assets/lib/coordination/meta/portable-memory-integrity/index.js';
 
 // Everything the repair-layer fixtures already export (builders, tmp roots,
 // seam overrides, write-forbidden guard, leak assertions, snapshot helpers).
-export * from '../portable-memory/repair/fixtures.js';
-import { areaFiles, doc, ID_A, ID_B, ID_C, ID_STALE, syncMarkdownMemory } from '../portable-memory/repair/fixtures.js';
+export * from '../fixtures.js';
+import { areaFiles, doc, ID_A, ID_B, ID_C, ID_STALE, syncMarkdownMemory } from '../../fixtures.js';
 
 export {
   EngineDie, MarkdownSnapshotError, PortableMemoryError, applyPortableMemoryRepair,

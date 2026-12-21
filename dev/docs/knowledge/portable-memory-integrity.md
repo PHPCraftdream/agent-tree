@@ -8,11 +8,11 @@ repair layer of [markdown-repair.md](markdown-repair.md) (#84). It sits on
 top of the collection/discovery layer of
 [portable-memory-sync.md](portable-memory-sync.md) and the index CLI of
 [portable-memory-index.md](portable-memory-index.md). Unit tests live in
-[`command.test.js`](../../test/unit/core/coordination/ktav/snapshot-store/integrity/command.test.js),
-[`service.test.js`](../../test/unit/core/coordination/ktav/snapshot-store/integrity/service.test.js),
-[`projections.test.js`](../../test/unit/core/coordination/ktav/snapshot-store/integrity/projections.test.js)
+[`command.test.js`](../../test/unit/core/coordination/ktav/snapshot-store/portable-memory/repair/integrity/command.test.js),
+[`service.test.js`](../../test/unit/core/coordination/ktav/snapshot-store/portable-memory/repair/integrity/service.test.js),
+[`projections.test.js`](../../test/unit/core/coordination/ktav/snapshot-store/portable-memory/repair/integrity/projections.test.js)
 and
-[`fixtures.js`](../../test/unit/core/coordination/ktav/snapshot-store/integrity/fixtures.js);
+[`fixtures.js`](../../test/unit/core/coordination/ktav/snapshot-store/portable-memory/repair/integrity/fixtures.js);
 end to end in
 [`integrity-cli.test.js`](../../test/e2e/cli-v2/integrity-cli.test.js).
 The installer's separate `subagent-tree doctor` is NOT changed by #87.

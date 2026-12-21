@@ -7,7 +7,7 @@ import test from 'node:test';
 import {
   assert, projectIntegrityResult, projectResult,
 } from './fixtures.js';
-import { machineResult } from '../../../../../../../../skills/agent-new/assets/lib/foundation/backend-call/result-projections.js';
+import { machineResult } from '../../../../../../../../../../skills/agent-new/assets/lib/foundation/backend-call/result-projections.js';
 
 const ID1 = 'doc-11111111-1111-4111-8111-111111111111';
 const ID2 = 'doc-22222222-2222-4222-8222-222222222222';

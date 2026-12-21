@@ -8,7 +8,7 @@ import {
   assert, capture, cmdDoctor, cmdIntegrity, defaultDispatchDeps, dieOf,
   dispatchCommand, projectResult, refusal, validateCommandFlags,
 } from './fixtures.js';
-import { ownerOnlyName } from '../../../../../../../../skills/agent-new/assets/lib/foundation/state/caller.js';
+import { ownerOnlyName } from '../../../../../../../../../../skills/agent-new/assets/lib/foundation/state/caller.js';
 
 const ID4 = 'doc-44444444-4444-4444-8444-444444444444';
 const ID5 = 'doc-55555555-5555-4555-8555-555555555555';
