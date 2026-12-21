@@ -231,8 +231,15 @@ test('injected open failures classify ELOOP as unsafe and other errors as incomp
   failWith('ELOOP');
 });
 
+// В этих проверках первым читаемым документом должна быть сама заметка.
+function notesOnlyTree(t) {
+  const root = tmpRoot(t);
+  areaFiles(root, 'coord', { 'notes/a.md': noteC() });
+  return { root, notes: join(root, 'coord', 'notes') };
+}
+
 test('a changed parent directory identity refuses the read', (t) => {
-  const { root, notes } = safetyTree(t);
+  const { root, notes } = notesOnlyTree(t);
   const entry = join(notes, 'a.md');
   let opened = false;
   let readFileRan = false;
@@ -251,7 +258,7 @@ test('a changed parent directory identity refuses the read', (t) => {
 });
 
 test('a changed file identity between open and read refuses the read', (t) => {
-  const { root, notes } = safetyTree(t);
+  const { root, notes } = notesOnlyTree(t);
   const entry = join(notes, 'a.md');
   const real = realLstat(entry);
   let reads = 0;
@@ -261,7 +268,7 @@ test('a changed file identity between open and read refuses the read', (t) => {
       lstatSync: (path) => {
         if (path !== entry) return realLstat(path);
         reads += 1;
-        return reads >= 3 ? fakeStats({ kind: 'file', dev: real.dev, ino: real.ino + 1 }) : realLstat(path);
+        return reads >= 3 ? fakeStats({ kind: 'file', dev: real.dev, ino: real.ino === 1 ? 2 : 1 }) : realLstat(path);
       },
       readFileSync: () => { readFileRan = true; throw new Error('must not read'); },
     },
@@ -289,7 +296,7 @@ test('non-UTF-8 document bytes are refused as invalid content', (t) => {
 });
 
 test('a non-portable collected path is refused before the file is read', (t) => {
-  const { root, notes } = safetyTree(t);
+  const { root, notes } = notesOnlyTree(t);
   let readFileRan = false;
   withOverrides({
     memory: { readdirSync: (path) => path === notes ? ['bad:name.md'] : realReaddir(path) },
