@@ -119,8 +119,7 @@ test('previewSettingsMigration: complete record with a format-7 tree; resume wit
   const originalText = seedLegacy();
   const saved = saveDeps('writeConfigKtav');
   migrate.settingsMigrationDeps.writeConfigKtav = () => { throw new Error('injected'); };
-  try { migrate.applySettingsMigration(); } catch { /* stopped after the record write */ }
-  restoreDeps(saved);
+  try { migrate.applySettingsMigration(); } catch { /* stopped after the record write */ } finally { restoreDeps(saved); }
   assert.equal(record().phase, 'in_progress');
   const preview = migrate.previewSettingsMigration();
   assert.equal(preview.resume, true);
@@ -138,21 +137,24 @@ test('previewSettingsMigration: complete record with a format-7 tree; resume wit
   seedLegacy();
   const saved2 = saveDeps('writeConfigKtav');
   migrate.settingsMigrationDeps.writeConfigKtav = () => { throw new Error('injected'); };
-  try { migrate.applySettingsMigration(); } catch { /* expected */ }
-  restoreDeps(saved2);
+  try { migrate.applySettingsMigration(); } catch { /* expected */ } finally { restoreDeps(saved2); }
   const tampered = record();
   tampered.config_sha256 = 'f'.repeat(64);
   writeRecord(tampered);
   die1(() => migrate.previewSettingsMigration(), /recorded migration plan no longer matches the snapshot/);
-  // a resume whose config.ktav write silently no-ops cannot verify the tree
+  // a resume whose config.ktav write silently no-ops refuses the post-write
+  // hash check before touching local.ktav, and leaves the record in progress
   reset();
   seedLegacy({ depth_max: 2 });
   const saved3 = saveDeps('writeConfigKtav');
-  migrate.settingsMigrationDeps.writeConfigKtav = () => { throw new Error('injected'); };
-  try { migrate.applySettingsMigration(); } catch { /* expected */ }
-  migrate.settingsMigrationDeps.writeConfigKtav = () => { /* silent no-op */ };
-  die1(() => migrate.applySettingsMigration(), /the tree is not a readable format 7/);
-  restoreDeps(saved3);
+  try {
+    migrate.settingsMigrationDeps.writeConfigKtav = () => { throw new Error('injected'); };
+    try { migrate.applySettingsMigration(); } catch { /* expected */ }
+    migrate.settingsMigrationDeps.writeConfigKtav = () => { /* silent no-op */ };
+    die1(() => migrate.applySettingsMigration(), /config\.ktav .*was expected but is missing/);
+    assert.equal(existsSync(CK), false);
+    assert.equal(existsSync(LK), false);
+  } finally { restoreDeps(saved3); }
 });
 
 // --- apply ---------------------------------------------------------------------
@@ -213,8 +215,7 @@ test('applySettingsMigration resumes after failures between steps', () => {
   seedLegacy();
   let saved = saveDeps('writeConfigKtav');
   migrate.settingsMigrationDeps.writeConfigKtav = () => { throw new Error('injected'); };
-  try { migrate.applySettingsMigration(); } catch { /* expected */ }
-  restoreDeps(saved);
+  try { migrate.applySettingsMigration(); } catch { /* expected */ } finally { restoreDeps(saved); }
   assert.equal(record().phase, 'in_progress');
   assert.equal(existsSync(CK), false);
   const resumed = migrate.applySettingsMigration();
@@ -227,8 +228,7 @@ test('applySettingsMigration resumes after failures between steps', () => {
   seedLegacy();
   saved = saveDeps('writeLocalKtav');
   migrate.settingsMigrationDeps.writeLocalKtav = () => { throw new Error('injected'); };
-  try { migrate.applySettingsMigration(); } catch { /* expected */ }
-  restoreDeps(saved);
+  try { migrate.applySettingsMigration(); } catch { /* expected */ } finally { restoreDeps(saved); }
   assert.equal(existsSync(CK), true);
   assert.equal(readFileSync(FENCE, 'utf8'), JSON.stringify(LEGACY, null, 2) + '\n'); // fence untouched
   assert.deepEqual(migrate.applySettingsMigration(), { resumed: true, complete: true });
@@ -240,13 +240,14 @@ test('applySettingsMigration resumes after failures between steps', () => {
   saved = saveDeps('writeRecord');
   let recordCalls = 0;
   const realWriteRecord = migrate.settingsMigrationDeps.writeRecord;
-  migrate.settingsMigrationDeps.writeRecord = (value) => {
-    recordCalls++;
-    if (recordCalls === 1) return realWriteRecord(value);
-    throw new Error('injected');
-  };
-  try { migrate.applySettingsMigration(); } catch { /* expected */ }
-  restoreDeps(saved);
+  try {
+    migrate.settingsMigrationDeps.writeRecord = (value) => {
+      recordCalls++;
+      if (recordCalls === 1) return realWriteRecord(value);
+      throw new Error('injected');
+    };
+    try { migrate.applySettingsMigration(); } catch { /* expected */ }
+  } finally { restoreDeps(saved); }
   assert.equal(record().phase, 'in_progress');
   assert.equal(readFileSync(FENCE, 'utf8'), fence.fenceText(7));
   assert.equal(migrate.settingsMigrationPending(), true);
@@ -259,9 +260,10 @@ test('applySettingsMigration resumes after failures between steps', () => {
   seedLegacy();
   saved = saveDeps('writeConfigKtav', 'writeLocalKtav', 'writeFence');
   const calls = { config: 0, local: 0, fence: 0 };
-  migrate.settingsMigrationDeps.writeConfigKtav = () => { calls.config++; throw new Error('injected'); };
-  try { migrate.applySettingsMigration(); } catch { /* expected */ }
-  restoreDeps(saved);
+  try {
+    migrate.settingsMigrationDeps.writeConfigKtav = () => { calls.config++; throw new Error('injected'); };
+    try { migrate.applySettingsMigration(); } catch { /* expected */ }
+  } finally { restoreDeps(saved); }
   migrate.applySettingsMigration();
   assert.deepEqual(calls, { config: 1, local: 0, fence: 0 });
 });
@@ -272,8 +274,7 @@ test('resume refuses inconsistent intermediate states', () => {
     seedLegacy();
     const saved = saveDeps('writeConfigKtav');
     migrate.settingsMigrationDeps.writeConfigKtav = () => { throw new Error('injected'); };
-    try { migrate.applySettingsMigration(); } catch { /* expected */ }
-    restoreDeps(saved);
+    try { migrate.applySettingsMigration(); } catch { /* expected */ } finally { restoreDeps(saved); }
   };
   // config.ktav exists with wrong bytes
   crashAfterRecord();
@@ -284,9 +285,10 @@ test('resume refuses inconsistent intermediate states', () => {
   const saved0 = saveDeps('writeRecord');
   let recordWrites = 0;
   const realWrite = migrate.settingsMigrationDeps.writeRecord;
-  migrate.settingsMigrationDeps.writeRecord = (v) => { recordWrites++; if (recordWrites === 1) return realWrite(v); throw new Error('stop'); };
-  try { migrate.applySettingsMigration(); } catch { /* expected */ }
-  restoreDeps(saved0);
+  try {
+    migrate.settingsMigrationDeps.writeRecord = (v) => { recordWrites++; if (recordWrites === 1) return realWrite(v); throw new Error('stop'); };
+    try { migrate.applySettingsMigration(); } catch { /* expected */ }
+  } finally { restoreDeps(saved0); }
   mkdirSync(join(A, '_meta'), { recursive: true });
   writeFileSync(LK, 'prompt_retention: off\n');
   die1(() => migrate.applySettingsMigration(), /unexpected local\.ktav exists but the recorded migration planned none/);
@@ -295,8 +297,7 @@ test('resume refuses inconsistent intermediate states', () => {
   seedLegacy();
   const saved = saveDeps('writeFence');
   migrate.settingsMigrationDeps.writeFence = () => { throw new Error('injected'); };
-  try { migrate.applySettingsMigration(); } catch { /* expected */ }
-  restoreDeps(saved);
+  try { migrate.applySettingsMigration(); } catch { /* expected */ } finally { restoreDeps(saved); }
   writeFileSync(LK, 'prompt_retention: tracked\n');
   die1(() => migrate.applySettingsMigration(), /local\.ktav .* changed since it was written/);
   // fence changed to arbitrary bytes
@@ -353,8 +354,7 @@ test('rollbackSettingsMigration restores the original legacy bytes exactly', () 
   seedLegacy({});
   const saved = saveDeps('writeFence');
   migrate.settingsMigrationDeps.writeFence = () => { throw new Error('injected'); };
-  try { migrate.applySettingsMigration(); } catch { /* expected */ }
-  restoreDeps(saved);
+  try { migrate.applySettingsMigration(); } catch { /* expected */ } finally { restoreDeps(saved); }
   migrate.applySettingsMigration(); // resume completes; no local layer planned
   writeFileSync(LK, 'prompt_retention: off\n');
   die1(() => migrate.rollbackSettingsMigration(), /unexpected local\.ktav exists but the migration planned none/);
@@ -369,9 +369,10 @@ test('rollbackSettingsMigration restores the original legacy bytes exactly', () 
   writeFileSync(FENCE, fence.fenceText(7));
   // restore-write failure: fence readback mismatch keeps the record unresolved
   const saved2 = saveDeps('writeFence');
-  migrate.settingsMigrationDeps.writeFence = () => { /* no-op */ };
-  die1(() => migrate.rollbackSettingsMigration(), /byte-for-byte/);
-  restoreDeps(saved2);
+  try {
+    migrate.settingsMigrationDeps.writeFence = () => { /* no-op */ };
+    die1(() => migrate.rollbackSettingsMigration(), /byte-for-byte/);
+  } finally { restoreDeps(saved2); }
   assert.equal(record().phase, 'rolling_back');
   // the failed rollback already removed the new files; a retry still works
   assert.equal(existsSync(CK), false);
@@ -397,8 +398,7 @@ test('rollbackSettingsMigration removes planned new files while the fence is unt
   const originalText = seedLegacy();
   const saved = saveDeps('writeFence');
   migrate.settingsMigrationDeps.writeFence = () => { throw new Error('injected'); };
-  try { migrate.applySettingsMigration(); } catch { /* expected */ }
-  restoreDeps(saved);
+  try { migrate.applySettingsMigration(); } catch { /* expected */ } finally { restoreDeps(saved); }
   assert.equal(readFileSync(FENCE, 'utf8'), originalText); // fence still original
   const out = migrate.rollbackSettingsMigration();
   assert.deepEqual(out, { rolled_back: true, switched: false });
@@ -412,8 +412,7 @@ test('rollbackSettingsMigration removes planned new files while the fence is unt
   seedLegacy();
   const savedFence = saveDeps('writeFence');
   migrate.settingsMigrationDeps.writeFence = () => { throw new Error('injected'); };
-  try { migrate.applySettingsMigration(); } catch { /* expected */ }
-  restoreDeps(savedFence);
+  try { migrate.applySettingsMigration(); } catch { /* expected */ } finally { restoreDeps(savedFence); }
   assert.equal(existsSync(LK), true);
   const out2 = migrate.rollbackSettingsMigration();
   assert.deepEqual(out2, { rolled_back: true, switched: false });
@@ -421,8 +420,7 @@ test('rollbackSettingsMigration removes planned new files while the fence is unt
   // in_progress with a wrong config.ktav hash refuses
   const saved2 = saveDeps('writeConfigKtav');
   migrate.settingsMigrationDeps.writeConfigKtav = () => { throw new Error('injected'); };
-  try { migrate.applySettingsMigration(); } catch { /* expected */ }
-  restoreDeps(saved2);
+  try { migrate.applySettingsMigration(); } catch { /* expected */ } finally { restoreDeps(saved2); }
   writeFileSync(CK, 'format_version: 7\nwrong: 1\n');
   die1(() => migrate.rollbackSettingsMigration(), /config\.ktav .* changed since it was written/);
 });
@@ -484,8 +482,7 @@ test('rollback before the fence switch refuses a tracked config.ktav before dele
   seedLegacy({});
   const fenceSaved = saveDeps('writeFence');
   migrate.settingsMigrationDeps.writeFence = () => { throw new Error('injected'); };
-  try { migrate.applySettingsMigration(); } catch { /* expected */ }
-  restoreDeps(fenceSaved);
+  try { migrate.applySettingsMigration(); } catch { /* expected */ } finally { restoreDeps(fenceSaved); }
   const gitSaved = saveDeps('isProjectGitRepo', 'gitTracked', 'gitIgnored');
   try {
     migrate.settingsMigrationDeps.isProjectGitRepo = () => true;

@@ -234,6 +234,7 @@ test('a legacy config without prompt retention warns and stays read-only until m
   // the Ktav layers are gone.
   rmSync(join(agents, 'config.ktav'), { force: true });
   rmSync(localKtav, { force: true });
+  rmSync(join(agents, '_meta', 'settings-migration'), { recursive: true, force: true });
   writeFileSync(configPath, `${JSON.stringify({ format_version: 6, depth_max: 4 }, null, 2)}\n`);
   const beforeRead = readFileSync(configPath, 'utf8');
 

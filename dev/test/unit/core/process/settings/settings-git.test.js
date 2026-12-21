@@ -89,6 +89,7 @@ test('git status 128 fails closed and a parent repository is not treated as abse
     deps.gitIgnored = () => true;
     deps.spawnSync = (cmd, argv) => ({ status: argv[0] === 'ls-files' ? 128 : 1, stderr: 'fatal: not a git repository' });
     die1(() => migrate.rollbackSettingsMigration(), /ls-files failed with exit 128/);
+    deps.gitIgnored = saved.gitIgnored;
     deps.spawnSync = (cmd, argv) => ({ status: argv[0] === 'ls-files' ? 1 : 128, stderr: 'fatal: not a git repository' });
     die1(() => migrate.rollbackSettingsMigration(), /check-ignore failed with exit 128/);
   } finally {

@@ -88,7 +88,7 @@ export function noteOnce(key, message) {
 }
 export function resetGitNotes() { noted.clear(); }
 
-export function ensureProjectGitignore() {
+export function ensureProjectGitignore({ layout, trackFence = true } = {}) {
   const path = join(repositoryDeps.projectDir, '.gitignore');
   const existing = existsSync(path) ? readFileSync(path, 'utf8') : '';
   const relSegments = pathRelative(repositoryDeps.projectDir, AGENTS_ROOT);
@@ -97,9 +97,9 @@ export function ensureProjectGitignore() {
   // (_meta/config.json), which must remain committable. Legacy trees keep the
   // whole-directory ignore. Switching layouts replaces exactly the meta rule
   // group; the other engine lines are idempotently appended.
-  const ktav = isKtavTreeLayout();
+  const ktav = layout === undefined ? isKtavTreeLayout() : layout === 'ktav';
   const metaRules = ktav
-    ? [`${relAgentsRoot}/_meta/*`, `!${relAgentsRoot}/_meta/config.json`]
+    ? [`${relAgentsRoot}/_meta/*`, ...(trackFence ? [`!${relAgentsRoot}/_meta/config.json`] : [])]
     : [`${relAgentsRoot}/_meta/`];
   // Nested-cell .git dirs (kept harmless), per-session locks/, the tmp-<pid>
   // atomic-write siblings and .git-suspected-orphan markers (all _meta book-

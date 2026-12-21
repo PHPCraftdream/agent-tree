@@ -64,18 +64,15 @@ export function applyMigration(options = {}) {
     return withConfigMutex(() => {
       const from = readTreeFormat();
       if (from > ENGINE_FORMAT_VERSION) die(newerTreeMessage(from), 1);
-      if (settingsMigrationPending()) {
-        const addresses = treeAddresses();
-        const live = liveNodeLocks(addresses);
-        if (live.length) {
-          die(`Refused: node lock(s) are live — migrating now could change state under a running session: ${live.join('; ')}. `
-            + 'Wait for them to finish (`locks list` shows them), then run migrate again.', 7);
-        }
-        applySettingsMigration(options);
-        return { from, to: from, steps: [], resumed: true };
+      if (!settingsMigrationPending()) return { from, to: from, steps: [] };
+      const addresses = treeAddresses();
+      const live = liveNodeLocks(addresses);
+      if (live.length) {
+        die(`Refused: node lock(s) are live — migrating now could change state under a running session: ${live.join('; ')}. `
+          + 'Wait for them to finish (`locks list` shows them), then run migrate again.', 7);
       }
-      /* node:coverage ignore next 1 */ // only reached if another process finishes the record while this one waits for the mutex
-      return { from, to: from, steps: [] };
+      applySettingsMigration(options);
+      return { from, to: from, steps: [], resumed: true };
     });
   }
   return withConfigMutex(() => {

@@ -2,7 +2,7 @@
 // (format 7): a read-only preview, an apply that is resumable from an on-disk
 // record, and a rollback that restores the original legacy bytes. Callers
 // hold the config mutex; nothing here locks.
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, rmdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { TREE_KTAV_FORMAT } from '../lib/foundation/state/args.js';
@@ -42,7 +42,7 @@ export const settingsMigrationDeps = {
   writeSnapshot: (text) => writeTextAtomicSafe(MIGRATION_SNAPSHOT_PATH, text, { mode: 0o600 }),
   removeFile: (path, what) => removeRegularFile(path, what),
   spawnSync,
-  ensureProjectGitignore: () => ensureProjectGitignore(),
+  ensureProjectGitignore: (options) => ensureProjectGitignore(options),
   isProjectGitRepo: () => insideProject(CONFIG_PATH) && projectHasGitRepository(projectDir),
   gitTracked: (rel) => gitTrackedIn(settingsMigrationDeps.spawnSync, rel),
   gitIgnored: (rel) => gitIgnoredIn(settingsMigrationDeps.spawnSync, rel),
@@ -238,13 +238,13 @@ function assertTargetsSafe() {
 
 // Refresh project gitignore rules and fail closed if any private settings
 // path is tracked or not ignored ("git add -A" must never publish them).
-function protectPrivatePaths() {
-  protectPrivateGitPaths(settingsMigrationDeps, [MIGRATION_RECORD_PATH, MIGRATION_SNAPSHOT_PATH, LOCAL_KTAV_PATH]);
+function protectPrivatePaths(options) {
+  protectPrivateGitPaths(settingsMigrationDeps, [MIGRATION_RECORD_PATH, MIGRATION_SNAPSHOT_PATH, LOCAL_KTAV_PATH], options);
 }
 
 function refreshProjectGitignoreForSwitch() {
   if (settingsMigrationDeps.isProjectGitRepo() && typeof settingsMigrationDeps.ensureProjectGitignore === 'function') {
-    settingsMigrationDeps.ensureProjectGitignore();
+    settingsMigrationDeps.ensureProjectGitignore({ layout: 'ktav', trackFence: true });
   }
 }
 
@@ -332,16 +332,23 @@ function resumeSettingsMigration(record) {
   }
   assertMigrationDirsSafe();
   assertTargetsSafe();
-  protectPrivatePaths();
+  protectPrivatePaths({ layout: 'ktav', trackFence: fenceState === 'switched' });
   ensureMigrationDirs();
-  if (lstatOrNull(CONFIG_KTAV_PATH) === null) settingsMigrationDeps.writeConfigKtav(plan.configSource);
+  if (lstatOrNull(CONFIG_KTAV_PATH) === null) {
+    settingsMigrationDeps.writeConfigKtav(plan.configSource);
+    assertFileHash(CONFIG_KTAV_PATH, record.config_sha256, 'config.ktav', false);
+  }
   if (record.local_sha256 !== null && lstatOrNull(LOCAL_KTAV_PATH) === null) {
     settingsMigrationDeps.writeLocalKtav(plan.localSource);
+    assertFileHash(LOCAL_KTAV_PATH, record.local_sha256, 'local.ktav', false);
   }
-  if (fenceState === 'original') settingsMigrationDeps.writeFence(plan.fenceSource);
+  if (fenceState === 'original') {
+    settingsMigrationDeps.writeFence(plan.fenceSource);
+    assertFileHash(CONFIG_PATH, record.fence_sha256, 'the format fence', false);
+  }
   verifySwitchedTree(plan, record.legacy_effective);
   refreshProjectGitignoreForSwitch();
-  protectPrivatePaths();
+  protectPrivatePaths({ layout: 'ktav', trackFence: true });
   settingsMigrationDeps.writeRecord({ ...readRecordLike(record), version: MIGRATION_VERSION, phase: 'complete', from_format: record.from_format });
   return { resumed: true, complete: true };
 }
@@ -354,8 +361,14 @@ function freshSettingsMigration(options = {}) {
   const sources = planSources(plan);
   assertMigrationDirsSafe();
   assertTargetsSafe();
-  protectPrivatePaths();
+  const settingsDirExisted = lstatOrNull(SETTINGS_MIGRATION_DIR) !== null;
   ensureMigrationDirs();
+  try {
+    protectPrivatePaths({ layout: 'ktav', trackFence: false });
+  } catch (error) {
+    if (!settingsDirExisted) { try { rmdirSync(SETTINGS_MIGRATION_DIR); } catch { /* best effort */ } }
+    throw error;
+  }
   if (originalPresent) {
     settingsMigrationDeps.writeSnapshot(originalText);
   } else if (lstatOrNull(MIGRATION_SNAPSHOT_PATH) !== null) {
@@ -376,11 +389,16 @@ function freshSettingsMigration(options = {}) {
   };
   settingsMigrationDeps.writeRecord(record);
   settingsMigrationDeps.writeConfigKtav(sources.configSource);
-  if (sources.localSource !== null) settingsMigrationDeps.writeLocalKtav(sources.localSource);
+  assertFileHash(CONFIG_KTAV_PATH, record.config_sha256, 'config.ktav', false);
+  if (sources.localSource !== null) {
+    settingsMigrationDeps.writeLocalKtav(sources.localSource);
+    assertFileHash(LOCAL_KTAV_PATH, record.local_sha256, 'local.ktav', false);
+  }
   settingsMigrationDeps.writeFence(sources.fenceSource);
+  assertFileHash(CONFIG_PATH, record.fence_sha256, 'the format fence', false);
   verifySwitchedTree({ effective: record.effective, legacyEffective: record.legacy_effective }, record.legacy_effective);
   refreshProjectGitignoreForSwitch();
-  protectPrivatePaths();
+  protectPrivatePaths({ layout: 'ktav', trackFence: true });
   settingsMigrationDeps.writeRecord({ ...record, phase: 'complete' });
   return { resumed: false, complete: true };
 }

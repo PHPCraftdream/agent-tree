@@ -199,3 +199,65 @@ test('a tree newer than the engine is refused by migrate and left untouched', ()
   assert.equal(readFileSync(configPath, 'utf8'), before);
   assert.equal(existsSync(rootKtavPath), false);
 });
+
+test('cmdMigrate --portable: bare switch, rollback conflict, portable apply, unknown field', () => {
+  reset();
+  writeConfig({ depth_max: 3, budget_usd: 5 });
+  const log = console.log;
+  const err = console.error;
+  console.log = () => {};
+  console.error = () => {};
+  try {
+    state.args.portable = true;
+    assert.throws(() => migrate.cmdMigrate(), (e) => codeOf(1)(e) && /--portable requires a comma-separated list/.test(e.message));
+    state.args.portable = 'depth_max';
+    state.args.rollback = true;
+    assert.throws(() => migrate.cmdMigrate(), /--portable is only valid for migrate and migrate --check/);
+    state.args.rollback = undefined;
+    migrate.cmdMigrate();
+    const portable = schema.parseConfigKtav(readFileSync(rootKtavPath, 'utf8'), 'config.ktav');
+    assert.equal(portable.depth_max, 3, 'the chosen portable field is published to config.ktav');
+    assert.equal(Object.hasOwn(schema.parseLocalKtav(readFileSync(localKtavPath, 'utf8'), 'local.ktav'), 'depth_max'), false);
+    reset();
+    writeConfig({ depth_max: 3 });
+    state.args.portable = 'bogus';
+    assert.throws(() => migrate.cmdMigrate(), /unknown or duplicate portable field/);
+  } finally {
+    console.log = log;
+    console.error = err;
+    delete state.args.check;
+    delete state.args.rollback;
+    delete state.args.portable;
+  }
+});
+
+test('cmdMigrate --check reports child-name and path-name collisions and a newer tree', () => {
+  const log = console.log;
+  const err = console.error;
+  console.log = () => {};
+  console.error = () => {};
+  try {
+    reset();
+    meta.writeConfig({});
+    node('alpha');
+    node('alpha/notes');
+    state.args.check = true;
+    assert.deepEqual(migrate.childPathCollisions()[0].address, 'alpha/notes');
+    assert.throws(() => migrate.cmdMigrate(), (e) => codeOf(1)(e) && /child-name collision\(s\) found: 1/.test(e.message));
+    reset();
+    meta.writeConfig({});
+    writeFile(join(metaRoot, '_META', 'passport.json'), JSON.stringify({ address: '_META', children: [], sessions: {} }) + '\n');
+    state.args.check = true;
+    assert.throws(() => migrate.cmdMigrate(), (e) => codeOf(1)(e) && /path-name collision\(s\) found: 1/.test(e.message));
+    reset();
+    writeConfig({ format_version: TOP + 1 });
+    state.args.check = true;
+    assert.throws(() => migrate.cmdMigrate(), (e) => codeOf(1)(e) && /newer than this engine/.test(e.message));
+  } finally {
+    console.log = log;
+    console.error = err;
+    delete state.args.check;
+    delete state.args.rollback;
+    delete state.args.portable;
+  }
+});

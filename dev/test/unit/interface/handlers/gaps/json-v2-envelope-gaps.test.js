@@ -190,3 +190,14 @@ test('an observed machine outcome wins on success and on die', () => {
   assert.equal(kept.threw.code, 9);
   assert.equal('result' in kept.doc, false);
 });
+
+test('console writes inside the dispatch are suppressed: stdout stays one schema-2 document', () => {
+  const { doc } = run('send', { _: ['lead'] }, () => {
+    console.log('TEXT-LOG');
+    console.error('TEXT-ERR');
+    return { result: 'ok' };
+  });
+  assert.equal(doc.outcome, 'success');
+  assert.equal(JSON.stringify(doc).includes('TEXT-LOG'), false);
+  assert.equal(JSON.stringify(doc).includes('TEXT-ERR'), false);
+});

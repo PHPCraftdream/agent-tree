@@ -48,7 +48,7 @@ export function gitIgnoredIn(spawnSync, rel) {
   die(`Refused: git check-ignore failed with exit ${res.status} for ${rel} in ${projectDir}: ${(res.stderr || '').trim() || '(no stderr)'}; refusing to guess ignore state.`, 1);
 }
 
-export function protectPrivateGitPaths(deps, paths) {
+export function protectPrivateGitPaths(deps, paths, ensureOptions) {
   if (!deps.isProjectGitRepo()) return;
   const rels = paths.map(relToProject).filter(Boolean);
   if (!rels.length) return;
@@ -57,11 +57,13 @@ export function protectPrivateGitPaths(deps, paths) {
       die(`Refused: private settings path ${rel} is tracked in Git; untrack it in an explicit Git operation before migration.`, 1);
     }
   }
-  if (typeof deps.ensureProjectGitignore === 'function' && rels.some((rel) => !deps.gitIgnored(rel))) {
-    deps.ensureProjectGitignore();
+  if (typeof deps.ensureProjectGitignore === 'function') {
+    deps.ensureProjectGitignore(ensureOptions);
   }
   for (const rel of rels) {
-    if (!deps.gitIgnored(rel)) {
+    const parent = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : null;
+    const ignored = deps.gitIgnored(rel) || (parent !== null && deps.gitIgnored(parent));
+    if (!ignored) {
       die(`Refused: private settings path ${rel} is not ignored by the project git; "git add -A" could publish it. Fix the ignore rules, then retry.`, 1);
     }
   }

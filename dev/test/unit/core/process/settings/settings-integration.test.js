@@ -358,13 +358,16 @@ test('rollback resumes a persisted rolling_back phase and blocks forward migrati
   const saved = { ...deps };
   const realWriteRecord = deps.writeRecord;
   let recordWrites = 0;
-  deps.writeRecord = (value) => {
-    recordWrites++;
-    if (recordWrites === 1) return realWriteRecord(value);
-    throw new Error('injected final record failure');
-  };
-  assert.throws(() => migrateSettings.rollbackSettingsMigration(), /injected final record failure/);
-  for (const [k, v] of Object.entries(saved)) deps[k] = v;
+  try {
+    deps.writeRecord = (value) => {
+      recordWrites++;
+      if (recordWrites === 1) return realWriteRecord(value);
+      throw new Error('injected final record failure');
+    };
+    assert.throws(() => migrateSettings.rollbackSettingsMigration(), /injected final record failure/);
+  } finally {
+    for (const [k, v] of Object.entries(saved)) deps[k] = v;
+  }
   assert.equal(JSON.parse(readFileSync(recordPath, 'utf8')).phase, 'rolling_back');
   assert.equal(JSON.parse(readFileSync(recordPath, 'utf8')).rollback_switched, true);
   assert.equal(existsSync(CK), false);
@@ -397,9 +400,12 @@ test('rollback before the fence switch refuses a foreign local.ktav without dele
   writeLegacy({});
   const deps = migrateSettings.settingsMigrationDeps;
   const saved = { ...deps };
-  deps.writeFence = () => { throw new Error('injected fence failure'); };
-  assert.throws(() => migrateSettings.applySettingsMigration(), /injected fence failure/);
-  for (const [k, v] of Object.entries(saved)) deps[k] = v;
+  try {
+    deps.writeFence = () => { throw new Error('injected fence failure'); };
+    assert.throws(() => migrateSettings.applySettingsMigration(), /injected fence failure/);
+  } finally {
+    for (const [k, v] of Object.entries(saved)) deps[k] = v;
+  }
   assert.equal(existsSync(CK), true);
   writeFileSync(LK, 'prompt_retention: off\n');
   die1(() => migrateSettings.rollbackSettingsMigration(), /unexpected local\.ktav exists but the migration planned none/);
@@ -433,11 +439,14 @@ function crashAfterFenceWrite() {
   let writes = 0;
   const saved = { ...migrateSettings.settingsMigrationDeps };
   const realWriteRecord = migrateSettings.settingsMigrationDeps.writeRecord;
-  migrateSettings.settingsMigrationDeps.writeRecord = (value) => {
-    writes++;
-    if (writes === 1) return realWriteRecord(value);
-    throw new Error('injected');
-  };
-  try { migrateSettings.applySettingsMigration(); } catch { /* expected */ }
-  for (const [k, v] of Object.entries(saved)) migrateSettings.settingsMigrationDeps[k] = v;
+  try {
+    migrateSettings.settingsMigrationDeps.writeRecord = (value) => {
+      writes++;
+      if (writes === 1) return realWriteRecord(value);
+      throw new Error('injected');
+    };
+    try { migrateSettings.applySettingsMigration(); } catch { /* expected */ }
+  } finally {
+    for (const [k, v] of Object.entries(saved)) migrateSettings.settingsMigrationDeps[k] = v;
+  }
 }

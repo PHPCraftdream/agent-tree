@@ -3,7 +3,7 @@
 // and fence.js (format fence).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, openSync, closeSync, unlinkSync, renameSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, openSync, closeSync, unlinkSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -185,6 +185,8 @@ test('planLegacySplit refuses unsupported, invalid and non-equivalent legacy con
   die1(() => planLegacySplit({ ...FULL_LEGACY }, undefined, ['bogus']), /unknown or duplicate portable field/);
   die1(() => planLegacySplit({ ...FULL_LEGACY }, undefined, ['depth_max', 'depth_max']), /unknown or duplicate portable field/);
   die1(() => planLegacySplit({ hand_worker: 3 }), /not valid for Ktav migration/);
+  // a portable value that is invalid against the Ktav schema hits the portable-validation catch
+  die1(() => planLegacySplit({ depth_max: -1 }, undefined, ['depth_max']), /not valid for Ktav migration/);
   // a getter whose value changes between reads breaks the equivalence proof
   const shifting = {};
   let reads = 0;
@@ -282,12 +284,12 @@ test('writeTextAtomicSafe writes atomically, refuses unsafe targets and cleans u
   assert.throws(() => writeTextAtomicSafe(file, 'x', { deps: { ...baseDeps(), openSync: () => { const e = new Error('no'); e.code = 'EACCES'; throw e; } } }), /no/);
   // writeFileSync failure -> close/unlink cleanup and rethrow; closeSync in catch may also throw
   let unlinked = false;
-  assert.throws(() => writeTextAtomicSafe(file, 'x', { deps: { ...baseDeps(), writeFileSync: () => { throw new Error('boom'); }, unlinkSync: () => { unlinked = true; }, closeSync: () => { throw new Error('late'); } } }), /boom/);
+  assert.throws(() => writeTextAtomicSafe(file, 'x', { deps: { ...baseDeps(), writeFileSync: () => { throw new Error('boom'); }, unlinkSync: (path) => { unlinked = true; unlinkSync(path); }, closeSync: (fd) => { closeSync(fd); throw new Error('late'); } } }), /boom/);
   assert.equal(unlinked, true);
   assert.equal(readFileSync(file, 'utf8'), 'two');
   // renameSync failure -> temp cleanup; unlinkSync throwing is ignored
   let cleanupAttempts = 0;
-  assert.throws(() => writeTextAtomicSafe(file, 'x', { deps: { ...baseDeps(), renameSync: () => { throw new Error('mv'); }, unlinkSync: () => { cleanupAttempts++; throw new Error('rm'); } } }), /mv/);
+  assert.throws(() => writeTextAtomicSafe(file, 'x', { deps: { ...baseDeps(), renameSync: () => { throw new Error('mv'); }, unlinkSync: (path) => { cleanupAttempts++; unlinkSync(path); throw new Error('rm'); } } }), /mv/);
   assert.equal(cleanupAttempts, 1);
   // success path records open/write/close/rename in order and passes the mode
   const calls = [];
