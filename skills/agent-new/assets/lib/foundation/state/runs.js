@@ -2,12 +2,13 @@
 // run under _meta/runs/<run-id>.json. Service data, never inside a cell, so the project history
 // does not carry it. The descriptor is the hand-off between the starting process and its detached
 // child; `runs wait` and `runs result` read it. The start/end ledger stays in <address>/runs.jsonl.
-import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { META_ROOT, writeJsonAtomic } from './paths.js';
+import { META_ROOT } from './paths.js';
 
 export const RUNS_DIR = join(META_ROOT, 'runs');
 const RUN_ID = /^\d+-\d+$/;
+let descriptorProbeSeq = 0;
 
 // `<pid>-<epoch ms>`: the same shape runStart gives a backend call, so `runs <address>` matches it.
 export function newRunId() { return `${process.pid}-${Date.now()}`; }
@@ -41,9 +42,19 @@ export function readRunDescriptor(id) {
   return probe.status === 'ok' ? probe.descriptor : null;
 }
 
-export function writeRunDescriptor(id, desc) {
+export function writeRunDescriptor(id, desc, previous = null) {
   mkdirSync(RUNS_DIR, { recursive: true });
-  writeJsonAtomic(runDescriptorPath(id), JSON.stringify(desc, null, 2) + '\n');
+  const path = runDescriptorPath(id);
+  const tmp = `${path}.tmp-${process.pid}`;
+  runsDeps.writeFileSync(tmp, JSON.stringify(desc, null, 2) + '\n');
+  try {
+    runsDeps.renameSync(tmp, path);
+  } catch (error) {
+    if (!retryDescriptorReplace(path, tmp, error, previous)) {
+      try { runsDeps.unlinkSync(tmp); } catch { /* best-effort cleanup; keep the publication error primary */ }
+      throw error;
+    }
+  }
 }
 
 // Fail closed: updating without a verified current descriptor could overwrite a missing/unreadable/
@@ -57,7 +68,8 @@ export function updateRunDescriptor(id, change, { expectedStates = null } = {}) 
   if (expectedStates !== null && !expectedStates.includes(probe.descriptor.state)) {
     throw new Error(`Cannot update run descriptor "${id}" from state ${String(probe.descriptor.state)}`);
   }
-  writeRunDescriptor(id, change(probe.descriptor));
+  const previous = JSON.stringify(probe.descriptor, null, 2) + '\n';
+  writeRunDescriptor(id, change(probe.descriptor), previous);
 }
 
 export function removeRunDescriptor(id) {
@@ -65,8 +77,36 @@ export function removeRunDescriptor(id) {
   if (existsSync(p)) unlinkSync(p);
 }
 
-// Test seam: the signal sender (kill(pid, 0) sends none).
-export const runsDeps = { kill: (pid, signal) => process.kill(pid, signal) };
+// Test seams: the signal sender, descriptor publication and platform (the shipped values are real).
+export const runsDeps = {
+  kill: (pid, signal) => process.kill(pid, signal),
+  readFileSync, renameSync, unlinkSync, writeFileSync, platform: process.platform,
+};
+
+// Windows only, evidence-gated: renaming a descriptor over a target another process is reading can
+// fail with a permission-class code (EPERM/EACCES/EBUSY). The error code alone is not assumed to be
+// transient: the existing target must be readable and a fresh probe file must be creatable in the
+// same directory, then one immediate retry of the same rename must land. No sleeps, no loop;
+// every other failure rethrows the original error and removes the temp file.
+function retryDescriptorReplace(path, tmp, error, previous) {
+  if (runsDeps.platform !== 'win32' || previous === null) return false;
+  const code = error && error.code;
+  if (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY') return false;
+  const probe = `${path}.rename-probe-${process.pid}-${++descriptorProbeSeq}`;
+  try {
+    runsDeps.writeFileSync(probe, '', { flag: 'wx' });
+  } catch {
+    return false;
+  }
+  try { runsDeps.unlinkSync(probe); } catch { /* best-effort cleanup; a probe name is never a run */ }
+  try {
+    if (runsDeps.readFileSync(path, 'utf8') !== previous) return false;
+    runsDeps.renameSync(tmp, path);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 // EPERM means the process exists but is not ours to signal.
 export function processAlive(pid) {
