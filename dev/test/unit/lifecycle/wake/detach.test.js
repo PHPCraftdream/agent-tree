@@ -105,7 +105,38 @@ test('a child that never reports back is "not confirmed" (exit 4) when the hands
   delete process.env.AT_DETACH_WAIT_MS;
   assert.equal(e.code, 4);
   assert.match(e.message, /Not confirmed: the detached child for "s-silent" did not report back/);
+  assert.match(e.message, new RegExp(`\\(run ${seen.runId}, descriptor state "starting", no child pid recorded\\)`));
   assert.ok(existsSync(runs.runDescriptorPath(seen.runId)), 'the starting descriptor stays for inspection');
+});
+
+test('an unconfirmed start names the recorded child pid stage', () => {
+  node('s-silent-pid');
+  const seen = spawnWriting({ pid: 5050 });
+  process.env.AT_DETACH_WAIT_MS = '30';
+  const e = exitOf(() => detach.startDetachedRun({ address: 's-silent-pid', session: 'main', dispatch: 'hi', parsedArgs: {} }));
+  delete process.env.AT_DETACH_WAIT_MS;
+  assert.equal(e.code, 4);
+  assert.match(e.message, new RegExp(`\\(run ${seen.runId}, descriptor state "starting", child pid recorded\\)`));
+});
+
+test('an unconfirmed start reports a non-ok descriptor status with the run id', () => {
+  node('s-silent-corrupt');
+  const seen = spawnWriting(null);
+  const clock = freezeClock();
+  const realWait = process.env.AT_DETACH_WAIT_MS;
+  const realSleepNow = detach.detachDeps.sleep;
+  process.env.AT_DETACH_WAIT_MS = '30';
+  detach.detachDeps.sleep = () => { writeFileSync(runs.runDescriptorPath(seen.runId), '{corrupt'); clock.advance(60); };
+  let e;
+  try {
+    e = exitOf(() => detach.startDetachedRun({ address: 's-silent-corrupt', session: 'main', dispatch: 'hi', parsedArgs: {} }));
+  } finally {
+    detach.detachDeps.sleep = realSleepNow;
+    if (realWait === undefined) delete process.env.AT_DETACH_WAIT_MS; else process.env.AT_DETACH_WAIT_MS = realWait;
+    clock.restore();
+  }
+  assert.equal(e.code, 4);
+  assert.match(e.message, new RegExp(`\\(run ${seen.runId}, descriptor invalid\\)`));
 });
 
 test('a child that cannot be spawned removes its descriptor and exits 4', () => {

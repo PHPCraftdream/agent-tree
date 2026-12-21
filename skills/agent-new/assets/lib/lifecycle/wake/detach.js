@@ -58,6 +58,13 @@ function waitForDescriptor(runId, ready, budgetMs) {
   }
 }
 
+function unconfirmedStartDetail(runId) {
+  const probe = probeRunDescriptor(runId);
+  if (probe.status !== 'ok') return `run ${runId}, descriptor ${probe.status}`;
+  const pidRecorded = Number.isInteger(probe.descriptor.pid) && probe.descriptor.pid > 0;
+  return `run ${runId}, descriptor state "${probe.descriptor.state}", ${pidRecorded ? 'child pid recorded' : 'no child pid recorded'}`;
+}
+
 // Foreground side. `dispatch` is the brief writer from taskDispatch (or the message itself for a
 // plain send); `prompt` is the prompt-journal description, whose `brief()` names the brief written.
 // Read-only refusals run before anything is written or spawned: the target, its session, a busy
@@ -92,7 +99,7 @@ export function startDetachedRun({
 
   const admission = waitForDescriptor(runId, (d) => d.state !== 'starting', waitBudget(30 * 1000));
   if (!admission) {
-    die(`Not confirmed: the detached child for "${address}" did not report back, so nothing was sent. `
+    die(`Not confirmed: the detached child for "${address}" did not report back (${unconfirmedStartDetail(runId)}), so nothing was sent. `
       + `It may still start on its own: inspect with ${engineHint(`runs ${address}`)}`, 4);
   }
   if (admission.state !== 'admitted') {

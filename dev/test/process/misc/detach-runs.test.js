@@ -33,6 +33,20 @@ function readDescriptorSafe(sb, id) {
   try { return descriptorOf(sb, id); } catch { return null; }
 }
 
+function probeDescriptorSafe(sb, id) {
+  let text;
+  try {
+    text = readFileSync(join(sandboxRuns(sb), `${id}.json`), 'utf8');
+  } catch (error) {
+    return { status: error && error.code === 'ENOENT' ? 'missing' : 'unreadable', descriptor: null };
+  }
+  try {
+    return { status: 'ok', descriptor: JSON.parse(text) };
+  } catch {
+    return { status: 'invalid', descriptor: null };
+  }
+}
+
 function pidAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
@@ -65,8 +79,9 @@ function waitForLock(sb, address, session, deadlineMs = 30000) {
   }
 }
 
-function startDetached(sb, args, { stdin = 'hello', env = {} } = {}) {
+function startDetached(sb, args, { stdin = 'hello', env = {}, trace = null } = {}) {
   const r = runEngine(sb.dir, [...args, '--detach'], { stdin, env });
+  if (r.status !== 0 && trace) trace.startFailed(sb, r);
   assert.equal(r.status, 0, r.stderr);
   const m = STARTED.exec(r.stdout);
   assert.ok(m, `unexpected start line`);
@@ -90,11 +105,25 @@ function withFixture(t, fn) {
   let observed = null;
   let failureCleanup = null;
   let primary = null;
+  const failedStarts = new Set();
+  let unconfirmed = null;
   const trace = {
     phase(name) { currentPhase = name; phases.push({ name, ms: Date.now() - startedAt }); },
     observe(d) { observed = summarizeDescriptor(d); },
     beforeSubstitution(d) { beforeSubstitution = summarizeDescriptor(d); },
     onFailure(fnCleanup) { failureCleanup = fnCleanup; },
+    startFailed(sbOfStart, result) {
+      const match = /\(run (\d+-\d+),/.exec(result.stderr);
+      if (!match) return;
+      failedStarts.add(match[1]);
+      const probe = probeDescriptorSafe(sbOfStart, match[1]);
+      unconfirmed = {
+        run_id: match[1],
+        exit_code: result.status,
+        descriptor_status: probe.status,
+        descriptor: summarizeDescriptor(probe.descriptor),
+      };
+    },
   };
   const diagnostic = () => JSON.stringify({
     marker: 'detach-runs-flake',
@@ -106,6 +135,7 @@ function withFixture(t, fn) {
     active_runs: active.size,
     observed_state: observed,
     state_before_substitution: beforeSubstitution,
+    unconfirmed_start: unconfirmed,
   });
   try {
     return fn({ sb, active, trace });
@@ -117,7 +147,7 @@ function withFixture(t, fn) {
     if (primary && failureCleanup) {
       try { failureCleanup(); } catch { phases.push({ name: 'restore-error', ms: Date.now() - startedAt }); }
     }
-    const failures = cleanupSandbox(sb, [...active]);
+    const failures = cleanupSandbox(sb, [...active, ...failedStarts]);
     if (failures.length > 0) {
       if (primary) t.diagnostic('detach-runs-cleanup ' + failures.join(','));
       else {
@@ -134,7 +164,7 @@ describe('send --detach and runs wait / runs result', { timeout: 600000 }, () =>
     birth(sb, 'a');
     const ends = stubCount(sb, 'end');
     trace.phase('start');
-    const id = startDetached(sb, ['send', 'a'], { env: { AT_STUB_SLOW_MS: '6000' } });
+    const id = startDetached(sb, ['send', 'a'], { env: { AT_STUB_SLOW_MS: '6000' }, trace });
     active.add(id);
     assert.equal(stubCount(sb, 'end'), ends, 'the call is still running when the foreground returns');
     trace.phase('early-wait');
@@ -186,7 +216,7 @@ describe('send --detach and runs wait / runs result', { timeout: 600000 }, () =>
     trace.phase('birth');
     birth(sb, 'a');
     trace.phase('start');
-    const id = startDetached(sb, ['send', 'a'], { env: { AT_STUB_SLOW_MS: '6000' } });
+    const id = startDetached(sb, ['send', 'a'], { env: { AT_STUB_SLOW_MS: '6000' }, trace });
     active.add(id);
     trace.phase('wait-lock');
     waitForLock(sb, 'a', 'main');
@@ -217,7 +247,7 @@ describe('send --detach and runs wait / runs result', { timeout: 600000 }, () =>
     const starts = stubCount(sb, 'start');
     const ends = stubCount(sb, 'end');
     trace.phase('start');
-    const id = startDetached(sb, ['send', 'a'], { env: { AT_STUB_SLOW_MS: '2000' } });
+    const id = startDetached(sb, ['send', 'a'], { env: { AT_STUB_SLOW_MS: '2000' }, trace });
     active.add(id);
     // The real child must be inside its stub call before the descriptor is rewritten: under a CPU cap
     // it can still be waiting for its go. This is an observed fact, not a sleep.
@@ -267,13 +297,13 @@ describe('send --detach and runs wait / runs result', { timeout: 600000 }, () =>
     const agentA = { AGENT_TREE_CALLER: 'a' };
     const agentB = { AGENT_TREE_CALLER: 'a/b' };
     trace.phase('start');
-    const ownerRun = startDetached(sb, ['send', 'a/b']);
+    const ownerRun = startDetached(sb, ['send', 'a/b'], { trace });
     active.add(ownerRun);
     assert.equal(runEngine(sb.dir, ['runs', 'wait', ownerRun, '--timeout', '60'], { env: agentA }).status, 0, 'a reads a run on its descendant');
     const denied = runEngine(sb.dir, ['runs', 'wait', ownerRun, '--timeout', '1'], { env: agentB });
     assert.equal(denied.status, 1);
     assert.match(denied.stderr, /outside your reach/);
-    const ownRun = startDetached(sb, ['send', 'a/b'], { env: { ...agentA, AT_STUB_SLOW_MS: '4000' } });
+    const ownRun = startDetached(sb, ['send', 'a/b'], { env: { ...agentA, AT_STUB_SLOW_MS: '4000' }, trace });
     active.add(ownRun);
     assert.equal(runEngine(sb.dir, ['runs', 'result', ownRun], { env: agentA }).status, 10, 'a started it: readable while running');
     trace.phase('wait');
