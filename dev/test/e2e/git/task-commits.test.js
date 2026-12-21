@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { createScriptedGit, captureNotes, PUB } from '../../fixtures/task-commits-helpers.js';
+import { writeKtavTreeConfig } from '../../helpers/lifecycle/fixture.js';
 
 const base = mkdtempSync(join(tmpdir(), 'agent-tree-task-commits-'));
 const proj = join(base, 'project');
@@ -28,8 +29,7 @@ test.after(() => {
 });
 
 function setMode(mode) {
-  mkdirSync(join(agents, '_meta'), { recursive: true });
-  writeFileSync(join(agents, '_meta', 'config.json'), JSON.stringify({ cell_commits: mode }) + '\n');
+  writeKtavTreeConfig(agents, { portable: { cell_commits: mode } });
 }
 
 // Task-path routing: gate keys `verifyHead`/`headTree` (40-hex defaults), `headDiff`,
@@ -71,15 +71,15 @@ setMode('task');
 
 // ---------- cellCommitsMode / deferral (repository.js behaviour, unchanged) ----------
 
-test('cellCommitsMode: task reads as task, absent stays current, unknown is off with the new note', () => {
+test('cellCommitsMode: task reads as task, absent stays current, unknown value is rejected by schema and skipped', () => {
   setMode('task');
   assert.equal(cellCommitsMode(), 'task');
-  writeFileSync(join(agents, '_meta', 'config.json'), JSON.stringify({}) + '\n');
+  writeKtavTreeConfig(agents, {}); // no cell_commits key: absent stays current
   assert.equal(cellCommitsMode(), 'current');
-  writeFileSync(join(agents, '_meta', 'config.json'), JSON.stringify({ cell_commits: 'maybe' }) + '\n');
+  writeKtavTreeConfig(agents, { portable: { cell_commits: 'maybe' } });
   resetGitNotes();
   const notes = captureNotes(() => assert.equal(cellCommitsMode(), 'off'));
-  assert.match(notes[0], /cell_commits in .* is "maybe", not current, task or off/);
+  assert.match(notes[0], /cannot be read: cell commits are skipped/);
   setMode('task');
 });
 

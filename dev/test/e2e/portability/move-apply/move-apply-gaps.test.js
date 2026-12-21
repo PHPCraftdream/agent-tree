@@ -57,7 +57,7 @@ function createNode(address, { children = [], contacts = [] } = {}) {
 }
 function setupTree() {
   rmSync(agentsRoot, { recursive: true, force: true });
-  meta.writeConfig({ format_version: 6, depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' });
+  meta.writeConfig({ depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' });
   createNode(SRC, { children: ['kid-one'] });
   createNode(K1, { children: ['kid-two'] });
   createNode(K2);

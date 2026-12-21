@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { sandbox, useAgentsRoot, assetsRoot } from '../../../helpers/lifecycle/fixture.js';
+import { sandbox, useAgentsRoot, assetsRoot, writeKtavTreeConfig } from '../../../helpers/lifecycle/fixture.js';
 
 const agentsRoot = sandbox('agent-tree-move-apply-cli-v2-');
 useAgentsRoot(agentsRoot);
@@ -62,9 +62,8 @@ function makeTree({ occupied = false } = {}) {
       `${JSON.stringify({ schema_version: 1, id: meta.node_id, state: 'active' }, null, 2)}\n`);
     return meta;
   };
-  mkdirSync(join(root, '_meta'), { recursive: true });
-  writeFileSync(join(root, '_meta', 'config.json'), `${JSON.stringify({ format_version: 6,
-    depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' }, null, 2)}\n`);
+  // New-format settings layout: portable config.ktav + the tracked format fence.
+  writeKtavTreeConfig(root, { portable: { depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' } });
   const mover = node('mover', { children: ['kid-one'] });
   node('mover/kid-one');
   node('target-home');

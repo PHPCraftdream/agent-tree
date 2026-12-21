@@ -15,9 +15,10 @@ test('a tree newer than the engine refuses every command with exit 1, except mig
   assert.doesNotThrow(() => checkTreeFormat('migrate', { readFormat: () => NEWER }));
 });
 
-test('a format-5 tree refuses with the compatibility message when format 6 is current', () => {
-  assert.equal(ENGINE_FORMAT_VERSION, 6);
-  assert.equal(newerTreeMessage(6, 5), 'Refused: the agent tree is format 6, newer than this engine (format 5). Upgrade the engine; an older engine must not read or write a newer tree.');
+test('a format-6 tree refuses with the compatibility message when format 7 is current', () => {
+  assert.equal(ENGINE_FORMAT_VERSION, 7);
+  const OLD = ENGINE_FORMAT_VERSION - 1;
+  assert.equal(newerTreeMessage(OLD, OLD - 1), `Refused: the agent tree is format ${OLD}, newer than this engine (format ${OLD - 1}). Upgrade the engine; an older engine must not read or write a newer tree.`);
 });
 
 test('a tree older than the engine runs with one stderr line pointing to migrate', () => {

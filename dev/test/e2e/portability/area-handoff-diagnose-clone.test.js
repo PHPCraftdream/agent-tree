@@ -11,7 +11,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -61,7 +61,7 @@ function createNode(address, { parent, children = [], id } = {}) {
 }
 // Real lifecycle to completion, exactly as a production handoff ends.
 function runCompleteHandoff() {
-  meta.writeConfig({ format_version: 6, depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' });
+  meta.writeConfig({ depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' });
   createNode(LEAD, { children: ['specialist'] });
   createNode(CHILD, { id: '33000000-0000-4000-8000-000000000002' });
   const notes = join(agents, LEAD, 'notes');
@@ -108,12 +108,13 @@ function cli(rootArgs, { caller, cwd } = {}) {
 // Build the completed handoff once; the clone is shared by the CLI tests below.
 runCompleteHandoff();
 assert.equal(meta.readMeta(LEAD).children.includes('specialist'), true);
-writeFileSync(join(project, '.gitignore'), '.agents/_meta/\n');
+writeFileSync(join(project, '.gitignore'), '.agents/_meta/*\n!.agents/_meta/config.json\n');
 // Publish the portable passports exactly like the working portability tests
 // (dev/test/e2e/portability/area-handoff-clone.test.js): `profile export --apply`, then a
-// plain git clone. `_meta` is git-ignored, so the clone carries ONLY portable data (owner
-// maps, selected copies, exported node.json profiles) — no original passports, no raw private
-// `_meta` (whose config.json lacks `format_version` and which broke `profile restore`).
+// plain git clone. The format-7 gitignore keeps the tracked format fence committable while
+// `_meta`'s private state stays ignored, so the clone carries ONLY portable data (owner
+// maps, selected copies, exported node.json profiles, config.ktav and the fence) — no
+// original passports, no raw private `_meta` state.
 const exporter = spawnSync(process.execPath, [join(assetsRoot(), 'agent-tree.js'), 'profile', 'export', '--apply',
   '--agents-root', agents, '--confirm-root', agents],
 { encoding: 'utf8', env: isolatedEnv(join(tmpdir(), 'agent-tree-diagnose-clone-export')), windowsHide: true });
@@ -125,9 +126,15 @@ git(project, ['commit', '-q', '-m', 'portable handoff'], gitEnv);
 const clone = join(project, '..', 'restored-clone');
 git(project, ['clone', '--no-hardlinks', '--quiet', project, clone], gitEnv);
 const cloneAgents = join(clone, '.agents');
-assert.equal(readFileSync(join(clone, '.gitignore'), 'utf8'), '.agents/_meta/\n');
-// A genuine clean clone: git carried only portable data; no private `_meta` exists at all.
-assert.equal(existsSync(join(cloneAgents, '_meta')), false, 'a clean clone carries no private state: nothing was copied by hand');
+const cloneIgnore = readFileSync(join(clone, '.gitignore'), 'utf8');
+assert.ok(cloneIgnore.includes('.agents/_meta/*') && cloneIgnore.includes('!.agents/_meta/config.json'),
+  `the clone carries the format-7 tracked/ignored split:\n${cloneIgnore}`);
+// A genuine clean clone: git carried the portable data (including the tracked fence and
+// config.ktav) but none of the private `_meta` state beyond the fence itself.
+assert.deepEqual(readdirSync(join(cloneAgents, '_meta')).sort(), ['config.json'],
+  'a clean clone carries the tracked format fence only: no private state was copied by hand');
+assert.equal(existsSync(join(cloneAgents, 'config.ktav')), true, 'the portable settings file is committed');
+assert.equal(existsSync(join(cloneAgents, '_meta', 'local.ktav')), false, 'no private local layer in the clone');
 // The refusal-test caller must exist as a node in the clone too: write its portable node.json
 // cell, then restore — the same explicit-root confirmation the working portability tests use.
 mkdirSync(join(cloneAgents, LEAD, 'other-agents'), { recursive: true });
@@ -198,8 +205,9 @@ test('a clean tree with no handoff evidence exits 0 with diagnostics_ok in both 
   const emptyProject = join(project, '..', 'empty-project');
   const emptyAgents = join(emptyProject, '.agents');
   // Built through the real portable path too: a portable node.json cell plus `profile restore
-  // --apply` bootstraps the local `_meta` (including `format_version`); no raw private _meta
-  // is ever copied, and the tree carries no handoff evidence at all.
+  // --apply` bootstraps the format-7 settings layout (config.ktav + private local.ktav + the
+  // tracked fence); no raw private _meta is ever copied, and the tree carries no handoff
+  // evidence at all.
   mkdirSync(join(emptyAgents, LEAD), { recursive: true });
   writeFileSync(join(emptyAgents, LEAD, 'node.json'), `${JSON.stringify({
     schema_version: 1, id: '32000000-0000-4000-8000-000000000001', role: `role-${LEAD}`, state: 'active',

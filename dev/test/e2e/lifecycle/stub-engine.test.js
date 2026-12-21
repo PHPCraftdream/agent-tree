@@ -132,28 +132,35 @@ test('full CLI restore/configure/session-new flow on a clean clone uses only the
     [['restore-root', 'would-restore-active'], ['restore-root/child', 'would-restore-active']]);
   assert.ok(!existsSync(join(agents, '_meta')), 'profile restore --check must not create _meta');
 
-  // --apply: bootstraps a format-6 config and publishes live passports.
+  // --apply: bootstraps a format-7 settings layout (config.ktav + private local.ktav
+  // + tracked fence) and publishes live passports.
   out = run(['profile', 'restore', '--apply', '--confirm-root', confirmRoot]);
   assert.equal(out.status, 0, out.stderr);
   const applied = JSON.parse(out.stdout);
-  assert.equal(applied.config_bootstrap.status, 'created');
+  assert.deepEqual(applied.config_bootstrap,
+    { format_version: 7, prompt_retention: 'local', status: 'created' }, out.stdout);
   assert.deepEqual(applied.nodes.map((n) => n.status).sort(), ['restored-active', 'restored-active']);
   const configPath = join(agents, '_meta', 'config.json');
-  const config = readFileSync(configPath, 'utf8');
-  assert.equal(JSON.parse(config).format_version, 6);
+  assert.deepEqual(JSON.parse(readFileSync(configPath, 'utf8')), { format_version: 7 }, 'the fence carries only the format');
+  assert.equal(readFileSync(join(agents, 'config.ktav'), 'utf8').includes('format_version: 7'), true);
+  assert.equal(readFileSync(join(agents, '_meta', 'local.ktav'), 'utf8').includes('prompt_retention: local'), true);
+  const settingsBefore = [configPath, join(agents, 'config.ktav'), join(agents, '_meta', 'local.ktav')]
+    .map((p) => readFileSync(p, 'utf8'));
   const passport = (address) => JSON.parse(readFileSync(join(agents, '_meta', ...address.split('/'), 'passport.json'), 'utf8'));
   const rootPassport = passport('restore-root');
   assert.equal(rootPassport.state, 'live');
   assert.equal(rootPassport.restored_from_profile, true);
   assert.deepEqual(rootPassport.sessions, {});
 
-  // Repeated --apply is a no-op: unchanged nodes, config untouched.
+  // Repeated --apply is a no-op: unchanged nodes, settings files untouched.
   out = run(['profile', 'restore', '--apply', '--confirm-root', confirmRoot]);
   assert.equal(out.status, 0, out.stderr);
   const repeat = JSON.parse(out.stdout);
   assert.equal(repeat.config_bootstrap, undefined);
   assert.ok(repeat.nodes.every((n) => n.status === 'unchanged'), out.stdout);
-  assert.equal(readFileSync(configPath, 'utf8'), config);
+  assert.deepEqual(
+    [configPath, join(agents, 'config.ktav'), join(agents, '_meta', 'local.ktav')].map((p) => readFileSync(p, 'utf8')),
+    settingsBefore, 'existing config is never overwritten');
 
   // subtree --json: nodes live with zero sessions.
   out = run(['subtree', '--json']);
@@ -186,5 +193,5 @@ test('full CLI restore/configure/session-new flow on a clean clone uses only the
   assert.equal(afterNew.sessions.main.state, 'open');
   assert.equal(afterNew.local_activation.backend, 'stub');
   assert.equal(afterNew.local_activation.model, 'stub-model');
-  assert.equal(JSON.parse(readFileSync(configPath, 'utf8')).format_version, 6);
+  assert.equal(JSON.parse(readFileSync(configPath, 'utf8')).format_version, 7);
 });

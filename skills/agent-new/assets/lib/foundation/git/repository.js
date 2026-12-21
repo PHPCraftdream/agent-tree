@@ -1,11 +1,12 @@
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
-import { join, relative as pathRelative } from 'node:path';
+import { join, relative as pathRelative, resolve as pathResolve, isAbsolute } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { projectDir, AGENTS_ROOT, cellDir, META_ROOT, CONFIG_PATH, toGlobPath, writeJsonAtomic, sleepMs } from '../state.js';
 import { withCellMutex, withGitMutex } from '../../coordination/locks-core.js';
 import { gitCell } from './runner.js';
 import { refuseIfCellGitOrphanSuspected, haltIfKillUnconfirmed, GitTreeKillUnconfirmedError } from './orphan.js';
+import { isKtavTreeLayout, readTreeConfigSettings } from '../../settings/store.js';
 
 // Injectable seams: gitCell (the supervised runner), the locks, the project
 // dir, plus fs seams (realpath; lstat/readFile for the task snapshot builder
@@ -62,13 +63,10 @@ export function hashBlob(address, rootRel, cellRel, blob) {
 const PROJECT_GITIGNORE_MARKER = '# agent-tree: cell bookkeeping (auto-maintained — do not hand-edit below)';
 
 // Local runtime/session-state directories of coding CLIs an agent might invoke
-// from inside a cell — researched, not guessed: rush (rush.db/locks/logs at
-// cwd), Codex (.codex/), Gemini (.gemini/), OpenCode (.opencode/); .crush/ and
-// .dsh/ listed defensively. NOT the backend contract (backends/README.md stays
-// generic); grows as tools are observed, like any .gitignore template naming
-// node_modules/. `.claude/` is deliberately absent: meant to be COMMITTED
-// (settings.json, skills/), and its history lives in ~/.claude/projects/ —
-// ignoring it would discard memory, not clutter.
+// from inside a cell — researched, not guessed: rush, Codex, Gemini, OpenCode;
+// .crush/ and .dsh/ listed defensively. NOT the backend contract; grows as
+// tools are observed. `.claude/` is deliberately absent: meant to be COMMITTED
+// (its history lives in ~/.claude/projects/ — ignoring it would discard memory).
 const KNOWN_TRANSIENT_TOOL_DIRS = ['.rush/', '.crush/', '.codex/', '.gemini/', '.opencode/', '.dsh/'];
 
 // Git states that make a commit unsafe until the owner finishes them. The
@@ -95,41 +93,62 @@ export function ensureProjectGitignore() {
   const existing = existsSync(path) ? readFileSync(path, 'utf8') : '';
   const relSegments = pathRelative(repositoryDeps.projectDir, AGENTS_ROOT);
   const relAgentsRoot = relSegments && !relSegments.startsWith('..') ? toGlobPath(relSegments) : '.agents';
-  const requiredLines = [
-    // Service data: passports, dialogs, run records, cost journal, tree config, locks.
-    // The engine never commits it; an owner's `git add -A` must not publish it.
-    `${relAgentsRoot}/_meta/`,
-    // A nested repo's own .git dir. Harmless now (cells no longer have one);
-    // kept so an old nested .git never leaks into the project's history.
+  // Format 7: _meta/ stays private EXCEPT the tracked format fence
+  // (_meta/config.json), which must remain committable. Legacy trees keep the
+  // whole-directory ignore. Switching layouts replaces exactly the meta rule
+  // group; the other engine lines are idempotently appended.
+  const ktav = isKtavTreeLayout();
+  const metaRules = ktav
+    ? [`${relAgentsRoot}/_meta/*`, `!${relAgentsRoot}/_meta/config.json`]
+    : [`${relAgentsRoot}/_meta/`];
+  // Nested-cell .git dirs (kept harmless), per-session locks/, the tmp-<pid>
+  // atomic-write siblings and .git-suspected-orphan markers (all _meta book-
+  // keeping the project's own git must never commit), legacy-cell.git dirs
+  // moved aside by the 2->3 migration, and known transient CLI tool dirs.
+  const engineLines = [
     `${relAgentsRoot}/**/.git/`,
     `${relAgentsRoot}/_meta/**/locks/`,
-    // writeJsonAtomic's tmp-<pid> sibling (passport.json.tmp-1234,
-    // config.json.tmp-1234) outlives a hard kill between the write and the
-    // rename. _meta/ is tracked by the PROJECT's own git, so this belongs here.
     `${relAgentsRoot}/**/*.tmp-*`,
-    // Round 18: cellGitOrphanSuspectedPath()'s local process-safety marker
-    // (a possibly-still-alive git tree-kill flag) — _meta/ is tracked by the
-    // PROJECT's own git, so without this it could get committed and then
-    // permanently block that cell in every OTHER checkout, where the
-    // original orphaned process never existed.
     `${relAgentsRoot}/_meta/**/.git-suspected-orphan`,
-    // A cell's own .git moved aside by the format 2 -> 3 migration: history
-    // kept for archaeology, never part of the project's history.
     `${relAgentsRoot}/_meta/**/legacy-cell.git/`,
     ...KNOWN_TRANSIENT_TOOL_DIRS,
   ];
   if (!existing.includes(PROJECT_GITIGNORE_MARKER)) {
-    const block = ['', PROJECT_GITIGNORE_MARKER, ...requiredLines, ''].join('\n');
+    const block = ['', PROJECT_GITIGNORE_MARKER, ...metaRules, ...engineLines, ''].join('\n');
     writeJsonAtomic(path, existing.replace(/\n*$/, '\n') + block);
     return;
   }
-  // Marker already present (an older engine build) — idempotently append only
-  // the lines this build additionally requires (whole-line match: `.agents/_meta/`
-  // is a substring of `.agents/_meta/**/locks/`, so a substring test would never append it).
-  const present = new Set(existing.split(/\r?\n/).map((line) => line.trim()));
-  const missing = requiredLines.filter((line) => !present.has(line));
-  if (missing.length === 0) return;
-  writeJsonAtomic(path, existing.replace(/\n*$/, '\n') + missing.join('\n') + '\n');
+  // Marker present: operate on the managed tail only, preserving the owner's
+  // text above the marker byte-for-byte. Replace the recognized meta rule
+  // group wholesale (a legacy <-> Ktav layout switch rewrites it), then
+  // append any engine line this build additionally requires (whole-line
+  // match: `.agents/_meta/` is a substring of `.agents/_meta/**/locks/`).
+  const idx = existing.indexOf(PROJECT_GITIGNORE_MARKER);
+  const head = existing.slice(0, idx);
+  const tailLines = existing.slice(idx).split(/\r?\n/);
+  const markerLine = tailLines[0];
+  const recognizedMeta = [
+    `${relAgentsRoot}/_meta/`,
+    `${relAgentsRoot}/_meta/*`,
+    `!${relAgentsRoot}/_meta/config.json`,
+  ];
+  const kept = tailLines.slice(1).filter((line) => !recognizedMeta.includes(line.trim()));
+  while (kept.length && kept[kept.length - 1].trim() === '') kept.pop();
+  const present = new Set(kept.map((line) => line.trim()));
+  const missing = engineLines.filter((line) => !present.has(line));
+  const candidate = head + [markerLine, ...metaRules, ...kept, ...missing, ''].join('\n');
+  if (candidate === existing) return;
+  writeJsonAtomic(path, candidate);
+}
+
+// Re-run the project .gitignore maintenance (used right after the settings
+// migration switches the tree to the Ktav layout, so the new fence rule
+// lands). No-op when the agents root lies outside the project directory.
+export function refreshProjectGitignore() {
+  const rel = pathRelative(pathResolve(repositoryDeps.projectDir), pathResolve(AGENTS_ROOT));
+  if (!rel || rel === '.' || rel.startsWith('..') || isAbsolute(rel)) return false;
+  ensureProjectGitignore();
+  return true;
 }
 
 // The cell's own .gitignore: a tool run from inside a cell must not commit its
@@ -169,27 +188,23 @@ export function gitCellChecked(address, cmdArgs, label) {
 // Every cell is a plain folder of the PROJECT's git repository (the one at
 // projectDir). git runs with the cell as cwd, so it finds that repository, and
 // every add/commit is scoped to the cell by a pathspec: `.` (the cell) minus
-// each direct child cell, which commits its own history. `commit --only` takes
-// only those paths, so a path the owner staged elsewhere stays staged. The
-// engine never creates a repository, never writes the owner's repo config
-// (identity is per invocation, see gitCell), and never force-adds.
+// each direct child cell, which commits its own history. The engine never
+// creates a repository, never writes the owner's repo config, never force-adds.
 
-// `cell_commits` from _meta/config.json. `current` (default): commit on the
-// checked-out branch. `task`: per-turn commits are DEFERRED — nothing commits
-// each turn; a task's own brief files commit when that task closes, scoped to
-// its two paths (pre-move tasks/<name>, post-move tasks/done/<name>). `off`:
-// no git call at all; files stay for the owner.
-// Read raw here so the git layer does not depend on the coordination reader.
+// `cell_commits` (unified settings read: Ktav layers or legacy config).
+// `current` (default): commit on the checked-out branch. `task`: per-turn
+// commits DEFERRED to each task's close. `off`: no git call at all.
 // A value the engine does not know, or an unreadable config, counts as `off`:
 // a commit the owner did not ask for is worse than a commit that waits.
 export function cellCommitsMode() {
-  if (!existsSync(CONFIG_PATH)) return 'current';
-  let value;
-  try { value = JSON.parse(readFileSync(CONFIG_PATH, 'utf8')).cell_commits; }
-  catch {
+  let config;
+  try {
+    config = readTreeConfigSettings({ warn: () => {} });
+  } catch {
     noteOnce('config', `[agent-tree] ${CONFIG_PATH} cannot be read: cell commits are skipped until it is fixed.`);
     return 'off';
   }
+  const value = config.cell_commits;
   if (value === undefined) return 'current';
   if (value === 'current' || value === 'task' || value === 'off') return value;
   noteOnce('config', `[agent-tree] cell_commits in ${CONFIG_PATH} is ${JSON.stringify(value)}, not current, task or off: cell commits are skipped.`);
@@ -227,8 +242,7 @@ function errText(res) { return (res.stderr || '').trim(); }
 
 // null when the project folder is the repository git finds from this cell,
 // otherwise the reason. A .git in the project is required, so git can never
-// walk up into a repository the project does not own (a home-folder dotfiles
-// repo, say) and commit there.
+// walk up into a repository the project does not own and commit there.
 function projectRepoProblem(address) {
   if (!existsSync(join(repositoryDeps.projectDir, '.git'))) return 'the project folder is not a git repository';
   const top = repositoryDeps.gitCell(address, ['rev-parse', '--show-toplevel']);
@@ -243,10 +257,8 @@ function projectRepoProblem(address) {
 
 // null when the project repository is in a state the engine must not commit
 // into right now (a conflict in progress, or unmerged/gitlink cell paths).
-// Read-only, and run before ANY add or commit: the repository the cell resolves
-// to may be mid-operation, or the cell has unmerged paths (an add would resolve
-// the owner's conflict with its markers still in the file). Also used by the
-// format 2 -> 3 migration: a nested repo can be mid-merge too.
+// Read-only, and run before ANY add or commit; also used by the format 2 -> 3
+// migration (a nested repo can be mid-merge too).
 export function unsafeIndexState(address) {
   const dirRes = repositoryDeps.gitCell(address, ['rev-parse', '--absolute-git-dir']);
   haltIfKillUnconfirmed(address, dirRes, 'rev-parse --absolute-git-dir');
@@ -299,12 +311,10 @@ function ignoredCellFiles(address) {
   return (res.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean);
 }
 
-// git add/commit on the shared index. index.lock held by the owner's own git is retried with the runner's backoff; then the caller reports it.
-// CURRENT-PATH ONLY: the task path (cell_commits=task) must never retry a
-// real-index write blindly — a 300/900ms re-run of update-index could
-// overwrite a freshly-completed foreign staged entry — so its publication
-// prepares a private index copy instead (task-tree.js phases 1-2) and never
-// routes any real-index write through this loop.
+// git add/commit on the shared index; index.lock held by the owner's own git
+// is retried with the runner's backoff. CURRENT-PATH ONLY: the task path
+// (cell_commits=task) never retries a real-index write blindly — it prepares
+// a private index copy instead (task-tree.js phases 1-2).
 export function runIndexed(address, args, label) {
   let res = null;
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -317,9 +327,7 @@ export function runIndexed(address, args, label) {
 }
 
 // The task-path safety prefix, exported for the task-commit/task-pending
-// callers (they orchestrate guards → gate → commitTaskSnapshot themselves so
-// the pending bookkeeping can distinguish refusals from infrastructure
-// failures): the orphan refusal, the skip reasons and the detached-HEAD and
+// callers: the orphan refusal, the skip reasons and the detached-HEAD and
 // ignored-file notes. Returns null to proceed, or { result: 'skipped',
 // reason } — the same shape and wording commitShared has always produced.
 export function taskCommitGuards(address) {
@@ -445,21 +453,15 @@ export function initCellGit(address, { isBirth = false } = {}) {
 // per-turn, failed-turn salvage, session-lifecycle session-new and retire,
 // area-handoff and handoff owner-map retries all go through here (session
 // close/compact import commitCell but never call it), and under
-// cell_commits=task the whole-cell cadence is replaced by
-// task-scoped commits at task close. Nothing is lost — memory is on disk —
-// and a later task close or the owner's manual git commit picks it up.
-// Birth also defers in task mode: initCellGit above. The task-scoped commit
-// itself lives in task-commit.js (commitTaskCell) — this file never imports
-// it, so the dependency direction stays one-way.
+// cell_commits=task the whole-cell cadence is replaced by task-scoped commits
+// at task close; birth also defers (initCellGit above). The task-scoped commit
+// itself lives in task-commit.js — this file never imports it, so the
+// dependency direction stays one-way.
 // cellMutexHeld: withCellMutex's second argument is only a lock-FILE LABEL
 // ('task', 'git') — there is ONE _cell.mutex and withMutexAt is not
 // re-entrant, so a caller that already holds the cell mutex (`task done`,
-// for the whole read-compute-move-commit section so the binding read and the
-// brief move stay atomic with the commit) must not acquire it again. It calls
-// this with cellMutexHeld: true and the wrapper is skipped; the inner body
-// (orphan refusal, gitignore, git mutex → commitShared) runs directly. Every
-// other caller keeps the default, which takes the cell mutex here. Lock order
-// stays cell → git.
+// for the whole read-compute-move-commit section) must not acquire it again;
+// it calls this with cellMutexHeld: true and the wrapper is skipped.
 export function commitCell(address, message, { cellMutexHeld = false } = {}) {
   if (cellCommitsMode() === 'off') return;
   if (cellCommitsMode() === 'task') {
@@ -480,14 +482,13 @@ export function commitCell(address, message, { cellMutexHeld = false } = {}) {
   return repositoryDeps.withCellMutex(address, 'git', body);
 }
 
-// Task-scoped commit under cell_commits=task moved to task-commit.js: binding,
-// ambiguity screening, dynamic pathspec and pending-commit retries are one
-// concern, and repository.js stays the shared-machinery module (commitShared
-// is exported for it). turnCommitCell stays here.
-// Per-turn entry point (wake()'s post-call and failed-turn salvage commit
-// default). In task mode the automatic per-turn cell commit is skipped with a
-// one-time note — the same deferral commitCell applies, named for the turn so
-// the note reads unambiguously. current/off behave exactly as commitCell.
+// Task-scoped commit under cell_commits=task lives in task-commit.js (binding,
+// ambiguity screening, dynamic pathspec, pending retries; commitShared is
+// exported for it). turnCommitCell stays here: the per-turn entry point
+// (wake()'s post-call and failed-turn salvage commit default). In task mode
+// the automatic per-turn cell commit is skipped with a one-time note — the
+// same deferral commitCell applies, named for the turn. current/off behave
+// exactly as commitCell.
 export function turnCommitCell(address, message) {
   if (cellCommitsMode() === 'task') {
     noteOnce(`task-turn:${address}`, `[agent-tree] cell_commits=task: this turn's automatic cell commit for "${address}" is skipped — memory is saved on disk; the change commits when a task of this cell is closed ("task done") or by a manual git commit.`);

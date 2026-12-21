@@ -390,8 +390,14 @@ test('birth git seam runs after passport publication and reset restores defaults
 const format = await import('../../../../skills/agent-new/assets/lib/coordination/format.js');
 const metaRoot = join(birthSandbox, '_meta');
 const configFile = join(metaRoot, 'config.json');
+const rootKtavFile = join(birthSandbox, 'config.ktav');
 
-function emptyTree() { rmSync(metaRoot, { recursive: true, force: true }); }
+// config.ktav lives at the agents root, outside _meta: a stale one would make
+// every empty-tree test read a current format-7 tree.
+function emptyTree() {
+  rmSync(metaRoot, { recursive: true, force: true });
+  rmSync(rootKtavFile, { force: true });
+}
 function storedFormat() {
   return existsSync(configFile) ? JSON.parse(readFileSync(configFile, 'utf8')).format_version : undefined;
 }
@@ -458,7 +464,7 @@ test('an empty project prints nothing from the gate; a config alone is not empty
   const lines = [];
   format.checkTreeFormat('tree', { writeError: (line) => lines.push(line) });
   assert.deepEqual(lines, []);
-  meta.writeConfig({ depth_max: 4, fanout_max: 6, budget_usd: null });
+  meta.writeLegacyConfig({ depth_max: 4, fanout_max: 6, budget_usd: null });
   format.checkTreeFormat('tree', { writeError: (line) => lines.push(line) });
   assert.equal(lines.length, 1);
   emptyTree();

@@ -57,7 +57,7 @@ test('address and filename helpers enforce platform-safe names', () => {
 });
 
 test('parent-cell reserved child names are case- and Windows-insensitive while roots stay legal', () => {
-  assert.deepEqual([...CHILD_RESERVED_PATHS], ['charter.md', 'notes', 'tasks', 'prompts', 'preamble.md', 'node.json', '.git', '.gitignore', 'prompt-journal']);
+  assert.deepEqual([...CHILD_RESERVED_PATHS], ['charter.md', 'notes', 'tasks', 'prompts', 'preamble.md', 'node.json', '.git', '.gitignore', 'prompt-journal', 'agent.ktav']);
   for (const name of CHILD_RESERVED_PATHS) {
     assert.equal(reservedChildPathName(name), name);
     assert.equal(reservedChildPathName(name.toUpperCase()), name);
@@ -69,6 +69,13 @@ test('parent-cell reserved child names are case- and Windows-insensitive while r
   assert.deepEqual(childPathCollision('backend/notes'), { index: 1, parent: 'backend', segment: 'notes', reserved: 'notes' });
   assert.deepEqual(childPathCollision('a/b/Charter.MD'), { index: 2, parent: 'a/b', segment: 'Charter.MD', reserved: 'charter.md' });
   assert.deepEqual(childPathCollision('backend/worker'), null);
+  assert.deepEqual(childPathCollision('backend/agent.ktav'), { index: 1, parent: 'backend', segment: 'agent.ktav', reserved: 'agent.ktav' }, 'the child settings file name is reserved inside cells');
+  assert.deepEqual(existingAddressCollision('backend/agent.ktav'), { index: 1, parent: 'backend', segment: 'agent.ktav', reserved: 'agent.ktav' });
+  assert.deepEqual(existingAddressCollision('CONFIG.KTAV'), { index: 0, parent: '', segment: 'CONFIG.KTAV', reserved: 'config.ktav' }, 'the Ktav settings names are reserved root service files');
+  assert.deepEqual(existingAddressCollision('LOCAL.KTAV'), { index: 0, parent: '', segment: 'LOCAL.KTAV', reserved: 'local.ktav' });
+  assert.equal(reservedRootPathName('config.ktav'), 'config.ktav');
+  assert.equal(reservedRootPathName('local.ktav'), 'local.ktav');
+  assert.equal(reservedRootPathName('x/config.ktav'), null, 'only the first segment is a root name');
   assert.deepEqual(childPathCollision('legacy/notes/worker'), { index: 1, parent: 'legacy', segment: 'notes', reserved: 'notes' }, 'a safe final name cannot bypass a collided ancestor');
   assert.deepEqual(existingAddressCollision('legacy/notes/worker'), { index: 1, parent: 'legacy', segment: 'notes', reserved: 'notes' }, 'diagnosis reports the first collided ancestor');
   assert.deepEqual(existingAddressCollision('CONFIG.JSON'), { index: 0, parent: '', segment: 'CONFIG.JSON', reserved: 'config.json' });
@@ -88,14 +95,14 @@ test('parent-cell reserved child names are case- and Windows-insensitive while r
   for (const legacy of ['.git', '.GIT', 'CONFIG.JSON', 'Preamble.MD', '_META', 'a/_Meta', 'legacy/notes']) {
     assert.doesNotThrow(() => assertValidAddress(legacy), legacy);
   }
-  for (const bad of ['_meta', 'config.json', 'a/_meta']) {
+  for (const bad of ['_meta', 'config.json', 'a/_meta', 'config.ktav', 'local.ktav']) {
     throwsCode(() => assertValidAddress(bad), 1);
   }
   // Shared birth admission refuses the case-folded/Windows-aware collisions.
-  for (const bad of ['.git', '.GIT', 'CONFIG.JSON', 'Preamble.MD', '_meta', '_META', 'a/_Meta', 'backend/notes', 'legacy/notes', 'parent/prompt-journal', 'parent/Prompt-Journal']) {
+  for (const bad of ['.git', '.GIT', 'CONFIG.JSON', 'Preamble.MD', '_meta', '_META', 'a/_Meta', 'backend/notes', 'legacy/notes', 'parent/prompt-journal', 'parent/Prompt-Journal', 'parent/agent.ktav', 'parent/Agent.Ktav', 'config.ktav', 'CONFIG.KTAV', 'local.ktav']) {
     throwsCode(() => assertValidBirthAddress(bad), 1);
   }
-  for (const good of ['notes', 'tasks', 'prompts', 'prompt-journal', '_prompt-journal', 'charter.md', 'node.json', '.gitignore', 'legacy/worker', 'x/config.json']) {
+  for (const good of ['notes', 'tasks', 'prompts', 'prompt-journal', '_prompt-journal', 'charter.md', 'node.json', '.gitignore', 'legacy/worker', 'x/config.json', 'x/config.ktav', 'x/local.ktav']) {
     assert.doesNotThrow(() => assertValidBirthAddress(good), good);
   }
 });

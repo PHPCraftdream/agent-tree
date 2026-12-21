@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto'; import { join } from 'node:path';
 import { tmpdir } from 'node:os'; import { spawnSync } from 'node:child_process';
-import { sandbox, assetsRoot } from '../../helpers/lifecycle/fixture.js';
+import { sandbox, assetsRoot, writeKtavTreeConfig } from '../../helpers/lifecycle/fixture.js';
 import { createScriptedGit, captureNotes, ownerGit, makeTreeChain, normalizeFixture, PUB } from '../../fixtures/task-commits-helpers.js';
 
 function setup(mode) {
@@ -21,8 +21,7 @@ export function call({ resumeSessionId }) {
 `);
   const project = join(root, 'project');
   const agents = join(project, '.agents');
-  mkdirSync(join(agents, '_meta'), { recursive: true });
-  writeFileSync(join(agents, '_meta', 'config.json'), JSON.stringify({ cell_commits: mode }) + '\n');
+  writeKtavTreeConfig(agents, { portable: { cell_commits: mode } });
   const owner = (args) => ownerGit(project, args);
   assert.equal(owner(['init', '-q']).status, 0);
   writeFileSync(join(project, 'README.md'), 'owner\n');
@@ -179,8 +178,8 @@ test('cell_commits=task inside a LINKED worktree: that worktree\'s HEAD advances
   const added = spawnSync('git', ['worktree', 'add', wt, 'wt-branch'], { cwd: t.project, encoding: 'utf8', windowsHide: true });
   assert.equal(added.status, 0, `git worktree add failed: ${added.stderr}`);
   const wtAgents = join(wt, '.agents');
+  writeKtavTreeConfig(wtAgents, { portable: { cell_commits: 'task' } });
   mkdirSync(join(wtAgents, '_meta', 'root'), { recursive: true }); mkdirSync(join(wtAgents, 'root', 'notes'), { recursive: true });
-  writeFileSync(join(wtAgents, '_meta', 'config.json'), JSON.stringify({ cell_commits: 'task' }) + '\n');
   writeFileSync(join(wtAgents, '_meta', 'root', 'passport.json'), '{}\n');
   writeFileSync(join(wtAgents, 'root', 'notes', 'real.md'), 'v0\n');
   const wenv = { ...process.env }; delete wenv.AGENT_TREE_CALLER;
@@ -320,8 +319,7 @@ test('task close publishes a BINARY blob (NUL byte) byte-exactly (stdinB64 route
 const ibase = mkdtempSync(join(tmpdir(), 'agent-tree-task-cli-ip-')), iproj = join(ibase, 'project'), iagents = join(iproj, '.agents');
 for (const d of ['ip/notes', 'ip/tasks/done']) mkdirSync(join(iagents, d), { recursive: true });
 mkdirSync(join(iproj, '.git'), { recursive: true });
-mkdirSync(join(iagents, '_meta'), { recursive: true });
-writeFileSync(join(iagents, '_meta', 'config.json'), JSON.stringify({ cell_commits: 'task' }) + '\n');
+writeKtavTreeConfig(iagents, { portable: { cell_commits: 'task' } });
 const cliArgv = process.argv; process.argv = ['node', 'task-commits-cli-ip', 'status', '--agents-root', iagents, '--cwd', iproj];
 const { commitTaskCell, commitTaskSnapshot, buildTaskEntries, repositoryDeps, resetGitNotes,
   clearCellGitOrphanSuspected, setTaskCommitDeps, bindTaskFiles } = await import('../../../../skills/agent-new/assets/lib/foundation/git.js');

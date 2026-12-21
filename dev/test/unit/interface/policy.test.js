@@ -18,10 +18,19 @@ const retentionKnowledge = await import('../../../../skills/agent-new/assets/lib
 const retentionConfigView = await import('../../../../skills/agent-new/assets/lib/views/display/config.js');
 const retentionAddress = 'root/child';
 const retentionConfigPath = join(root, '_meta', 'config.json');
+const rootKtavPath = join(root, 'config.ktav');
+const localKtavPath = join(root, '_meta', 'local.ktav');
+const schema = await import('../../../../skills/agent-new/assets/settings/schema.js');
+const migrate = await import('../../../../skills/agent-new/assets/lib/views/cold/migrate.js');
 
 const codeOf = (code, pattern) => (error) => error instanceof state.EngineDie && error.code === code && pattern.test(error.message);
 
-function reset() { rmSync(join(root, '_meta'), { recursive: true, force: true }); }
+// config.ktav lives at the agents root, outside _meta; tests that seed a legacy
+// config.json directly need both gone to see an empty/default tree.
+function reset() {
+  rmSync(join(root, '_meta'), { recursive: true, force: true });
+  rmSync(rootKtavPath, { force: true });
+}
 function writeNode(address, extra = {}) {
   const parent = address.includes('/') ? address.slice(0, address.lastIndexOf('/')) : null;
   meta.writeMeta(address, { address, role: 'r', parent, children: [], contacts: [], ledger: {}, sessions: {}, ...extra });
@@ -63,7 +72,7 @@ test('readConfig merges policy per key over the defaults; a missing file is all 
 
 test('legacy prompt retention migrates on to local and off to off, warning without modifying stored data', () => {
   reset();
-  meta.writeConfig({ prompt_journal: 'on' });
+  meta.writeLegacyConfig({ prompt_journal: 'on' });
   const oldWrite = console.error;
   let warning = '';
   console.error = (text) => { warning += text; };
@@ -72,15 +81,16 @@ test('legacy prompt retention migrates on to local and off to off, warning witho
   } finally { console.error = oldWrite; }
   assert.match(warning, /existing prompts\/ copies and history were left unchanged/);
   assert.equal(meta.readConfig().prompt_retention, 'local');
-  meta.writeConfig({ prompt_journal: 'off' });
+  meta.writeLegacyConfig({ prompt_journal: 'off' });
   assert.equal(meta.readConfig().prompt_retention, 'off');
-  meta.writeConfig({ prompt_journal: 'on', prompt_retention: 'off' });
+  meta.writeLegacyConfig({ prompt_journal: 'on', prompt_retention: 'off' });
   assert.equal(meta.readConfig().prompt_retention, 'off', 'explicit new setting wins');
+  assert.equal(readFileSync(retentionConfigPath, 'utf8'), JSON.stringify({ prompt_journal: 'on', prompt_retention: 'off' }, null, 2) + '\n', 'reading never rewrites the legacy bytes');
 });
 
 test('existing config without retention warns and defaults privately; legacy values normalize without disk rewrite', () => {
   reset();
-  meta.writeConfig({ depth_max: 2 });
+  meta.writeLegacyConfig({ depth_max: 2 });
   const oldWrite = console.error;
   let warning = '';
   console.error = (text) => { warning += text; };
@@ -90,14 +100,14 @@ test('existing config without retention warns and defaults privately; legacy val
   assert.match(warning, /existing config has no prompt_retention setting; using private local retention/);
   assert.deepEqual(JSON.parse(readFileSync(retentionConfigPath, 'utf8')), { depth_max: 2 });
 
-  meta.writeConfig({ prompt_journal: 'on' });
+  meta.writeLegacyConfig({ prompt_journal: 'on' });
   assert.equal(meta.readConfig().prompt_retention, 'local');
   assert.deepEqual(JSON.parse(readFileSync(retentionConfigPath, 'utf8')), { prompt_journal: 'on' });
-  meta.writeConfig({ prompt_journal: 'off' });
+  meta.writeLegacyConfig({ prompt_journal: 'off' });
   assert.equal(meta.readConfig().prompt_retention, 'off');
-  meta.writeConfig({ prompt_journal: 'on', prompt_retention: 'tracked' });
+  meta.writeLegacyConfig({ prompt_journal: 'on', prompt_retention: 'tracked' });
   assert.equal(meta.readConfig().prompt_retention, 'tracked');
-  meta.writeConfig({ prompt_journal: 'legacy-invalid' });
+  meta.writeLegacyConfig({ prompt_journal: 'legacy-invalid' });
   assert.throws(() => meta.readConfig(), codeOf(1, /unsupported legacy prompt_journal/));
 });
 
@@ -115,7 +125,7 @@ function setRetentionArgs(values) {
 
 test('config set refuses nonempty format-5 trees until migration, preserving legacy shape for old-engine refusal', () => {
   reset();
-  meta.writeConfig({ format_version: 5, prompt_journal: 'on', depth_max: 3 });
+  meta.writeLegacyConfig({ format_version: 5, prompt_journal: 'on', depth_max: 3 });
   writeNode('legacy');
   const before = readFileSync(retentionConfigPath, 'utf8');
 
@@ -125,50 +135,69 @@ test('config set refuses nonempty format-5 trees until migration, preserving leg
     codeOf(1, /format 6, newer than this engine \(format 5\)/));
 
   setRetentionArgs({ 'depth-max': '4' });
-  assert.throws(() => retentionConfigView.cmdConfig('set'), codeOf(1, /config set requires an existing tree to be migrated.*migrate --check.*migrate/));
+  assert.throws(() => retentionConfigView.cmdConfig('set'), codeOf(1, /config set requires an existing tree to be migrated to format 7 first.*migrate --check/));
   assert.equal(readFileSync(retentionConfigPath, 'utf8'), before, 'ordinary config changes cannot normalize format-5 legacy config');
   assert.equal(meta.readConfig().prompt_retention, 'local', 'config get/read compatibility remains available');
 
-  // Migration's format stamp is the compatibility boundary; after it lands,
-  // normal config updates are permitted and retain format 6.
-  meta.writeConfig({ ...JSON.parse(before), format_version: 6 });
+  // Migration's format stamp is the compatibility boundary; after it lands
+  // (a real format 5 -> 7 settings migration), normal config updates are
+  // permitted and edit the Ktav layers comment-preservingly.
+  migrate.applyMigration();
   setRetentionArgs({ 'depth-max': '4' });
   captureRetention(() => retentionConfigView.cmdConfig('set'));
-  const stored = JSON.parse(readFileSync(retentionConfigPath, 'utf8'));
-  assert.equal(stored.format_version, 6);
-  assert.equal(stored.depth_max, 4);
-  assert.equal(stored.prompt_retention, 'local');
-  assert.equal(Object.hasOwn(stored, 'prompt_journal'), false);
+  const config = meta.readConfig();
+  assert.equal(config.format_version, 7);
+  assert.equal(config.depth_max, 4);
+  assert.equal(config.prompt_retention, 'local');
+  const portable = schema.parseConfigKtav(readFileSync(rootKtavPath, 'utf8'), 'config.ktav');
+  assert.equal(portable.depth_max, 4);
+  assert.equal(portable.format_version, 7);
+  assert.equal(Object.hasOwn(portable, 'prompt_journal'), false);
+  const local = schema.parseLocalKtav(readFileSync(localKtavPath, 'utf8'), 'local.ktav');
+  assert.equal(local.prompt_retention, 'local');
+  assert.equal(Object.hasOwn(local, 'prompt_journal'), false);
+  assert.deepEqual(JSON.parse(readFileSync(retentionConfigPath, 'utf8')), { format_version: 7 });
 });
 
 test('legacy --prompt-journal aliases refuse format-5 config writes before locking or changing bytes', () => {
   for (const value of ['on', 'off']) {
     reset();
-    meta.writeConfig({ format_version: 5, prompt_journal: value, depth_max: 3 });
+    meta.writeLegacyConfig({ format_version: 5, prompt_journal: value, depth_max: 3 });
     writeNode('legacy');
     const before = readFileSync(retentionConfigPath, 'utf8');
     setRetentionArgs({ 'prompt-journal': value });
 
-    assert.throws(() => retentionConfigView.cmdConfig('set'), codeOf(1, /config set requires an existing tree to be migrated.*migrate --check.*migrate/));
+    assert.throws(() => retentionConfigView.cmdConfig('set'), codeOf(1, /config set requires an existing tree to be migrated to format 7 first.*migrate --check/));
     assert.equal(readFileSync(retentionConfigPath, 'utf8'), before, `legacy --prompt-journal ${value} leaves config bytes unchanged`);
     assert.equal(existsSync(join(root, '_meta', 'locks', '_config.mutex')), false, `legacy --prompt-journal ${value} refusal creates no config lock`);
+    assert.equal(existsSync(rootKtavPath), false, `legacy --prompt-journal ${value} refusal creates no Ktav files`);
   }
 });
 
-test('config set accepts an empty tree and first birth stamps the current format', () => {
+test('config set accepts an empty tree by bootstrapping a format-7 Ktav tree; first birth is then a no-op', () => {
   reset();
   setRetentionArgs({ 'depth-max': '4' });
   captureRetention(() => retentionConfigView.cmdConfig('set'));
-  assert.equal(meta.readConfig().depth_max, 4);
+  const config = meta.readConfig();
+  assert.equal(config.depth_max, 4);
+  assert.equal(config.format_version, format.ENGINE_FORMAT_VERSION);
+  assert.equal(existsSync(rootKtavPath), true, 'config set bootstrapped config.ktav');
+  assert.deepEqual(JSON.parse(readFileSync(retentionConfigPath, 'utf8')), { format_version: 7 }, 'config.json is only a format fence');
   assert.equal(format.treeHasNodes(), false);
 
+  const fenceBefore = readFileSync(retentionConfigPath, 'utf8');
   format.stampFirstBirth('first-birth');
-  assert.equal(meta.readConfig().format_version, format.ENGINE_FORMAT_VERSION);
+  assert.equal(readFileSync(retentionConfigPath, 'utf8'), fenceBefore, 'the tree is already current: first-birth stamping changed nothing');
+  assert.equal(meta.readConfig().depth_max, 4);
 });
 
 test('config set accepts all retention modes, warns on tracked, and rejects invalid modes without persistence', () => {
   reset();
   meta.writeConfig({ format_version: format.ENGINE_FORMAT_VERSION });
+  const before = {
+    ktav: readFileSync(rootKtavPath, 'utf8'),
+    fence: readFileSync(retentionConfigPath, 'utf8'),
+  };
   for (const mode of ['local', 'off', 'tracked']) {
     setRetentionArgs({ 'prompt-retention': mode });
     const oldLog = console.log, oldError = console.error;
@@ -177,13 +206,16 @@ test('config set accepts all retention modes, warns on tracked, and rejects inva
     console.error = (text) => { error += `${text}\n`; };
     try { retentionConfigView.cmdConfig('set'); } finally { console.log = oldLog; console.error = oldError; }
     assert.match(output, new RegExp(`"prompt_retention": "${mode}"`));
-    assert.equal(JSON.parse(readFileSync(retentionConfigPath, 'utf8')).prompt_retention, mode);
+    assert.equal(meta.readConfig().prompt_retention, mode);
+    assert.match(readFileSync(localKtavPath, 'utf8'), new RegExp(`prompt_retention: ${mode}`), 'the private local layer stores the mode');
     if (mode === 'tracked') assert.match(error, /tracked prompt retention writes raw prompts/);
   }
-  const before = readFileSync(retentionConfigPath, 'utf8');
+  assert.deepEqual(JSON.parse(readFileSync(retentionConfigPath, 'utf8')), { format_version: 7 }, 'config.json stays a format-only fence');
+  assert.equal(readFileSync(rootKtavPath, 'utf8'), before.ktav, 'retention edits never touch config.ktav');
   setRetentionArgs({ 'prompt-retention': 'sometimes' });
   assert.throws(() => retentionConfigView.cmdConfig('set'), codeOf(1, /takes local, off or tracked/));
-  assert.equal(readFileSync(retentionConfigPath, 'utf8'), before);
+  assert.equal(readFileSync(rootKtavPath, 'utf8'), before.ktav);
+  assert.equal(readFileSync(retentionConfigPath, 'utf8'), before.fence);
 });
 
 test('recordPrompt routes off, local and tracked modes; listing combines histories chronologically', () => {
@@ -271,14 +303,14 @@ test('recordPrompt rejects an unknown retention mode without writing', () => {
 
 test('unknown legacy prompt_journal fails closed rather than enabling retention', () => {
   reset();
-  meta.writeConfig({ prompt_journal: 'maybe' });
+  meta.writeLegacyConfig({ prompt_journal: 'maybe' });
   assert.throws(() => meta.readConfig(), codeOf(1, /unsupported legacy prompt_journal/));
 });
 
 test('readConfig rejects invalid stored prompt_retention values', () => {
   reset();
   for (const prompt_retention of ['sometimes', null, 3]) {
-    meta.writeConfig({ prompt_retention });
+    meta.writeLegacyConfig({ prompt_retention });
     assert.throws(() => meta.readConfig(), codeOf(1, /invalid prompt_retention/), JSON.stringify(prompt_retention));
   }
 });

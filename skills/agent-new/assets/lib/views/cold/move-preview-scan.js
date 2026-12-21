@@ -148,12 +148,12 @@ export function safeResolveLimit(push, from, field, config) {
 // version walks `_meta/<parent>` with existsSync/readdirSync and calls
 // reservationLooksLive (which existsSync+readFileSync the child's `.reserving`)
 // on UNVERIFIED paths. Here every entry is lstat'ed first: a symlinked/junction
-// child entry, or a symlinked/non-file `passport.json` or `.reserving` inside one,
-// is an unsafe_path blocker and the count is NOT taken (blocked=true — the fanout
-// check must block, never collapse to "0 children"). For a proven-clean tree the
-// count is exactly birth's (live passports plus reservationLooksLive verdicts, the
-// latter applied only to a lstat-proven plain `.reserving` file). A missing
-// `_meta/<parent>` is a clean 0.
+// child entry, or a symlinked/non-file `passport.json` or `.reserving` inside
+// one, is an unsafe_path blocker and the count is NOT taken (blocked=true —
+// the fanout check must block, never collapse to "0 children"). For a
+// proven-clean tree the count is exactly birth's (live passports plus
+// reservationLooksLive verdicts, applied only to a lstat-proven plain
+// `.reserving` file). A missing `_meta/<parent>` is a clean 0.
 export function safeCountLiveOrReservedChildren(push, parent) {
   const dir = metaAt(parent);
   const root = stat(dir);
@@ -187,23 +187,34 @@ export function safeCountLiveOrReservedChildren(push, parent) {
   return { count: n, blocked: false };
 }
 
-// Config read made safe: `_meta` and `_meta/config.json` are lstat'ed BEFORE
-// readConfig (coordination/meta/impl.js) is called, because readConfig does a bare
-// existsSync+readFileSync on CONFIG_PATH. A symlinked/non-file config (or an unsafe
-// `_meta` itself) is an unsafe_path blocker and config is NOT read (null return —
-// the caller skips every config-dependent check; the blocker already refuses the
-// move). A MISSING config.json is the valid no-config path: readConfig's own
-// existsSync is false and its CONFIG_DEFAULTS/policy defaults are returned unchanged.
+// Config read made safe: `_meta`, the settings leaves (`_meta/config.json`,
+// `_meta/local.ktav`, `config.ktav`) are lstat'ed BEFORE readConfig
+// (coordination/meta/impl.js) is called, because it reads those files with
+// bare existsSync+readFileSync. A symlinked/non-file settings leaf (or an
+// unsafe `_meta` itself) is an unsafe_path blocker and config is NOT read
+// (null return — the caller skips every config-dependent check; the blocker
+// already refuses the move). A MISSING config is the valid no-config path:
+// defaults are returned unchanged.
 export function safeConfig(push) {
   const bad = unsafeAncestor(['_meta']);
   if (bad) { /* node:coverage ignore next 3 */ // symlinked _meta root
     push('unsafe_path', { path: bad }, 'unsafe or symlinked _meta root; config.json is not read.');
     return null;
   }
-  const found = stat(join(AGENTS_ROOT, '_meta', 'config.json'));
-  if (found && (found.isSymbolicLink() || !found.isFile())) {
-    push('unsafe_path', { path: '_meta/config.json' }, 'the config file is a symbolic link or not a plain file; it is not read.');
-    return null;
+  // Format 7: the settings layer spans three leaves (the tracked fence, the
+  // private local layer, and the portable config.ktav); all are lstat'ed
+  // before readConfig may touch any of them.
+  const leaves = [
+    ['_meta/config.json', join(AGENTS_ROOT, '_meta', 'config.json')],
+    ['_meta/local.ktav', join(AGENTS_ROOT, '_meta', 'local.ktav')],
+    ['config.ktav', join(AGENTS_ROOT, 'config.ktav')],
+  ];
+  for (const [leafRel, leafPath] of leaves) {
+    const found = stat(leafPath);
+    if (found && (found.isSymbolicLink() || !found.isFile())) {
+      push('unsafe_path', { path: leafRel }, 'the settings file is a symbolic link or not a plain file; it is not read.');
+      return null;
+    }
   }
   try { return readConfig(); }
   catch { failRead('the configuration', join(AGENTS_ROOT, '_meta', 'config.json')); }
@@ -255,14 +266,13 @@ export function safeLockFiles(push, address) {
   return true;
 }
 
-// The portable UUID of a node: read from the cell's `node.json` (never followed, never
-// created). The WHOLE cell-path ancestor chain is lstat'ed first (readNodeId never reads
-// through a link in any ancestor). Returns { id, problem } — problem null with `id` null
-// when the file is simply absent (the passport's own node_id may still cover it),
-// 'unreadable' when the profile exists but its identity cannot be used (link, non-file,
-// unparseable, id outside PROFILE_ID_PATTERN), 'unsafe' with `unsafe` carrying the
-// offending `.agents`-relative ancestor when the path chain is not plain directories (the
-// caller must report the blocker and emit nothing read from beyond it).
+// The portable UUID of a node: read from the cell's `node.json` (never followed,
+// never created). The WHOLE cell-path ancestor chain is lstat'ed first (readNodeId
+// never reads through a link in any ancestor). Returns { id, problem } — problem
+// null with `id` null when the file is simply absent (the passport's own node_id
+// may still cover it), 'unreadable' when the profile exists but its identity
+// cannot be used, 'unsafe' with `unsafe` carrying the offending `.agents`-relative
+// ancestor when the path chain is not plain directories.
 export function readNodeId(address) {
   const parts = address.split('/');
   const bad = unsafeAncestor(parts);
@@ -380,15 +390,16 @@ export function manifestStatuses(push, inMove) {
 }
 
 // Portable owner maps in plain cells (`notes/area-handoffs/*.md`, marker
-// `<!-- area-handoff:<id>:<plan_sha256> -->`, one `Specialist: [...](...)` link — diagnose.js
-// semantics) survive a clean clone even when the private `_meta/area-handoffs` manifests do
-// not, so the move scans them too, READ-ONLY: for every walked node, its own maps when the
-// node is inside the moved subtree (outgoing) and, for outside nodes, only maps whose link
-// points back into the subtree (incoming). A link is either `agent:<address>` or a relative
-// directory link into `<recipient>/notes/.handoff/<id>/` (the copy shape); anything else is
-// not a published owner-map shape and is ignored. Absence of maps (or of private
-// manifests) is a clean clone, never a finding; only a REAL unsafe path or an unreadable
-// EXISTING file is an unsafe_path error. No ancestor is ever read through a symlink.
+// `<!-- area-handoff:<id>:<plan_sha256> -->`, one `Specialist: [...](...)` link —
+// diagnose.js semantics) survive a clean clone even when the private
+// `_meta/area-handoffs` manifests do not, so the move scans them too,
+// READ-ONLY: for every walked node, its own maps when the node is inside the
+// moved subtree (outgoing) and, for outside nodes, only maps whose link
+// points back into the subtree (incoming). A link is either `agent:<address>`
+// or a relative directory link into `<recipient>/notes/.handoff/<id>/`; anything
+// else is not a published owner-map shape and is ignored. Absence of maps (or
+// of private manifests) is a clean clone, never a finding. No ancestor is ever
+// read through a symlink.
 const MAP_MARKER = /<!--\s*area-handoff:([0-9a-f-]{36}):([0-9a-f]{64})\s*-->/;
 const SPECIALIST = /^Specialist:[ \t]*\[((?:\\.|[^\\\]\r\n])*)\][ \t]*\([ \t]*(<[^>\r\n]*>|[^)\s]+)/m;
 function decodePart(part) { try { return decodeURIComponent(part); } catch { return null; } }
@@ -428,15 +439,10 @@ function parseMapFile(bytes, sender) {
   return null; // a foreign relative link: not one of the published owner-map shapes
 }
 
-// ... and the portable copy directories `notes/.handoff/<id>/` themselves: a copy dir
-// under a moved cell is affected evidence even when NO owner map referencing that id
-// survives in this clone (maps are cloned independently of the private copy state), so
-// every copy directory of a moved cell is an informational row of its own
-// (address + operation_id; suppressed only when a map finding already covers the same
-// id for the same cell). Copy dirs of outside cells cannot be tied to the subtree
-// without a referencing map, so they are only covered via the map links above.
-// Lstat-only as everywhere: an unsafe copy path is an unsafe_path error, never a read
-// through the link.
+// ... and the portable copy directories `notes/.handoff/<id>/` themselves: a copy
+// dir under a moved cell is affected evidence even when NO owner map referencing
+// that id survives in this clone; copy dirs of outside cells are only covered
+// via the map links above. Lstat-only as everywhere.
 export function handoffMapLinks(push, inMove) {
   const out = [];
   for (const address of previewAddresses()) {

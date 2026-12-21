@@ -2,7 +2,7 @@
 // unit/lifecycle is at its entry limit; the in-process rules are in area-rules.test.js, same folder.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { sandbox, assetsRoot } from '../../helpers/lifecycle/fixture.js';
@@ -146,9 +146,11 @@ test('the owner cannot ask with delegate area; an old tree refuses the decision 
   assert.match(owner.stderr, /new <address>/);
 
   must(run(['delegate', 'area', 'root/old', '--role', 'r'], { caller: 'root' }), 5);
-  const configPath = join(agents, '_meta', 'config.json');
-  const config = JSON.parse(readFileSync(configPath, 'utf8'));
-  writeFileSync(configPath, JSON.stringify({ ...config, format_version: 3 }));
+  // Demote the born format-7 tree to a legacy format-3 tree: the fence is the
+  // only format source once the Ktav layers are removed.
+  rmSync(join(agents, 'config.ktav'), { force: true });
+  rmSync(join(agents, '_meta', 'local.ktav'), { force: true });
+  writeFileSync(join(agents, '_meta', 'config.json'), JSON.stringify({ format_version: 3 }));
   const refused = run(['area', 'approve', 'root/old']);
   must(refused, 1);
   assert.match(refused.stderr, /format 3/);

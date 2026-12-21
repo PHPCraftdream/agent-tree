@@ -117,7 +117,7 @@ function setup() {
   writeFileSync(join(engine,'backends','claude.js'),claudeFailClosed);
   writeFileSync(join(engine,'backends','fake-a.js'),fakeBackend('fake-a'));
   writeFileSync(join(engine,'backends','fake-b.js'),fakeBackend('fake-b'));
-  writeFileSync(join(project,'.gitignore'),'.agents/_meta/\n.codex/\n');
+  writeFileSync(join(project,'.gitignore'),'.agents/_meta/*\n!.agents/_meta/config.json\n.codex/\n');
   const aLog=join(base,'backend-a-calls.jsonl');
   const run=(args,{caller,input='',cwd=project,agentsRoot=agents,log=aLog}={})=>{
     const env=isolatedEnv(base,{AT39_CALLS:log,AT39_ENGINE:join(engine,'agent-tree.js'),AT39_PROJECT:cwd,AT39_AGENTS:agentsRoot,AT39_OPERATION:'39000000-0000-4000-8000-000000000039'});
@@ -171,7 +171,7 @@ test('real CLI handoff routes through a specialist and restores selected memory 
   assert.equal(absent.status,1);assert.equal(absent.stdout,'');assert.equal(absent.stderr,'');
   const clone=join(base,'restored-clone');git(base,['clone','--no-hardlinks','--quiet',project,clone],gitEnv);
   const cloneAgents=join(clone,'.agents'),cloneMap=join(cloneAgents,'root','lead','notes','area-handoffs',operation+'.md');
-  assert.equal(existsSync(join(cloneAgents,'_meta')),false);assert.equal(existsSync(join(clone,'.codex')),false);
+  assert.deepEqual(readdirSync(join(cloneAgents,'_meta')).sort(),['config.json'],'a clean clone carries only the tracked format fence under _meta');assert.equal(existsSync(join(clone,'.codex')),false);
   assert.deepEqual(readFileSync(cloneMap,'utf8'),ownerBytes);
   const cloneAddress=readFileSync(cloneMap,'utf8').match(/^Specialist: \[([^\]]+)\]\(/m)?.[1];assert.equal(cloneAddress,address);
   const link=readFileSync(cloneMap,'utf8').match(/^Specialist: \[[^\]]+\]\(([^)]+)\)/m)?.[1];assert.ok(link);

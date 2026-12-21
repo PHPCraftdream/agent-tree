@@ -2,6 +2,8 @@
 
 **Статус.** Проектный документ к задаче #59, пункт §1 плана [portable-memory.md](portable-memory.md) (базовая ревизия `4b040f3`, движок и формат дерева — `6`, `ENGINE_FORMAT_VERSION = 6`). Ничего из предложенного здесь не реализовано. Документ фиксирует факты текущего кода и отдельно — предложенный контракт для §2–4.
 
+**Статус обновления.** §3 реализован в этом worktree (#75): слой настроек `skills/agent-new/assets/settings/` (schema/fence/store/migrate), формат дерева 7 (`config.ktav`, приватный `_meta/local.ktav`, fence-only `_meta/config.json`), команды `migrate --check` / `migrate` / `migrate --rollback`, обновлённые читатели/писатели, обновление `.gitignore` и зарезервированные имена `config.ktav` / `local.ktav` / `agent.ktav`. Остальная часть документа сохраняет исходную карту §1; её формулировки «не реализовано» описывают базовую ревизию. Уточнения ревью #75: старые локальные параметры по умолчанию остаются в приватном local.ktav и публикуются в config.ktav только явным выбором владельца (migrate --portable); откат ведёт явную возобновляемую фазу rolling_back, восстанавливает приватный оригинал с правами 0600 и блокирует прямую миграцию поверх незавершённого отката; Git-проверки fail-closed (статус 128 и родительский репозиторий) и проверяют игнорирование snapshot/record/local до записи.
+
 ## Как читать
 
 - **Факт** — наблюдение по исходникам этого worktree; рядом указан путь и строка в виде `` `путь:строка` ``. Факт не является результатом исполняемой проверки.
@@ -198,7 +200,7 @@
 
 **`.agents/_meta/local.ktav` — локальный приватный слой (ignored).**
 - Не публикуется и не попадает в чистый клон; проектный слой не может его ослабить.
-- Разрешённые поля уровня дерева: `policy` (все три ключа: `agent_engine`, `agent_push`, `initiative`), `prompt_retention`, локальные overrides для `depth_max`, `fanout_max`, `budget_usd`, `cell_commits`.
+- Разрешённые поля уровня дерева: `policy` (все три ключа: `agent_engine`, `agent_push`, `initiative`), `prompt_retention`, локальные overrides для `depth_max`, `fanout_max`, `budget_usd`, `hand_worker`, `cell_commits`.
 - Разрешённые секции адресов (узлов): `model`, `effort`, `limits.{depth_max,fanout_max,budget_usd}`, `policy.{agent_engine,agent_push,initiative}`, `local_activation.{backend,model,depth_max,fanout_max,budget_usd}`, `restored_from_profile`/`restored_portable_state` (или производные локальные маркеры), `sessions.<name>.backend`, `sessions.<name>.backendOpts` (включая `timeout` и движковый `policy-unenforced=ack`).
 - Локальный one-time `ack` хранится только в конкретной локальной сессии; не наследуется и не продлевается.
 - Приватность: ignored `_meta/`; в чистый клон не попадает. Проектные файлы не могут задавать эти поля.
