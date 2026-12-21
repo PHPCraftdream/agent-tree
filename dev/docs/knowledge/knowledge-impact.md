@@ -1,64 +1,58 @@
-# Knowledge impact core (#83)
+# Knowledge impact: core, CLI and CI portable-documents check (#83, #89)
 
-This page documents the standalone readonly knowledge-impact core for §10 of
-[portable-memory.md](../design/portable-memory.md#p10) — mapping Git working-tree
-changes onto the derived Markdown index to report affected documents, owners and
-unlinked paths — implemented in
-[`skills/agent-new/assets/lib/coordination/meta/portable-memory/impact.js`](../../../skills/agent-new/assets/lib/coordination/meta/portable-memory/impact.js).
-It is built on the existing derived-index core
-[`buildMarkdownIndex`](../../../skills/agent-new/assets/markdown/derived-index.js)
-documented in [markdown-index.md](markdown-index.md) and the existing integrity
-layer `checkMarkdownIntegrity`
-[`skills/agent-new/assets/markdown/integrity.js`](../../../skills/agent-new/assets/markdown/integrity.js)
-documented in [markdown-integrity.md](markdown-integrity.md), and it changes
-neither module's API, schemas nor behaviors.
+This page documents §10 of [portable-memory.md](../design/portable-memory.md#p10)
+— mapping Git working-tree changes onto the derived Markdown index to report
+affected documents, owners and unlinked paths. The #83 core
+[`impact.js`](../../../skills/agent-new/assets/lib/coordination/meta/portable-memory/impact.js)
+is unchanged; the #89 integration adds the owner-only CLI, the JSON v2
+projection and the GitHub CI portable-documents check. The integration lives in
+the [`knowledge-impact`](../../../skills/agent-new/assets/lib/coordination/meta/knowledge-impact)
+folder ([`service.js`](../../../skills/agent-new/assets/lib/coordination/meta/knowledge-impact/service.js),
+[`command.js`](../../../skills/agent-new/assets/lib/coordination/meta/knowledge-impact/command.js),
+[`projections.js`](../../../skills/agent-new/assets/lib/coordination/meta/knowledge-impact/projections.js),
+[`ci.js`](../../../skills/agent-new/assets/lib/coordination/meta/knowledge-impact/ci.js),
+[`index.js`](../../../skills/agent-new/assets/lib/coordination/meta/knowledge-impact/index.js)),
+the check script [`dev/checks/portable-memory.js`](../../../dev/checks/portable-memory.js)
+and the workflow [`ci.yml`](../../../.github/workflows/ci.yml). It builds on
+#85 discovery and #82 collection (see
+[portable-memory-index.md](portable-memory-index.md)) and the #87 integrity
+layer (see [portable-memory-integrity.md](portable-memory-integrity.md)),
+changing neither layer's behavior.
 
-Integration #68 owns the CLI/command wiring and the profile/area discovery; the
-#83 change is exactly this one module plus tests plus this page, and nothing
-outside the module changed.
+## Core contract (`impact.js`, #83, unchanged)
 
-## Read-only scope and guarantees
+Public exports: `KNOWLEDGE_IMPACT_VERSION = 1`, `KnowledgeImpactError` (with a
+stable `code` and optional `cause`), the call-time `knowledgeImpactDeps` seam
+(`{ spawnSync }`), `readGitChanges`, `computeKnowledgeImpact` and
+`readKnowledgeImpact`. The module is strictly read-only: no file or snapshot
+writes, no mutation of inputs, no model, no network, and `verified` is copied
+unchanged — a file change is never treated as a confirmation, and `index sync`
+never refreshes the review mark either.
 
-The core never writes files or snapshots, never mutates the input documents,
-the built index, the change records or the options, never updates `verified`
-(a file change is never treated as a confirmation — matching §10's "index sync
-does not refresh the review mark"), and uses no models, no network and no
-clock. Git is invoked read-only (Buffer stdout, allowlisted child environment,
-never mutating the host env) and only after argument validation.
-
-- Unlinked changed paths are not errors: they are reported separately in
-  `unlinkedPaths` and are distinct from owner gaps (`unknown_owner`) and from
-  unknown sources (`missing_source`).
-- Warnings — including `possibly_stale` and the integrity warning
-  `missing_source` — never make `ok` false; only structural integrity errors
-  (severity `error`) do.
-- Ambiguous or duplicate IDs remain separate affected documents per path and
-  surface through the unchanged integrity `duplicate_id` finding, which is an
-  error and fails `ok`.
-- Legacy and invalid documents have no declared sources at all, so they are
-  only surfaced through integrity findings, never as affected documents.
-
-## Public exports
-
-```text
-KNOWLEDGE_IMPACT_VERSION = 1
-class KnowledgeImpactError extends Error   // (code, message, cause?)
-knowledgeImpactDeps = { spawnSync }        // mutable test seam, read at call time
-readGitChanges(repoRoot, base) -> [{ kind, path, from }]
-computeKnowledgeImpact(documents, changes, options = {}) -> impact result
-readKnowledgeImpact(repoRoot, base, documents, options = {}) -> impact result
-```
-
-- `KnowledgeImpactError` carries `name: 'KnowledgeImpactError'`, a stable
-  `code` and an optional `cause` (set only when a cause is provided).
-- `knowledgeImpactDeps.spawnSync` is always read at call time, never the
-  import binding, so tests can inject a fake and restore it in `finally`.
-- `readGitChanges` validates arguments, resolves the base to an OID, diffs the
-  resolved OID against the working tree, parses `--name-status -z` output and
-  returns records sorted by `(path, kind, from)`.
-- `readKnowledgeImpact` composes the two: it calls `readGitChanges` and feeds
-  the records straight into `computeKnowledgeImpact`, with no extra writes and
-  no extra Git invocations beyond those two calls.
+- Git is spawned without a shell using Buffer stdout, an allowlisted child
+  environment (fixed `GIT_CONFIG_NOSYSTEM=1`, `GIT_OPTIONAL_LOCKS=0`,
+  `GIT_PAGER=cat`, `GIT_TERMINAL_PROMPT=0`, `LC_ALL=C`; only POSIX
+  `PATH/HOME/TMPDIR/TMP/TEMP` and Windows `PATHEXT/SystemRoot/WINDIR/ComSpec/
+  USERPROFILE/HOMEDRIVE/HOMEPATH` are inherited; all inherited `GIT_*` and
+  `XDG_CONFIG_HOME` are excluded).
+- `readGitChanges` validates arguments first (`invalid_repository`,
+  `invalid_base`), resolves the base to a commit OID
+  (`rev-parse --verify --quiet --end-of-options <base>^{commit}`; anything
+  else is `unknown_base`, never silently substituted), then diffs the resolved
+  OID against the working tree (`--no-pager -c core.quotepath=false diff
+  --name-status -z --find-renames --find-copies --no-ext-diff --no-textconv
+  --no-color <oid> --`): staged plus unstaged tracked changes; untracked files
+  are excluded. Output must be strictly valid UTF-8 and NUL-terminated
+  (otherwise `invalid_git_output`); a spawn error or nonzero diff exit is
+  `git_failed`; `computeKnowledgeImpact` validates the change records
+  (`invalid_changes`).
+- Mapping: a rename involves both endpoints (`from` and `path`), a copy only
+  the destination `path`, deletions and additions are mapped normally. Result
+  shape: `{ version, ok, findings, integrity, documents, owners, changes,
+  unlinkedPaths }`. `findings` is the integrity findings array plus one
+  `possibly_stale` warn per affected document; only severity `error` makes
+  `ok` false. `unlinkedPaths` are changed paths cited by no document — distinct
+  from owner gaps (`unknown_owner`) and missing sources (`missing_source`).
 
 ## Input contracts
 
@@ -192,131 +186,243 @@ Existing `MarkdownIndexError` codes from the derived-index core and
 `MarkdownIntegrityError('invalid_options')` from the integrity layer propagate
 unchanged.
 
-## Integrator contract (for #68)
+## Integration service (`service.js`)
 
-The integrator, not this module:
+`inspectKnowledgeImpact(agentsRoot, repoRoot, options)` with call-time
+`knowledgeImpactServiceDeps` (`discoverAreas`, `collectDocuments`, `readImpact`,
+`buildIndex`). Options: `{ base, owners?, sources? }`. All validation happens
+BEFORE any dependency or filesystem work: non-object options refuse
+`PortableMemoryError('invalid_options')`; a bad `repoRoot` refuses
+`KnowledgeImpactError('invalid_repository')` and a bad `base` (empty, over 1024
+characters, whitespace/control characters or a leading dash)
+`KnowledgeImpactError('invalid_base')`. Known lists are normalized up front:
+`null`/`undefined` mean facts unavailable, `[]` is authoritative empty, otherwise
+a non-empty string array is deduplicated and sorted (anything else refuses
+`invalid_options`).
 
-- Collects `documents` elsewhere (for example from the #82 collector) and
-  passes the explicitly confirmed scope; the module never reads Markdown files,
-  snapshots, profiles or areas itself.
-- Supplies known owners, known sources and a snapshot to the integrity options
-  as available; omitting them disables the corresponding integrity checks
-  rather than producing findings.
-- Calls `readKnowledgeImpact(repoRoot, base, documents, options)` — or
-  `readGitChanges` followed by `computeKnowledgeImpact` — and owns all
-  presentation, text resolution and formatting.
-- Treats `ok: false` (a structural integrity error) or a thrown refusal
-  (including `unknown_base`, which must surface as an explicit failure, never
-  as a clean pass) as blocking in CI/CLI; reports warnings without failing.
-- Never treats unlinked paths as ownerless modules, never writes the index,
-  documents or `verified`, and never launches agents from this scan.
+The service then discovers all allowed areas (`discoverAllowedAreas`), collects
+documents (`collectMarkdownDocuments` with the default `.agents` prefix), calls
+`readKnowledgeImpact`, and builds the markdown index once to compute
+`ownerlessAreas`: areas with no `status: 'metadata'` index record attributed by
+the LONGEST `.agents/<area>/` path prefix. Legacy and invalid documents
+contribute no owner, so their area can appear ownerless; `ownerlessAreas` is
+informational only. The return is the core result spread plus `areas` and
+`ownerlessAreas`. The service never reads or writes the snapshot, never edits
+documents or `verified`, and uses no model.
 
-## Worked example (static, illustrative)
+## CLI command (`command.js`)
 
-Suppose `readKnowledgeImpact(repoRoot, 'main', documents)` includes a real
-`agent-tree-metadata` Ktav document at path
-`.agents/coordinator/notes/task-commit.md` (illustrative; every field below is
-required by the existing contract in [markdown.md](markdown.md)):
+Owner-only via `ownerOnlyName` returning `knowledge impact`
+([`caller.js`](../../../skills/agent-new/assets/lib/foundation/state/caller.js)):
+an agent caller is refused exit 1 before any work; there is no separate reach
+rule. Wiring: `COMMAND_FLAGS.knowledge = { impact: ['base', 'owners', 'sources'] }`
+in [`args.js`](../../../skills/agent-new/assets/lib/foundation/state/args.js),
+`case 'knowledge'` in
+[`dispatch.js`](../../../skills/agent-new/assets/commands/dispatch.js), and
+`SUBCOMMANDS.knowledge = { verbs: ['impact'], addressOperand: null }` in
+[`json-v2.js`](../../../skills/agent-new/assets/lib/foundation/backend-call/json-v2.js).
+Default root is `AGENTS_ROOT`, `repoRoot` defaults to `projectDir`; operands
+must be exactly `impact`.
 
-````markdown
-```ktav agent-tree-metadata
-format: 1
-id: doc-11111111-1111-4111-8111-111111111111
-key: task-commit-notes
-owner: backend
-kind: note
-links: []
-sources: [skills/agent-new/assets/lib/foundation/git/task-commit.js]
-superseded_by: null
-verified: {
-    at: 2026-12-21
-    revision: git-fb66293
-    by: coordination
+Usage: `Usage: knowledge impact --base <ref> [--owners <list>] [--sources <list>] [--cwd <project>] [--agents-root <tree>] [--output-format json-v2]`
+
+- A missing, boolean or blank `--base` refuses `knowledge_invalid_request`
+  with usage (exit 1). `--owners`/`--sources`: absent = facts unavailable,
+  `""` = authoritative empty list, otherwise a comma-separated list; a boolean
+  flag value refuses `invalid_request`.
+- Domain errors (`PortableMemoryError`, `KnowledgeImpactError`) map to
+  `knowledge_<code>` pre-call refusals (exit 1) — invalid_request/options/
+  scope/root/path/incomplete_scope/invalid_base/invalid_repository/unknown_base
+  report `safe_next_action: correct_request`, anything else
+  `inspect_state_no_retry`; unknown error classes propagate. There is no
+  `--json`.
+
+Text output is exact:
+
+```text
+Knowledge impact: ok|findings (N area(s), C change(s), D affected document(s), E error(s), W warning(s))
+  ownerless areas: <comma-list|none>
+  unlinked paths: <comma-list|none>
+  <kind> <from -> path|path>: documents=<comma-list|none> owners=<comma-list|none>
+```
+
+Renamed and copied changes print `from -> path`; all other kinds print
+`path` only.
+
+followed by one line per finding — `possibly_stale` prints
+`code (severity): path=... owner=...`, integrity codes print exactly as the
+integrity command formats them (`duplicate_id ... id=... paths=...`,
+`path_case_conflict ... paths=...`, `invalid_document ... path=... reason=...`,
+link codes `... path=... target=...`, `unknown_owner ... path=... owner=...`,
+`missing_source ... path=... source=...`, bare `code (severity)` for
+`index_mismatch`). Warnings only exit 0; any error finding prints the findings
+then exits 1 with an empty message. Refusals print
+`Knowledge impact refused (<code>): <message>` (usage for a malformed request)
+after the pre-call refusal envelope.
+
+## JSON v2 projection
+
+Under `--output-format json-v2` the envelope command is `knowledge impact` with
+`ids: {}`. The envelope outcome is `success`, with
+`reason_code: knowledge_impact_ok` (exit 0, `safe_next_action: none`) or
+`reason_code: knowledge_impact_findings_present` (exit 1,
+`review_findings_no_automatic_fix`), always `work_started: false`,
+`partial: false`, `paid_stage: 'not_started'`. Refusals are `pre_call_refusal`
+with `knowledge_<code>`. The projected result allowlist is exactly:
+
+```text
+{ ok, findings, documents: [{ path, id, owner, kind, ambiguous, verified, matchedSources }],
+  owners, changes: [{ kind, path, from, documents, owners }],
+  unlinkedPaths, areas, ownerlessAreas }
+```
+
+Rows are re-validated by
+[`projections.js`](../../../skills/agent-new/assets/lib/coordination/meta/knowledge-impact/projections.js)
+(finding codes, severities, `doc-…` UUID ids, safe relative paths, portable
+owner labels, source paths, safe area addresses, `verified` shape): malformed
+rows are dropped, missing/non-array lists project to `[]`, an invalid
+`verified` normalizes to `null`. `integrity`, `version`, `base`, document
+contents, prompts, profiles, private or absolute paths and every extra field
+are dropped. Routing is wired in
+[`result-projections.js`](../../../skills/agent-new/assets/lib/foundation/backend-call/result-projections.js)
+(both `projectResult` and `machineResult`), which stays exactly 500 lines.
+
+## CI check
+
+The [`ci.yml`](../../../.github/workflows/ci.yml) test job checks out with
+`fetch-depth: 0` and gained a last step `Portable memory documents` with
+`KNOWLEDGE_IMPACT_BASE: ${{ github.event.pull_request.base.sha || (github.event.before && github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || github.sha }}`
+(PR base, or a non-zero push `before` sha, or HEAD) running
+`node dev/checks/portable-memory.js`. Existing permissions (`contents: read`),
+triggers, matrix, timeout and all previous steps are unchanged; no secrets and
+no new permissions. The script takes `--base <ref>` or `KNOWLEDGE_IMPACT_BASE`
+and calls `runKnowledgeImpactCheck(process.cwd(), base)`.
+
+[`ci.js`](../../../skills/agent-new/assets/lib/coordination/meta/knowledge-impact/ci.js):
+`hasAgentsTree` lstats `<project>/.agents` — only ENOENT means no installed
+tree (`Portable memory check: no .agents tree; skipped`, exit 0); an existing
+`.agents` (including a symlink or plain file) is checked fail-closed.
+`runKnowledgeImpactCheck` calls `cmdKnowledge` with root `<project>/.agents`
+and repoRoot the project; an `EngineDie` message is printed to stderr and its
+exit code returned, a non-`EngineDie` error is rethrown.
+
+In CI, clean clones have no `_meta` snapshot or passports: the impact path
+never reads the snapshot, so a missing cache is not a document defect (no
+`index_mismatch` is fabricated). Structural document errors block (exit 1);
+`possibly_stale` / `missing_source` warnings warn only and still exit 0; a
+missing or unresolvable base is an explicit failure, never a clean pass. The
+check only reads (discovery, collection, read-only git) and never writes or
+starts agents or models.
+
+## Worked example (static, illustrative — not a recorded run)
+
+Task #43 Git module. Suppose the memory tree has a metadata note at
+`.agents/backend/notes/task-commit.md` (id
+`doc-11111111-1111-4111-8111-111111111111`, key `task-commit-notes`, owner
+`backend`, kind `note`, sources
+`[skills/agent-new/assets/lib/foundation/git/task-commit.js]`, verified
+`{ at: 2026-12-21, revision: git-fb66293, by: backend }`), and the working
+tree modifies `skills/agent-new/assets/lib/foundation/git/task-commit.js` plus
+an unlinked `skills/agent-new/assets/lib/foundation/git/other-helper.js`, with
+two areas discovered (`backend`, and ownerless `backend/helper`). Text output:
+
+```text
+Knowledge impact: ok (2 area(s), 2 change(s), 1 affected document(s), 0 error(s), 1 warning(s))
+  ownerless areas: backend/helper
+  unlinked paths: skills/agent-new/assets/lib/foundation/git/other-helper.js
+  modified skills/agent-new/assets/lib/foundation/git/other-helper.js: documents=none owners=none
+  modified skills/agent-new/assets/lib/foundation/git/task-commit.js: documents=.agents/backend/notes/task-commit.md owners=backend
+  possibly_stale (warn): path=.agents/backend/notes/task-commit.md owner=backend
+```
+
+Change lines are sorted by path, so `other-helper.js` precedes
+`task-commit.js`. The compact JSON v2 envelope/result for the same state is
+abridged — `coverage` is omitted here:
+
+```json
+{
+  "command": "knowledge impact",
+  "schema": 2,
+  "outcome": "success",
+  "exit_code": 0,
+  "reason_code": "knowledge_impact_ok",
+  "ids": {},
+  "safe_next_action": "none",
+  "work_started": false,
+  "partial": false,
+  "paid_stage": "not_started",
+  "result": {
+    "ok": true,
+    "findings": [
+      { "code": "possibly_stale", "severity": "warn",
+        "path": ".agents/backend/notes/task-commit.md", "owner": "backend" }
+    ],
+    "documents": [
+      { "path": ".agents/backend/notes/task-commit.md",
+        "id": "doc-11111111-1111-4111-8111-111111111111", "owner": "backend",
+        "kind": "note", "ambiguous": false,
+        "verified": { "at": "2026-12-21", "revision": "git-fb66293", "by": "backend" },
+        "matchedSources": ["skills/agent-new/assets/lib/foundation/git/task-commit.js"] }
+    ],
+    "owners": ["backend"],
+    "changes": [
+      { "kind": "modified", "path": "skills/agent-new/assets/lib/foundation/git/other-helper.js",
+        "from": null, "documents": [], "owners": [] },
+      { "kind": "modified", "path": "skills/agent-new/assets/lib/foundation/git/task-commit.js",
+        "from": null, "documents": [".agents/backend/notes/task-commit.md"], "owners": ["backend"] }
+    ],
+    "unlinkedPaths": ["skills/agent-new/assets/lib/foundation/git/other-helper.js"],
+    "areas": ["backend", "backend/helper"],
+    "ownerlessAreas": ["backend/helper"]
+  }
 }
 ```
 
-# Task commit notes
-
-Commit rules for the Git foundation module.
-````
-
-Suppose `readKnowledgeImpact(repoRoot, 'main', documents)` sees the diff
-records (illustrative):
-
-```text
-modified  skills/agent-new/assets/lib/foundation/git/task-commit.js
-modified  skills/agent-new/assets/lib/foundation/git/other-helper.js
-```
-
-The illustrative result fields (still a static example, not a live run):
-
-- `documents` contains one entry: `{ path:
-  '.agents/coordinator/notes/task-commit.md',
-  id: 'doc-11111111-1111-4111-8111-111111111111', owner: 'backend',
-  kind: 'note', ambiguous: false,
-  verified: { at: '2026-12-21', revision: 'git-fb66293',
-  by: 'coordination' }, matchedSources:
-  ['skills/agent-new/assets/lib/foundation/git/task-commit.js'] }`.
-- `owners` is `['backend']` — exactly the affected document's owner.
-- `changes` contains the `task-commit.js` modification with
-  `documents: ['.agents/coordinator/notes/task-commit.md']` and
-  `owners: ['backend']`, and the
-  `other-helper.js` modification with `documents: []` and `owners: []`.
-- `unlinkedPaths` is
-  `['skills/agent-new/assets/lib/foundation/git/other-helper.js']` — an
-  uncited path, reported separately, not an owner gap and not an error.
-- `findings` contains one `{ code: 'possibly_stale', severity: 'warn',
-  path: '.agents/coordinator/notes/task-commit.md', owner: 'backend' }`; with
-  no integrity findings, `ok` stays `true` and CI treats this as a warning.
-- `verified` is copied unchanged: the file change does not refresh the
-  review mark.
+`verified` is copied unchanged — the modification does not refresh the review
+mark. Renames and deletions are handled by the core (a rename involves both
+endpoints so both sides link the citing documents; a deletion affects the
+notes citing the removed source; a copy stales only the destination). Silence
+is not confirmation: no output about an area or document is not proof of
+knowledge freshness.
 
 ## Tests and CI verification
 
-The regression suite is split into
+Existing core tests:
 [impact.test.js](../../test/unit/core/coordination/ktav/snapshot-store/portable-memory/impact.test.js)
-— pure compute-contract tests for `computeKnowledgeImpact`: exact deterministic
-result shape, mapping across mixed change kinds, rename-both and
-copy-destination-only regressions, unlinked paths never becoming owners,
-ambiguous duplicate IDs failing through
-integrity, options and integrity propagation, prototype-name (`__proto__`)
-safety, unusual Git names, empty baselines, read-only behavior against input
-JSON snapshots and the full `invalid_changes` validation matrix — and
-[impact-git.test.js](../../test/unit/core/coordination/ktav/snapshot-store/portable-memory/impact-git.test.js)
-— Git adapter tests for `readGitChanges` and `readKnowledgeImpact` using a
-fake injected through `knowledgeImpactDeps.spawnSync`: exact argv order, the
-resolved-OID diff, mixed-status parsing, Buffer/NUL-termination and
-invalid-UTF-8 regressions, hostile-environment isolation, argument refusals,
-`unknown_base` handling, malformed output and the read-only invocation
-contract; it also includes a real Git end-to-end test on a throwaway temporary
-fixture directory in GitHub CI that never touches the working repository.
-No test result is claimed here; this #83 change is
-static-only authoring and no local commands or tests were run.
-
-Structurally, the new code is one file under 500 lines and the test directory
-stays within the seven code/folder entries limit; the 100% line and function
-coverage gate remains in force. CI on the parent repository runs `npm test`,
-`npm run test:coverage`, `npm run check:tests`, `npm run check:embedded`,
-`npm run check:structure` and `npm run check:artifacts`. No CLI, workflow,
-profile-discovery or real `.agents`/settings changes are part of #83. See
-[tests.md](tests.md) for the test runner and coverage gates.
+and
+[impact-git.test.js](../../test/unit/core/coordination/ktav/snapshot-store/portable-memory/impact-git.test.js).
+New #89 unit tests:
+[service.test.js](../../test/unit/core/coordination/ktav/snapshot-store/portable-memory/index/knowledge/service.test.js),
+[command.test.js](../../test/unit/core/coordination/ktav/snapshot-store/portable-memory/index/knowledge/command.test.js),
+[projections.test.js](../../test/unit/core/coordination/ktav/snapshot-store/portable-memory/index/knowledge/projections.test.js)
+and
+[ci.test.js](../../test/unit/core/coordination/ktav/snapshot-store/portable-memory/index/knowledge/ci.test.js);
+end to end
+[impact-cli.test.js](../../test/e2e/cli-v2/impact-cli.test.js). Coverage spans
+option/root/base validation, owner-only rights, exact text and JSON v2 privacy,
+clean-clone safety (no writes, no snapshot read, no `verified` edits), warnings
+vs blocking errors, renames and deletions, ownerless areas, the missing-tree
+skip, missing/unknown base and a structural CI failure. The unit tests target
+the 100% line/function coverage gate for the new files. Structure budget: the
+`knowledge-impact/` folder holds 5 files, the knowledge unit tests live in
+`portable-memory/index/knowledge/` (4 files; `index/` has 3 entries),
+the e2e `cli-v2` directory stays within its 7-entry limit (6 entries),
+[`dev/checks`](../../../dev/checks) holds 1 file (keeping `dev/` at 4
+directories), and `result-projections.js` remains exactly 500 lines. CI gates:
+`npm test`, `npm run test:coverage`, `npm run check:tests`,
+`npm run check:embedded`, `npm run check:structure`, `npm run check:artifacts`.
+#89 verification is CI-only and static-only: no local commands or tests were
+run. See [tests.md](tests.md) for the gates.
 
 ## Limitations
 
-- The module does not discover areas or profiles and does not read Markdown
-  files or snapshots itself; the integrator supplies `documents`.
-- It compares the resolved base commit to the current working tree — staged
-  and unstaged tracked changes only — and ignores untracked files; it performs
-  no Git history walking beyond the supplied base.
-- Metadata `sources` keeps its strict portable ASCII schema, so unusual paths
-  cannot be linked and only appear as unlinked paths. Copies affect only the
-  destination path; the copy source never becomes stale or unlinked through
-  the copy itself.
-- The child Git environment is allowlisted and excludes inherited `GIT_*` and
-  `XDG_CONFIG_HOME` variables; diff output is accepted only when strictly
-  valid UTF-8 and NUL-terminated. Outside those boundaries, optional
-  configuration or operating-system races are not claimed to be eliminated by
-  this module.
-- Integrity warnings remain warnings regardless of who supplied the known
-  sets; the module adds no severity escalation of its own beyond the always-
-  warning `possibly_stale`.
+- The CLI refuses a missing `.agents` root (`incomplete_scan`); the CI wrapper
+  instead skips projects without an installed tree.
+- No snapshot comparison or repair: `index_mismatch` is not checked here (use
+  `integrity check`).
+- Owner/source integrity checks run only when the known lists are supplied;
+  CI passes none, so only structural and staleness findings appear there.
+- `ownerlessAreas` is informational; `possibly_stale` is warning-only.
+- The git diff covers tracked working-tree changes from the resolved base;
+  untracked files are excluded.
+- No model or agents are involved at any layer.

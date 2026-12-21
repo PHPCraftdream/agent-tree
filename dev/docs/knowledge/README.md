@@ -16,6 +16,7 @@ protects them, traps, why decisions were made, how to check a change, and what i
 | [ktav.md](ktav.md) | Vendored Ktav pure runtime, shared parse/serialize/validate/edit layer, provenance and safe-refusal rules |
 | [portable-memory-index.md](portable-memory-index.md) | Allowed-area discovery and the owner-only `index sync` / `index rebuild` CLI (#85) |
 | [portable-memory-integrity.md](portable-memory-integrity.md) | Portable memory integrity check, doctor and confirmed repair CLI (#87) |
+| [knowledge-impact.md](knowledge-impact.md) | Knowledge impact core, owner-only `knowledge impact --base <ref>` CLI and CI portable-documents check (#83, #89) |
 
 ## Rules for a page
 
