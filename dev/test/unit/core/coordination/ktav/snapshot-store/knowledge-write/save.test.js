@@ -105,7 +105,7 @@ test('update of a rich document preserves bytes and prefix', () => {
   assert.deepEqual(parsed.metadata.links, [ID_B]);
   assert.deepEqual(parsed.metadata.sources, ['src/a.js']);
   assert.deepEqual(parsed.metadata.verified, VERIFIED);
-  assert.equal(parsed.body, '# Заголовок 🧭\r\n\r\n```markdown\r\n## heading in code\r\n```\r\n\r\nТекст.\r\n';
+  assert.equal(parsed.body, '# Заголовок 🧭\r\n\r\n```markdown\r\n## heading in code\r\n```\r\n\r\nТекст.\r\n');
 });
 
 test('update with differing arrays and fields rewrites metadata', () => {
