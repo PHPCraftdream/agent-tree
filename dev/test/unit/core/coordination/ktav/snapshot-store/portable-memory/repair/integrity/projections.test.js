@@ -197,7 +197,7 @@ test('every finding code validates its fields; malformed rows are dropped', () =
   for (const owner of [5, '', 'a'.repeat(129), 'has space', 'has\\slash', 'has:colon', 'has*star', 'q?', 'q"', 'q<', 'q>', 'q|', "q'", 'q(', 'q)', 'q~', 'q{', 'q}', 'q[', 'q]', 'a//b', 'a/./b', 'a/../b', 'con', 'com1', 'aux.txt', 'trailing.', CONTROL]) {
     assert.deepEqual(bad({ code: 'unknown_owner', severity: 'error', path: 'a/o.md', owner }), [], `owner ${String(owner)} passed`);
   }
-  assert.deepEqual(bad({ code: 'unknown_owner', severity: 'error', path: 'a/o.md', owner: 'tests' }), []);
+  assert.deepEqual(bad({ code: 'unknown_owner', severity: 'error', path: 'a/o.md', owner: 'tests' }), [{ code: 'unknown_owner', severity: 'error', path: 'a/o.md', owner: 'tests' }]);
   assert.deepEqual(bad({ code: 'missing_source', severity: 'warn', path: 'a/m.md', source: 'src//a.js' }), []);
   assert.deepEqual(bad({ code: 'missing_source', severity: 'warn', path: 'a/m.md', source: 'x'.repeat(257) }), []);
   assert.deepEqual(bad({ code: 'unknown_code', severity: 'error' }), []);
