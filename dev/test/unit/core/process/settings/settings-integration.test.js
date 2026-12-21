@@ -429,6 +429,42 @@ test('an interrupted migration rejects a conflicting portable-owner selection', 
   assert.deepEqual(migrateSettings.applySettingsMigration({ portableFields: ['depth_max'] }), { resumed: true, complete: true });
 });
 
+test('a fresh migration whose config.ktav disappears after its write refuses and stays in progress', () => {
+  reset();
+  const deps = migrateSettings.settingsMigrationDeps;
+  const saved = { ...deps };
+  const realWriteFence = deps.writeFence;
+  try {
+    deps.writeFence = (text, mode) => {
+      realWriteFence(text, mode);
+      rmSync(CK, { force: true });
+    };
+    die1(() => migrateSettings.applySettingsMigration(), /after the settings migration the tree is not a readable format 7/);
+  } finally {
+    for (const [k, v] of Object.entries(saved)) deps[k] = v;
+  }
+  assert.equal(migrateSettings.settingsMigrationPending(), true);
+  assert.equal(JSON.parse(readFileSync(join(root, '_meta', 'settings-migration', 'record.json'), 'utf8')).phase, 'in_progress');
+  assert.equal(existsSync(CK), false);
+  assert.equal(existsSync(LK), false);
+  assert.equal(readFileSync(FENCE, 'utf8'), fence.fenceText(7));
+});
+
+test('rollback of a complete migration refuses when the format fence was restored to the legacy bytes', () => {
+  reset();
+  writeLegacy({ depth_max: 2, prompt_retention: 'off' });
+  const original = JSON.stringify({ depth_max: 2, prompt_retention: 'off' }, null, 2) + '\n';
+  migrateSettings.applySettingsMigration();
+  const recordPath = join(root, '_meta', 'settings-migration', 'record.json');
+  const beforeConfig = readFileSync(CK, 'utf8');
+  writeFileSync(FENCE, original);
+  die1(() => migrateSettings.rollbackSettingsMigration(), /the format fence no longer matches the completed migration; refusing to roll back\./);
+  assert.equal(JSON.parse(readFileSync(recordPath, 'utf8')).phase, 'complete');
+  assert.equal(readFileSync(CK, 'utf8'), beforeConfig);
+  assert.equal(existsSync(LK), true);
+  assert.equal(migrateSettings.settingsMigrationPending(), false);
+});
+
 // helpers shared by the migrate-view tests
 function seedLegacyTree() {
   reset();

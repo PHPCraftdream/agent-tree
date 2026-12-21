@@ -396,3 +396,28 @@ test('absent vs invalid: an invalid manifest behind an in-scope owner map is an 
   assert.equal(JSON.stringify({ findings: findingsOf(quiet), machine: quiet.machine, lines: quiet.lines }).includes('70000000'),
     false, 'an invalid manifest with no in-scope map says nothing to a scoped caller');
 });
+
+test('a complete manifest whose participants differ from its map link is unsafe_path and never a competing owner', () => {
+  setupParties();
+  // Two genuinely complete handoffs of one topic: on their own they would form a single
+  // competing-owners group only if both maps were self-consistent owner evidence.
+  const a = completeHandoff({ id: newId(), recipient: CHILD, topic: TOPIC });
+  completeHandoff({ id: newId(), recipient: CHILD2, topic: TOPIC });
+  // Break map `a` only in its link: the marker still names a.operation_id, but the
+  // Specialist link now points at another live in-scope participant (agent-link shape).
+  writeFileSync(
+    join(agentsRoot, LEAD, 'notes', 'area-handoffs', `${a.operation_id}.md`),
+    `<!-- area-handoff:${a.operation_id}:${HASH('marker')} -->\n# Area owner: t\n\nSpecialist: [x](agent:${encodeURIComponent(CHILD2)})\n`,
+  );
+  const run = diagnoseOnce({});
+  assert.ok(run.error instanceof state.EngineDie && run.error.code === 4);
+  const mismatch = findingsOf(run).filter((f) => f.code === 'unsafe_path' && f.path === `${LEAD}/notes/area-handoffs/${a.operation_id}.md`);
+  assert.equal(mismatch.length, 1, 'the participant mismatch is reported exactly once, via the map path');
+  assert.equal(mismatch[0].detail,
+    'owner map is inconsistent with its own evidence: the private manifest names different participants than the map link.');
+  assert.equal(mismatch[0].severity, 'error');
+  assert.deepEqual(Object.keys(mismatch[0]).sort(), ['code', 'detail', 'path', 'severity'],
+    'the projection allowlist is closed: no sender, recipient or operation ID');
+  assert.deepEqual(findingsOf(run).filter((f) => f.code === 'competing_owners'), [],
+    'the inconsistent map is never counted as a competing owner');
+});
