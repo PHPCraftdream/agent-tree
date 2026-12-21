@@ -114,4 +114,3 @@ export function toKtavError(cause, fallbackMessage) {
     }
     return new KtavError(MESSAGE_ENVELOPE, fallbackMessage ?? String(cause));
 }
-//# sourceMappingURL=api.js.map

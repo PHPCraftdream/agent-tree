@@ -25,6 +25,7 @@ const KTAV_HEADER = {
   entry: '@ktav-lang/ktav/pure',
   license: 'MIT OR Apache-2.0',
   hash: 'sha256 of LF-normalized UTF-8 bytes',
+  shippedTransform: 'strip trailing sourceMappingURL line',
 };
 
 // Drive paths and user-home paths. Windows system-directory paths are exempt.
@@ -265,9 +266,10 @@ export const readTracked = (root, file) => readFileSync(resolve(root, file), 'ut
 const sha256Text = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
 
 // The shipped @ktav-lang/ktav/pure subset is third-party code: verify its provenance
-// manifest, per-file hashes, both upstream licenses, that every module import stays
-// inside the vendored subtree (no bare/node/native/WASM/network specifiers), and that
-// every sourceMappingURL resolves to a listed, hash-checked vendored source map.
+// manifest, shipped and upstream hashes (upstream = shipped bytes plus the restored
+// trailing sourceMappingURL line), both upstream licenses, that every module import
+// stays inside the vendored subtree (no bare/node/native/WASM/network specifiers),
+// and that no sourceMappingURL reference is shipped.
 export function checkKtavVendor({ tracked, required }) {
   const out = [];
   const manifestText = required(KTAV_PROVENANCE);
@@ -290,10 +292,9 @@ export function checkKtavVendor({ tracked, required }) {
   }
   const expected = new Set([KTAV_PROVENANCE]);
   const runtimeFiles = [];
-  const sourceMaps = new Set();
-  for (const section of ['files', 'sourceMaps', 'licenses']) {
+  for (const section of ['files', 'licenses']) {
     const entries = manifest[section];
-    const label = section === 'files' ? 'runtime' : section === 'sourceMaps' ? 'source map' : 'license';
+    const label = section === 'files' ? 'runtime' : 'license';
     if (entries === null || typeof entries !== 'object' || Array.isArray(entries) || Object.keys(entries).length === 0) {
       out.push(finding(KTAV_PROVENANCE, 1, `must list vendored ${label} files with sha256 hashes`));
       continue;
@@ -304,12 +305,6 @@ export function checkKtavVendor({ tracked, required }) {
     for (const [rel, hash] of Object.entries(entries)) {
       const file = `${KTAV_VENDOR_DIR}/${rel}`;
       expected.add(file);
-      if (section === 'sourceMaps') {
-        if (!rel.endsWith('.js.map')) {
-          out.push(finding(file, 1, 'source map entry must be a .js.map file'));
-        }
-        sourceMaps.add(file);
-      }
       const content = required(file);
       if (tracked.has(file) && sha256Text(content) !== hash) {
         out.push(finding(file, 1, 'sha256 does not match the Ktav provenance manifest'));
@@ -317,11 +312,23 @@ export function checkKtavVendor({ tracked, required }) {
       if (section === 'files') runtimeFiles.push([file, content]);
     }
   }
-  for (const [file, content] of runtimeFiles) {
-    for (const match of content.matchAll(/\/\/# sourceMappingURL=(\S+)/g)) {
-      const target = posix.normalize(posix.join(posix.dirname(file), match[1]));
-      if (!sourceMaps.has(target)) {
-        out.push(finding(file, 1, `sourceMappingURL "${match[1]}" is not a listed vendored source map`));
+  const upstreamFiles = manifest.upstreamFiles;
+  if (upstreamFiles === null || typeof upstreamFiles !== 'object' || Array.isArray(upstreamFiles)
+    || Object.keys(upstreamFiles).length !== runtimeFiles.length) {
+    out.push(finding(KTAV_PROVENANCE, 1, 'must list the upstream sha256 of every vendored runtime file'));
+  } else {
+    for (const [file, content] of runtimeFiles) {
+      const rel = file.slice(KTAV_VENDOR_DIR.length + 1);
+      const upstreamHash = upstreamFiles[rel];
+      // Split the marker so this executed check never contains a literal source-map directive.
+      const trailer = `/${'/'}# sourceMappingURL=${posix.basename(rel)}.map`;
+      if (typeof upstreamHash !== 'string' || !/^[0-9a-f]{64}$/.test(upstreamHash)) {
+        out.push(finding(file, 1, 'missing a pinned upstream sha256 in PROVENANCE.json'));
+      } else if (sha256Text(`${content}${trailer}`) !== upstreamHash) {
+        out.push(finding(file, 1, 'restoring the stripped sourceMappingURL line does not match the upstream sha256'));
+      }
+      if (content.includes('sourceMappingURL')) {
+        out.push(finding(file, 1, 'must not contain a sourceMappingURL reference'));
       }
     }
   }

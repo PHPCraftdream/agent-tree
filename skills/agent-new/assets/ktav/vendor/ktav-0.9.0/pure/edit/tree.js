@@ -627,4 +627,3 @@ export function collectMultilineScalarRanges(node, out) {
             collectMultilineScalarRanges(item, out);
     }
 }
-//# sourceMappingURL=tree.js.map

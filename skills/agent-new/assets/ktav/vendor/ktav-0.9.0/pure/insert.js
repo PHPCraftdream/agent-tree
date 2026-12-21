@@ -139,4 +139,3 @@ function insertDotted(table, bytes, pathLo, pathHi, value, ctx, keySpan) {
         }
     }
 }
-//# sourceMappingURL=insert.js.map

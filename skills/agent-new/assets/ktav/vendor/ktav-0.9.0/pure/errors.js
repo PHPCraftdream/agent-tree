@@ -308,4 +308,3 @@ function bodyOf(kind) {
 export function throwKtav(kind, bytes, decodedPath) {
     throw buildKtavError(kind, bytes, decodedPath);
 }
-//# sourceMappingURL=errors.js.map

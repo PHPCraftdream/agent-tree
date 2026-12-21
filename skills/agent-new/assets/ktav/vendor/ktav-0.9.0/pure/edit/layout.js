@@ -322,4 +322,3 @@ function standalone(bytes, tlo, thi, vlo, raw, object, indent, eol) {
     out.push(decodeRange(planned.body, 0, planned.body.length));
     return { piece: out.join("") };
 }
-//# sourceMappingURL=layout.js.map

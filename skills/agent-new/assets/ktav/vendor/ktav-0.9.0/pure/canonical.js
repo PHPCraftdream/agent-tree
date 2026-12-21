@@ -20,4 +20,3 @@ export function canonicalFromSourceText(text) {
     const bytes = new TextEncoder().encode(text);
     return emitCanonicalV(parseValue(bytes));
 }
-//# sourceMappingURL=canonical.js.map

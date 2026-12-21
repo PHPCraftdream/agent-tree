@@ -792,4 +792,3 @@ export function formatText(text) {
     }
     return out.join("");
 }
-//# sourceMappingURL=formatter.js.map

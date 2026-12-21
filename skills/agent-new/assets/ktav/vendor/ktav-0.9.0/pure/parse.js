@@ -35,4 +35,3 @@ export function parseText(text, opts = {}) {
     const encoded = new TextEncoder().encode(text);
     return parse(encoded, opts);
 }
-//# sourceMappingURL=parse.js.map

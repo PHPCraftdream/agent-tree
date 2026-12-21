@@ -12,29 +12,38 @@ Source baseline: task #60, §2 of the portable-memory plan
   `node_modules` or user-project dependency is needed at runtime.
 - `skills/agent-new/assets/ktav/vendor/ktav-0.9.0/` is the upstream
   `@ktav-lang/ktav@0.9.0` `/pure` entry point and its runtime import closure
-  (`pure.js`, `pure/**/*.js`, `internal/api.js`), copied byte-for-byte from the
-  official npm tarball together with the matching upstream `.js.map` source
-  maps. `PROVENANCE.json` pins the package, entry, license, tarball hashes and
-  per-file SHA-256 (over LF-normalized UTF-8 text) for runtime files, source
-  maps and licenses. `LICENSE-MIT` and `LICENSE-APACHE` ship beside it; see
+  (`pure.js`, `pure/**/*.js`, `internal/api.js`), copied from the official npm
+  tarball with only the trailing `//# sourceMappingURL=<basename>.map` line
+  (the unterminated last line) removed; executable code is byte-identical.
+  `PROVENANCE.json` pins the package, entry, license, tarball hashes, the
+  `shippedTransform`, per-file SHA-256 over LF-normalized UTF-8 text for the
+  shipped `files` and the original tarball `upstreamFiles`, and its license
+  hashes. `LICENSE-MIT` and `LICENSE-APACHE` ship beside it; see
   [third-party notices](../../../THIRD-PARTY-NOTICES.md). The pure runtime uses
   JavaScript globals only (`TextEncoder`, `TextDecoder`, `BigInt`, JSON): no
   native binary, WASM, FFI, subprocess, network or npm dependency.
-- Every vendored JS file ends with the upstream `//# sourceMappingURL=<name>.js.map`
-  comment; the matching `.map` files ship beside them as data only (never
-  imported at runtime). They are required: Node 20's coverage reporter reads the
-  map referenced by the comment, and with the `.js.map` absent it aborted with
-  `Cannot read properties of null (reading 'sourcesContent')`. Never edit,
-  delete or unstub a map or strip the comment without regenerating
-  `PROVENANCE.json`.
+- Upstream `.js.map` files are intentionally not shipped and no vendored JS
+  contains a `sourceMappingURL` comment. Node 20's coverage reporter followed
+  the upstream comment: with the map absent it failed with
+  `Cannot read properties of null (reading 'sourcesContent')`, and with the
+  upstream map present (no `sourcesContent`, `sources` pointing at unshipped
+  `../../ts/*.ts`) it failed with `Cannot read properties of undefined
+  (reading '0')`. Stripping only the trailer comment keeps coverage autonomous
+  while executable code stays untouched. Never add `.js.map` files or restore
+  the comment without re-verifying the transform and manifest. Also never
+  write a literal sourceMappingURL directive in executed JS (checks and tests
+  included): Node 20 scans raw script text, including strings, templates and
+  comments, so the checks build the trailer from parts while recreating the
+  upstream bytes only in memory.
 - Do not write another Ktav parser and do not hand-edit files under `vendor/`.
   Update by re-downloading the official npm tarball as data, replacing the
-  listed files (runtime JS, source maps and licenses), regenerating
-  `PROVENANCE.json`, then running CI. `npm run check:artifacts` verifies
-  `PROVENANCE.json` (metadata, both licenses, all hashes, no unexpected files),
-  that every vendored import stays inside the vendored subtree, and that every
-  `//# sourceMappingURL=` in vendored JS resolves to a listed, hash-checked
-  `.js.map` file.
+  listed runtime JS with the same trailer stripped, regenerating
+  `PROVENANCE.json` (shipped `files`, restored `upstreamFiles`), then running CI.
+  `npm run check:artifacts` verifies `PROVENANCE.json` (metadata including
+  `shippedTransform`, both licenses, shipped hashes, upstream hashes after
+  restoring the stripped trailer, no unexpected files), that every vendored
+  import stays inside the vendored subtree, and that vendored JS contains no
+  `sourceMappingURL`.
 
 ## Shared API
 
@@ -123,6 +132,6 @@ Node 18.17/20/22/24) with no network or native addon required:
   must keep 100% line and function coverage. `dev/scripts/structure.js` exempts
   only `skills/agent-new/assets/ktav/vendor/ktav-0.9.0/` from own-code line and
   directory-count limits while still reporting symlinks. `check:artifacts`
-  guards provenance, licenses, hashes, vendored imports and source-map
-  resolution. Details in [tests.md](tests.md) and
-  [CONTRIBUTING](../../../.github/CONTRIBUTING.md).
+  guards provenance, licenses, shipped and restored-upstream hashes, vendored
+  imports and the absence of `sourceMappingURL` references. Details in
+  [tests.md](tests.md) and [CONTRIBUTING](../../../.github/CONTRIBUTING.md).

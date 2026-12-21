@@ -54,4 +54,3 @@ export function parsePath(path) {
     segments.push(cur ?? decodeRange(bytes, segStart, bytes.length));
     return { ok: true, segments };
 }
-//# sourceMappingURL=path.js.map

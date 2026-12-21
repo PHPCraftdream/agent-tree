@@ -520,4 +520,3 @@ function parseInlineValueRaw(bytes, lo, hi, ctx, strict, depth, spans) {
         return { t: "string", v: processed.text };
     return classifyInlineScalar(bytes, lo, hi, ctx, strict);
 }
-//# sourceMappingURL=inline.js.map

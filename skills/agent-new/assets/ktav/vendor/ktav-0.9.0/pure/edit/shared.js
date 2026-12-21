@@ -211,4 +211,3 @@ export function parseIndexSegment(seg) {
     const n = Number(seg);
     return Number.isSafeInteger(n) ? n : null;
 }
-//# sourceMappingURL=shared.js.map

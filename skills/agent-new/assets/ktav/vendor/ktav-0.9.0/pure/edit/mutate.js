@@ -499,4 +499,3 @@ export function removeValueSource(src, path) { return run(src, textualPath(src, 
 export function removeValueSegmentsSource(src, path) { return run(src, path, "remove"); }
 export function renameKeySource(src, path, key) { return run(src, textualPath(src, path), "rename", undefined, key); }
 export function renameKeySegmentsSource(src, path, key) { return run(src, path, "rename", undefined, key); }
-//# sourceMappingURL=mutate.js.map

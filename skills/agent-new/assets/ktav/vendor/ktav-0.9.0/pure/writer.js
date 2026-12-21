@@ -958,4 +958,3 @@ function emitMultilineCanonical(s, indent, isPair, out) {
         out.push(")\n");
     }
 }
-//# sourceMappingURL=writer.js.map

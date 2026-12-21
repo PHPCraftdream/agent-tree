@@ -277,4 +277,3 @@ export function startsWithLit(bytes, lo, hi, lit) {
     }
     return true;
 }
-//# sourceMappingURL=bytes.js.map

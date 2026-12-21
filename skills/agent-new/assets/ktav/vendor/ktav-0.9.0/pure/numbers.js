@@ -348,4 +348,3 @@ export function canonicalFloat(s) {
     }
     return s;
 }
-//# sourceMappingURL=numbers.js.map
