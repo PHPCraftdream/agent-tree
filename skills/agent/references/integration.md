@@ -56,6 +56,31 @@ With `--json`, a successful command prints one document with `"schema": 1` on st
 
 `index sync|rebuild` (owner-only, no `--json`) binds the stored snapshot revision first (refusing an unsafe stored path before discovery), discovers the complete list of structurally allowed memory areas — allowed dot names such as `.team`/`root/.team` included, known private/service/tool directories skipped before probes, multiple/case-variant profiles and decisions-tree profiles without `charter.md` refused — and passes it to the snapshot sync/rebuild layer with `completeAreas: true` and the bound `expectedRevision`, so records can never be silently dropped by an incomplete scope and a concurrent publisher is refused `stale_write` instead of being overwritten. Discovery/validation refusals never publish; an unsafe or incomplete path refuses the whole command. Text output names the status, area and change counts plus allowlisted change rows; `--output-format json-v2` projects only safe area addresses, validated change rows and sha256 revisions. Refusal machine outcomes are `pre_call_refusal` with `reason_code: index_<code>` (exit 7 for `snapshot_locked`, else 1; `safe_next_action` `retry_from_start` for `stale_write`/`snapshot_locked`, `correct_request` for request/scope/root/path errors, else `inspect_state_no_retry`). It makes no model call and never edits documents or `verified`.
 
+`integrity check|repair` and `doctor` (#87) are owner-only and model-free.
+`integrity check` is read-only and re-reads the FULL bytes of every discovered
+document (never size/mtime), independently checking them against the stored
+snapshot; `doctor` is a read-only summary (distinct from the installer's
+`subagent-tree doctor`). `--owners`/`--sources` are comma-separated: absent =
+facts unavailable (checks skipped), empty string = authoritative empty list
+(every declared fact is reported), non-empty = filter; they must be
+consistent between repair preview and apply. `integrity repair` previews
+without writing and applies only with `--confirm <plan-id>`; the plan id is
+validated before filesystem access, a stale plan refuses `stale_plan`
+without writing, and the snapshot revision is bound before discovery and
+re-checked after discovery and after preview (`stale_write` on a concurrent
+publish, including during discovery) — only the derived snapshot is
+rewritten, never author documents or `verified`. Clean clones without
+`_meta`/passports work; a missing root refuses `incomplete_scan` vs a
+legitimate empty root; a non-ok stored snapshot counts as empty
+(`index_mismatch`) and an unsafe stored path refuses `unsafe_path`. Findings
+print on stdout, then errors exit 1 (warnings-only stays 0); domain refusals
+die exit 1 except `snapshot_locked` exit 7 with `Integrity <action> refused
+(<code>): <message>` / `Doctor refused (<code>): <message>`. No model call,
+no `--json`; `--output-format json-v2` returns safe projections with
+`integrity_ok`/`integrity_findings_present` and
+`doctor_ok`/`doctor_findings_present` machine outcomes and
+`integrity_<code>`/`doctor_<code>` pre-call refusals.
+
 Commands that print a schema-1 document: `tree`, `subtree`, `specialist search`, `status`, `log`, `cost`, `send`, `up`, `relay`, `delegate task`, `delegate area`, `area list`, `locks list`, `contacts list`, `task list`, `session list`, `runs` (listing), `cost unresolved`, and the `runs wait|result` results. The list commands put their rows under one plural key (`locks`, `contacts`, `briefs`, `sessions`, `runs`, `entries`) next to `scope`; see [json-output.md](json-output.md#list-commands).
 
 ## 3. Who may do what
@@ -84,7 +109,7 @@ Commands that print a schema-1 document: `tree`, `subtree`, `specialist search`,
 
 An agent that runs these gets exit 1 (`ownerOnlyName()` in `caller.js`):
 
-`new`; `config set`; `limits approve`; `migrate` (not `migrate --check`); `index sync`; `index rebuild`; `locks release`; `locks clear-git-orphan`; `cost acknowledge`; `contacts add`; `contacts remove`; any command with `--policy`.
+`new`; `config set`; `limits approve`; `migrate` (not `migrate --check`); `index sync`; `index rebuild`; `integrity check`; `integrity repair`; `doctor`; `locks release`; `locks clear-git-orphan`; `cost acknowledge`; `contacts add`; `contacts remove`; any command with `--policy`.
 
 `area approve` is the one agent path that creates a node. It goes through the internal birth path, with the senior's checks, not through `new`.
 

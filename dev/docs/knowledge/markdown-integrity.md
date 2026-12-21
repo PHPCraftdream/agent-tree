@@ -19,6 +19,10 @@ receives document paths and contents in memory only. No document content is read
 or returned beyond the supplied content already hashed by the core, and no
 document content ever appears in findings or error messages.
 
+The #87 CLI/doctor integration of this layer (owner-only `integrity check`
+and `doctor`) is documented in
+[portable-memory-integrity.md](portable-memory-integrity.md).
+
 ## API contract
 
 ```text

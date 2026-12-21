@@ -9,7 +9,9 @@ the [Markdown snapshot store](markdown-snapshot-store.md) (#78), the
 [derived index core](markdown-index.md) and the
 [portable memory collection/sync layer](portable-memory-sync.md) (#82). It
 does not change any of those modules and does not add profile discovery, a
-CLI, `index sync`/`index rebuild` commands or `doctor` (owned by #65).
+CLI, `index sync`/`index rebuild` commands or `doctor` (owned by #65). The #87 CLI/doctor integration of this repair layer
+(owner-only `integrity repair` preview/confirm) is documented in
+[portable-memory-integrity.md](portable-memory-integrity.md).
 
 ## Scope and boundaries
 

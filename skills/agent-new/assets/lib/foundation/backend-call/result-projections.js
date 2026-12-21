@@ -13,6 +13,7 @@
 //      schema-1 document, session objects, prompts, or internal error prose.
 //   3. Machine outcome: a fixed field allowlist; no extra observer fields leak.
 import { projectIndexResult } from './index-projections.js';
+import { projectIntegrityResult } from '../../coordination/meta/portable-memory-integrity/projections.js';
 import { unsafeSegmentReason, ROOT_RESERVED_META_NAMES } from '../state.js';
 import { projectEventRow } from '../../events/schema.js';
 
@@ -137,6 +138,7 @@ function returnMachineResult(machine) {
 // (the command died after emitting it): recovery reads the stored answer; a
 // pending area request exposes its address and validated operation id.
 export function machineResult(command, machine) {
+  if (command === 'integrity check' || command === 'doctor') return machine?.result ? projectIntegrityResult(command === 'doctor' ? 'doctor' : 'check', machine.result) : undefined;
   if (command === 'runs wait' || command === 'runs result') {
     if (machine.outcome === 'success') return { status: 'finished', exit: machine.exit_code, ...callerAnswer(machine.answer) };
     // A failed run that did paid work may carry a saved (partial) answer: the projection exposes only status/exit/answer.
@@ -492,6 +494,7 @@ export function projectResult(command, result, parsedArgs) {
   }
   if (command === 'tree' || command === 'subtree') return treeResult(result);
   if (command === 'events') return eventsResult(result);
+  if (command === 'integrity check' || command === 'integrity repair' || command === 'doctor') return projectIntegrityResult(command === 'doctor' ? 'doctor' : command === 'integrity check' ? 'check' : 'repair', result);
   if (command === 'index sync' || command === 'index rebuild') return projectIndexResult(result);
   return undefined;
 }
