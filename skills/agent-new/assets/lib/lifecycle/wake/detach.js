@@ -11,7 +11,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { die, EngineDie, sleepMs, engineHint } from '../../foundation/state.js';
 import {
-  newRunId, readRunDescriptor, writeRunDescriptor, updateRunDescriptor, removeRunDescriptor, validRunId,
+  newRunId, readRunDescriptor, probeRunDescriptor, writeRunDescriptor, updateRunDescriptor, removeRunDescriptor, validRunId,
 } from '../../foundation/state/runs.js';
 import { readMeta, readConfig, appendDialog, admitCallPolicy } from '../../coordination/meta.js';
 import { processFingerprint } from '../../coordination/locks-core.js';
@@ -87,17 +87,17 @@ export function startDetachedRun({
     removeRunDescriptor(runId);
     die(`Could not start the detached child process for "${address}"; nothing was sent.`, 4);
   }
-  // The start-time fingerprint (null where the platform has none) lets `runs cancel` tell this child from a reused pid.
-  updateRunDescriptor(runId, (d) => ({ ...d, pid: child.pid, pid_fingerprint: processFingerprint(child.pid) ?? null }));
+  // The starter never writes pid: the child is the sole writer of its own pid/admitted state (no
+  // starter/child read-modify-write race). The starter only moves admitted -> go/abort.
 
   const admission = waitForDescriptor(runId, (d) => d.state !== 'starting', waitBudget(30 * 1000));
   if (!admission) {
     die(`Not confirmed: the detached child for "${address}" did not report back, so nothing was sent. `
       + `It may still start on its own: inspect with ${engineHint(`runs ${address}`)}`, 4);
   }
-  if (admission.state === 'refused') {
+  if (admission.state !== 'admitted') {
     removeRunDescriptor(runId);
-    die(admission.error, admission.exit ?? 1);
+    die(admission.error ?? `Refused: the detached child for "${address}" stopped before dispatch.`, admission.exit ?? 1);
   }
 
   let message;
@@ -107,10 +107,17 @@ export function startDetachedRun({
     brief = prompt && prompt.brief ? prompt.brief() : null;
     if (prompt) recordWakePrompt(address, prompt, message, { enabled: true, session });
   } catch (error) {
-    updateRunDescriptor(runId, (d) => ({ ...d, state: 'abort', error: error.message, exit: error instanceof EngineDie ? error.code : 1 }));
+    try {
+      updateRunDescriptor(runId, (d) => ({ ...d, state: 'abort', error: error.message, exit: error instanceof EngineDie ? error.code : 1 }), { expectedStates: ['admitted'] });
+    } catch { /* descriptor write failed: keep the original dispatch error primary */ }
     throw error;
   }
-  updateRunDescriptor(runId, (d) => ({ ...d, state: 'go', brief, dispatched: message }));
+  try {
+    updateRunDescriptor(runId, (d) => ({ ...d, state: 'go', brief, dispatched: message }), { expectedStates: ['admitted'] });
+  } catch {
+    die(`Not confirmed: the detached child for "${address}" is no longer waiting for its brief, so nothing was sent. `
+      + `Inspect with ${engineHint(`runs ${address}`)}`, 4);
+  }
 
   if (json) emitJson({ run_id: runId, address, session, status: 'started' });
   else console.log(`run ${runId} started on ${address}`);
@@ -122,14 +129,22 @@ export function startDetachedRun({
 function awaitDispatch(runId) {
   const deadline = Date.now() + waitBudget(60 * 1000);
   for (;;) {
-    const d = readRunDescriptor(runId);
+    const read = probeRunDescriptor(runId);
+    const d = read.status === 'ok' ? read.descriptor : null;
     if (d && d.state === 'go') return d;
     if (d && d.state === 'abort') {
       throw new EngineDie(`Refused: the detached start on "${d.address}" was abandoned before its call: ${d.error}`, d.exit ?? 1);
     }
-    if (!d || Date.now() >= deadline) {
+    if (read.status === 'missing') {
       throw new EngineDie(`Refused: no brief arrived for detached run ${runId}; its starter went away first. Nothing was sent.`, 1);
     }
+    if (Date.now() >= deadline) {
+      if (d) {
+        throw new EngineDie(`Refused: no brief arrived for detached run ${runId}; its state stayed "${d.state}" instead of "go" or "abort". Nothing was sent.`, 1);
+      }
+      throw new EngineDie(`Refused: no brief arrived for detached run ${runId}; its descriptor could not be read (${read.status}). Nothing was sent.`, 1);
+    }
+    // Invalid/unreadable descriptors keep polling: not a disappearance.
     detachDeps.sleep(POLL_MS);
   }
 }
@@ -141,6 +156,8 @@ export function runDetachedChild(runId, { address, onAnswer, awaitGo = awaitDisp
   if (process.env[DETACHED_MARKER] !== runId || !desc || desc.state !== 'starting' || desc.address !== address) {
     die(`Refused: run "${runId}" is not waiting to start on "${address}". --run-detached is internal to send --detach.`, 1);
   }
+  // The child owns pid from its first write; it then admits only from 'starting'. The starter never writes pid.
+  updateRunDescriptor(runId, (d) => ({ ...d, pid: process.pid, pid_fingerprint: processFingerprint(process.pid) ?? null }), { expectedStates: ['starting'] });
   let admitted = false;
   let sent = null;
   const collected = collectSendRun({
@@ -148,8 +165,9 @@ export function runDetachedChild(runId, { address, onAnswer, awaitGo = awaitDisp
     setOutcomeSink,
     run: () => {
       const out = cmdSend(address, () => {
+        // Admit only from 'starting'; the pid fields were already written by the child's first write.
+        updateRunDescriptor(runId, (d) => ({ ...d, state: 'admitted', pid: process.pid, pid_fingerprint: processFingerprint(process.pid) ?? null }), { expectedStates: ['starting'] });
         admitted = true;
-        updateRunDescriptor(runId, (d) => ({ ...d, state: 'admitted', pid: process.pid }));
         const go = awaitGo(runId);
         setDispatchedBrief(go.brief);
         sent = go.dispatched;
@@ -164,7 +182,7 @@ export function runDetachedChild(runId, { address, onAnswer, awaitGo = awaitDisp
   });
   const failure = collected.failure;
   const state = !failure ? 'done' : (admitted ? 'failed' : 'refused');
-  updateRunDescriptor(runId, (d) => ({
+  const finish = () => updateRunDescriptor(runId, (d) => ({
     ...d,
     state,
     ended_at: new Date().toISOString(),
@@ -173,7 +191,11 @@ export function runDetachedChild(runId, { address, onAnswer, awaitGo = awaitDisp
     document: sendJsonDocument({ address, collected, extra: desc.extra }),
     warnings: collected.stderr, // full stderr, footer included: `runs wait` replays it
     error: failure ? failure.message : null,
-  }));
-  if (failure) throw failure;
+  }), { expectedStates: ['starting', 'admitted', 'go', 'abort'] });
+  if (failure) {
+    try { finish(); } catch { /* a missing/unreadable/terminal descriptor must not mask the failure */ }
+    throw failure;
+  }
+  finish();
   return collected.result;
 }

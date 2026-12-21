@@ -128,6 +128,23 @@ export function runEngine(sandboxDir, args, { stdin, env } = {}) {
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 
+// Stop detached runs this test still owns (owner cancel verifies the run's own recorded
+// pid/fingerprint in production and refuses unknown/lost/terminal runs), then remove the
+// sandbox. Returns short failure codes; never throws, so callers can keep a primary error.
+export function cleanupSandbox(sb, runIds = []) {
+  const failures = [];
+  for (const runId of new Set(runIds)) {
+    if (!runId) continue;
+    let result;
+    try { result = runEngine(sb.dir, ['runs', 'cancel', runId]); }
+    catch { failures.push('cancel-error'); continue; }
+    if (![0, 3, 4, 11].includes(result.status)) failures.push(`cancel-${result.status}`);
+  }
+  try { sb.cleanup(); }
+  catch (error) { failures.push(`remove-${error && error.code ? error.code : 'error'}`); }
+  return failures;
+}
+
 export function runEngineAsync(sandboxDir, args, { stdin, env } = {}) {
   const child = spawn(process.execPath, engineArgv(sandboxDir, args), {
     cwd: sandboxDir,

@@ -93,7 +93,7 @@ describe('agent-tree backends/claude.js: spawn watchdog (heartbeat stall / start
       `const { spawn } = require('node:child_process');\n`
       + `const fs = require('node:fs');\n`
       + `spawn('node ' + ${JSON.stringify(JSON.stringify(grandchildPath))}, { shell: true });\n`
-      + `setTimeout(() => fs.writeFileSync(${JSON.stringify(pidsPath)}, JSON.stringify({ claude: process.pid })), 100);\n`
+      + `fs.writeFileSync(${JSON.stringify(pidsPath)}, JSON.stringify({ claude: process.pid }));\n`
       + `setInterval(() => {}, 1000);\n`
       + `setTimeout(() => process.exit(0), 60000);\n`);
     writeFileSync(join(fakeDir, 'claude.cmd'), `@echo off\r\nnode "%~dp0fake.js"\r\n`);
@@ -170,7 +170,7 @@ describe('agent-tree backends/claude.js: spawn watchdog (heartbeat stall / start
       `const { spawn } = require('node:child_process');\n`
       + `const fs = require('node:fs');\n`
       + `spawn('node ' + ${JSON.stringify(JSON.stringify(grandchildPath))}, { shell: true });\n`
-      + `setTimeout(() => fs.writeFileSync(${JSON.stringify(pidsPath)}, JSON.stringify({ claude: process.pid })), 100);\n`
+      + `fs.writeFileSync(${JSON.stringify(pidsPath)}, JSON.stringify({ claude: process.pid }));\n`
       + `setInterval(() => {}, 1000);\n`
       + `setTimeout(() => process.exit(0), 60000);\n`);
     writeFileSync(join(fakeDir, 'claude.cmd'), `@echo off\r\nnode "%~dp0fake.js"\r\n`);
@@ -253,7 +253,7 @@ describe('agent-tree backends/claude.js: spawn watchdog (heartbeat stall / start
       `const { spawn } = require('node:child_process');\n`
       + `const fs = require('node:fs');\n`
       + `spawn('node ' + ${JSON.stringify(JSON.stringify(grandchildPath))}, { shell: true });\n`
-      + `setTimeout(() => fs.writeFileSync(${JSON.stringify(pidsPath)}, JSON.stringify({ claude: process.pid })), 100);\n`
+      + `fs.writeFileSync(${JSON.stringify(pidsPath)}, JSON.stringify({ claude: process.pid }));\n`
       + `setInterval(() => {}, 1000);\n`
       + `setTimeout(() => process.exit(0), 20000);\n`);
     writeFileSync(join(fakeDir, 'claude.cmd'), `@echo off\r\nnode "%~dp0fake.js"\r\n`);
