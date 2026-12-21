@@ -385,7 +385,9 @@ test('concurrent first use: simultaneous appenders and key creators share one st
   // safe event through the copied engine's appendEvent (which takes the real
   // tree-local journal mutex), then page-read through readEventsPage (which
   // loads-or-creates the tree key exclusively). No backend, no model, no paid
-  // operation — a cold local import and two file operations per process.
+  // operation — a cold local import and two file operations per process. The
+  // worker enables the test-only append diagnostics seam so a rare failure
+  // carries one marked JSON report on stderr.
   const goPath = join(meta, 'events-go');
   const scriptPath = join(meta, 'events-child.mjs');
   mkdirSync(meta, { recursive: true });
@@ -400,6 +402,7 @@ test('concurrent first use: simultaneous appenders and key creators share one st
     `process.argv = [process.execPath, 'events-child', 'status', '--cwd', ${JSON.stringify(project)}, '--agents-root', ${JSON.stringify(agents)}];`,
     `const capture = await import('${pathToFileURL(join(engine, 'lib', 'events', 'capture.js')).href}');
     const read = await import('${pathToFileURL(join(engine, 'lib', 'events', 'read.js')).href}');`,
+    `capture.setEventsAppendDiagnosticsForTests(true);`, // failure-only flake log, opt-in for this concurrency contract
     `const ok = capture.appendEvent('run_started', { agent: 'root', run, call: 'send', status: 'started' });`,
     `if (!ok) { console.error('append failed'); process.exit(1); }`,
     `const page = read.readEventsPage({ scope: null, limit: 100 });`,

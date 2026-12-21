@@ -55,6 +55,19 @@ ceiling; `AT_MUTEX_WAIT_MS` is a test seam ([timing defaults][state-timing], [mu
 The args comment describes age-only lock staleness; admission additionally requires owner-death proof
 for a well-formed lock ([session admission][session-admission]). A timeout alone never proves the owner dead.
 
+Exclusive creates in the lock layer (`withMutexAt` and the guard/final creates in
+`claimReclaimedPath`) keep `EEXIST` as contention. On Windows, `CREATE_NEW` can also report
+`EPERM`/`EACCES`/`EBUSY` while a just-unlinked lock or guard name is pending deletion; that
+transient state is never assumed from the error code. `retryExclusiveCreate` requires two pieces of
+evidence: a unique probe file can be exclusively created and removed in the same directory (the
+directory accepts creates, so the refusal is not a directory permission verdict), and one
+immediate retry of the SAME exclusive create succeeds (or loses to `EEXIST`, which the caller
+handles as ordinary contention). Every other outcome rethrows the original error immediately: no
+deadline wait, no corpse/reclaim analysis, no section entry, and a reclaim is never started on a
+permission error alone. Deterministic tests pin the transient retry and the persistent failure
+(fast original error, body not entered) in `dev/test/unit/core/process/reclaim.test.js` and
+`dev/test/unit/core/process/locks.test.js`.
+
 ## Process identity and reclaim
 
 Identity is tri-state: `alive`, `dead`, or `unknown`. Unknown is treated as alive. `kill(pid, 0)` with
