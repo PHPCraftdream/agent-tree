@@ -316,7 +316,7 @@ test('usage and unsupported flag refusals never create the snapshot', (t) => {
   const bare = run(['index']);
   assert.equal(bare.status, 1, bare.stdout);
   assert.equal(bare.stdout, '');
-  assert.match(bare.stderr, /Unknown subcommand "(missing)"/);
+  assert.match(bare.stderr, /Unknown subcommand "\(missing\)"/);
   assert.match(bare.stderr, /index sync, index rebuild/);
   assert.equal(existsSync(snapshotPath), false);
 
