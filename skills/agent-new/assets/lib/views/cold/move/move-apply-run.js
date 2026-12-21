@@ -5,10 +5,10 @@
 // whole subtree moves with them); per-row work is ONLY re-stitching current-address fields
 // (`address`, `parent`, `contacts[].address`), the target children[] gain and old parent's
 // loss, plus terminal `moved to <new>` closing of every OPEN session of each moved row.
-// Journal steps: `begin`, `move_cell` + `move_meta`, `restitch` per row,
-// `session_invalidate` per moved open session, `old_parent_children`, `cross_parent`/
-// `cross_child`/`cross_contact` per OUTSIDE passport, `evidence_note`, `complete`; every
-// mutating step: `intent` BEFORE, `done` AFTER, `failed` with a category on failure.
+// Journal steps: `begin`, `move_cell` + `move_meta`, `move_local` per moved section,
+// `restitch` per row, `session_invalidate` per moved open session, `old_parent_children`,
+// `cross_parent`/`cross_child`/`cross_contact` per OUTSIDE passport, `evidence_note`,
+// `complete`; every mutating step: `intent` BEFORE, `done` AFTER, `failed` on failure.
 import { mkdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { args, writeJsonAtomic } from '../../../foundation/state.js';
@@ -25,6 +25,9 @@ import {
   journal, stepDone, hasStep, readJournal, readPlan, listRuns, planMatches, reconcilableWith,
   refuseOnRunConflicts, passportOrRefuse,
 } from './move-apply-out.js';
+import {
+  snapshotLocalSections, precheckApplyLocalSections, applyLocalSectionTransfers,
+} from './move-local-sections.js';
 
 export {
   MOVES_ROOT, MOVE_MUTEX, journal, stepDone, hasStep, readJournal, readPlan, listRuns, planMatches,
@@ -38,9 +41,8 @@ function parentOf(address) {
 }
 
 // Per-row re-stitch: ONLY current-address fields of the node's own CURRENT passport
-// (`address`, `parent`, and `contacts[].address` entries INSIDE the subtree) plus the
-// source's leaf name ADDED to the target parent's `children[]`; updateMeta after an
-// lstat proof of the write target.
+// (`address`, `parent`, contacts[].address INSIDE the subtree) plus the source's leaf
+// name ADDED to the target parent's `children[]`; updateMeta after an lstat proof.
 function restitchRow(row, plan) {
   const isSrc = row.old === plan.src;
   proveForWrite(row.new);
@@ -69,9 +71,8 @@ function restitchRow(row, plan) {
   }
 }
 
-// The mutation phase, INSIDE the move mutex. Authoritative verification first — a FRESH
-// full movePreviewScan, blockers verdict, plan match, run-conflict re-check: ANY drift
-// refuses before the first rename.
+// The mutation phase, INSIDE the move mutex. Authoritative verification first — a FRESH full
+// movePreviewScan, blockers verdict, plan match, run-conflict re-check: ANY drift refuses.
 export function executeApply({ runId, runDir, resume, src, target, scan: preScan, plan: planIn, verb }) {
   const fresh = movePreviewScan(src, target);
   const findings = fresh.findings;
@@ -122,9 +123,13 @@ export function executeApply({ runId, runDir, resume, src, target, scan: preScan
   if (resume) {
     plan = planIn;
   } else {
-    // `was` fields (read read-only at verify time) give rollback its per-field restore
-    // values (address, parent, contacts deep copy, OPEN session names — no-op rows: empty).
-    const rows = (resume ? planIn.moves : fresh.moves).map((row) => {
+    // Fresh plan: snapshot each moved address's local.ktav section FIRST — a section
+    // already at a destination refuses BEFORE the run directory exists.
+    const localSnap = snapshotLocalSections(fresh.moves);
+    if (localSnap.conflict) emitOutcome({ reasonCode: 'move_apply_conflict', exitCode: 4, workStarted: false, partial: false, ids: { address: src, move_run_id: runId }, nextAction: 'inspect_state_no_retry', extra: { detail: localSnap.conflict, target, moves: publicMoves(fresh.moves), findings } });
+    // `was` fields (read-only at verify time) give rollback its per-field restore values
+    // (address, parent, contacts deep copy, OPEN session names — no-op rows: empty).
+    const rows = (resume ? planIn.moves : fresh.moves).map((row, i) => {
       const meta = passportOrRefuse(refusePush, row.old, src);
       const openSessions = {};
       if (row.old !== row.new) {
@@ -132,7 +137,7 @@ export function executeApply({ runId, runDir, resume, src, target, scan: preScan
           if (sess && sess.state === 'open' && safeName(name)) openSessions[name] = 'open';
         }
       }
-      return { ...row, was: {
+      return { ...row, ...(localSnap.snapshots[i] !== null ? { local_section: localSnap.snapshots[i] } : {}), was: {
         address: row.old,
         parent: typeof meta.parent === 'string' ? meta.parent : null,
         contacts: Array.isArray(meta.contacts) ? JSON.parse(JSON.stringify(meta.contacts)) : null,
@@ -174,21 +179,21 @@ export function executeApply({ runId, runDir, resume, src, target, scan: preScan
       warnings: [...new Set(findings.filter((f) => f.severity !== 'error' && f.code !== 'rollback_plan')
         .map((f) => f.code))] };
   }
-  // Honesty counter for work_started: set by every SUCCESSFUL mutation of THIS run;
-  // declared BEFORE readJournal — journalConflict may fire synchronously inside it.
+  // The local.ktav precheck: fresh plans pass; a resume over a changed/new/conflicting section refuses BEFORE any write.
+  const localProblem = precheckApplyLocalSections(plan);
+  if (localProblem) emitOutcome({ reasonCode: 'move_apply_conflict', exitCode: 4, workStarted: false, partial: false, ids: { address: src, move_run_id: runId }, nextAction: 'inspect_state_no_retry', extra: { detail: localProblem, target: plan.target, moves: publicMoves(plan.moves), findings } });
+  // Honesty counter for work_started: set by every SUCCESSFUL mutation of THIS run; declared BEFORE readJournal.
   let anyMutation = false;
   const journalRows = readJournal(runDir, journalConflict);
   // BLOCKER fix (stale journal snapshot): the CURRENT run's own jw/step writes go only to
   // disk, so verification after the two renames merges this run's journaled progress into
   // an in-memory claim list. `live` holds only rows this run fully appended (a crash
-  // discards it; resume re-reads the journal from disk) — torn-tail crash consistency and
-  // resume/rollback semantics stay intact; the forward phase never conflicts with its own
-  // just-performed renames. `journalRows` alone is only valid BEFORE the first append.
+  // discards it; resume re-reads from disk) — torn-tail consistency and no-self-conflict
+  // stay intact; `journalRows` alone is only valid BEFORE the first append.
   const live = [];
   const rowsNow = () => journalRows.concat(live);
   // BLOCKER: run ALL proofs (reversibility, per-row identity incl. UUID presence) BEFORE
-  // creating `_meta/moves/<id>/` or writing plan.json — a failed proof leaves NO dangling
-  // run directory: zero service-dir footprint.
+  // creating `_meta/moves/<id>/` or writing plan.json — a failed proof leaves NO run dir.
   for (const row of plan.moves) {
     const problem = verifyRowIdentity(row, rowsNow(), plan);
     if (problem) {
@@ -204,8 +209,7 @@ export function executeApply({ runId, runDir, resume, src, target, scan: preScan
     chainPlain(join(runDir, 'plan.json'), 'absent');
     writeJsonAtomic(join(runDir, 'plan.json'), JSON.stringify(plan, null, 2) + '\n');
   }
-  // One mutation step: `intent` BEFORE, `done` AFTER; a failure appends `failed` with a
-  // category and refuses; targets are lstat-proven first; direct jw() calls refuse typed.
+  // One mutation step: `intent` BEFORE, `done` AFTER; a failure appends `failed` with a category and refuses; targets are lstat-proven first.
   const categoryOf = (error) => error?.code === 'EUNSAFE' ? 'unsafe_path'
     : error?.code === 'ENOENT' ? 'missing_source'
     : error?.code === 'EEXIST' || error?.code === 'EPERM' ? 'destination_exists' : 'io_error';
@@ -257,9 +261,8 @@ export function executeApply({ runId, runDir, resume, src, target, scan: preScan
   };
 
   // Identity: the shared dual-hierarchy resolver proves each row's UUID at the ACTUAL
-  // cell/_meta locations (old or new, per geometry + journal) — a resume mid-renames
-  // verifies at the true interruption point; it sees THIS run's live progress via
-  // rowsNow(), so it never conflicts with its own just-done renames.
+  // cell/_meta locations (old or new, per geometry + journal); it sees THIS run's live
+  // progress via rowsNow(), so it never conflicts with its own just-done renames.
   const assertIdentity = (row) => {
     const problem = verifyRowIdentity(row, rowsNow(), plan);
     if (problem) { /* node:coverage ignore next 3 */ // identity drift of a moved row: a race
@@ -284,12 +287,14 @@ export function executeApply({ runId, runDir, resume, src, target, scan: preScan
       } else {
         doRename('move_cell', row, cellDir(row.old), cellDir(row.new));
         doRename('move_meta', row, metaAt(row.old), metaAt(row.new));
+        // AFTER the renames, BEFORE restitch/updateMeta: restitch sees the moved overlay
+        // and migrated passports stay stripped; on resume it reconciles landed sections.
+        applyLocalSectionTransfers({ plan, rowsNow, jw, step });
       }
     }
     if (restitched || restitchIntended) {
-      // The CURRENT passport must equal what THIS plan wrote (landed) or its `was`
-      // values (original) before anything runs; anything else refuses BEFORE the write.
-      // Landed+done skips idempotently; intent-only landed re-stitches; `original` re-runs.
+      // The CURRENT passport must equal what THIS plan wrote (landed) or its `was` values
+      // (original) before anything runs; landed+done skips, intent-only re-stitches, `original` re-runs.
       const { meta, blocked } = safePassport(refusePush, row.new);
       if (blocked || !meta) conflict(true);
       const verdict = restitchVerdict(row, plan, meta);
@@ -309,8 +314,7 @@ export function executeApply({ runId, runDir, resume, src, target, scan: preScan
   }
 
   // Session invalidation: every OPEN session entry of every moved row is marked terminally
-  // closed with moved evidence (enforced in lifecycle/wake/core.js and sessions.js); resume
-  // re-verifies on the fs.
+  // closed with moved evidence (enforced in lifecycle/wake/core.js and sessions.js).
   for (const row of plan.moves) {
     for (const name of Object.keys(row.was?.sessions ?? {})) {
       const invalidate = () => {
@@ -378,8 +382,7 @@ export function executeApply({ runId, runDir, resume, src, target, scan: preScan
   }
 
   // Cross-boundary pass, AFTER all rows moved. OWNERSHIP first: a field is OWNED only when
-  // cross_before recorded this exact field/entry. Unowned — even coincidental matches — are
-  // NEVER modified: evidence note only; owned drift conflicts with the journal untouched.
+  // cross_before recorded this exact field/entry; unowned matches are NEVER modified.
   const revMap = {};
   for (const row of plan.moves) { if (row.old !== row.new) revMap[row.new] = row.old; }
   const snapOf = (address) => (plan.cross_before ?? []).find((row) => row.address === address);
@@ -403,10 +406,8 @@ export function executeApply({ runId, runDir, resume, src, target, scan: preScan
     const snap = snapOf(address);
     // OWNED parent ONLY when the plan maps the snapshotted parent (per-field ownership):
     // a passport this run touches ONLY via contacts has NO owned parent field — an
-    // unrelated/foreign parent change is skipped as not-owned WITHOUT an evidence-note
-    // conflict, and the contact work below proceeds. Owned fields judge the CURRENT value
-    // against the field's OWN snapshot pair — stale → apply; landed → confirm; ANY other
-    // value → drift conflict, journal untouched.
+    // unrelated/foreign parent change is skipped WITHOUT a conflict; owned fields judge
+    // the CURRENT value against the field's OWN snapshot pair.
     if (snap && typeof snap.parent === 'string' && map[snap.parent]) {
       const target = map[snap.parent];
       const stale = meta.parent === snap.parent;
@@ -427,8 +428,7 @@ export function executeApply({ runId, runDir, resume, src, target, scan: preScan
     }
     const kids = Array.isArray(meta.children) ? meta.children : [];
     const childIn = (v) => Boolean(snap) && Array.isArray(snap.children) && snap.children.includes(v);
-    // OWNED children drift FIRST (no journal line may precede a refusal): snapshot-
-    // recorded entries this run rewrote must be their original or THIS plan's target.
+    // OWNED children drift FIRST (no journal line may precede a refusal): snapshot-recorded entries must be their original or THIS plan's target.
     for (const o of Array.isArray(snap?.children) ? snap.children : []) {
       if (map[o] && !kids.includes(o) && !kids.includes(map[o])) {
         conflict(ownedDrift('cross_child', address, o));

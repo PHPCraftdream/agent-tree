@@ -13,11 +13,13 @@ import { mkdirSync, readFileSync, appendFileSync, existsSync, readdirSync } from
 import { join, dirname } from 'node:path';
 import {
   die, MutexTimeoutError, PostCallBookkeepingError, CELL_MUTEX_WAIT_MS,
-  CONFIG_PATH, META_ROOT, metaDir, passportPath, dialogPath, writeJsonAtomic,
+  AGENTS_ROOT, CONFIG_PATH, META_ROOT, metaDir, passportPath, dialogPath, writeJsonAtomic,
   POLICY_KEYS, POLICY_DEFAULTS, POLICY_FORMAT, assertPolicyObject, parsePolicyArgv, assertPolicyHonored,
 } from '../../foundation/state.js';
 import { readTreeConfigSettings, writeNewTreeConfig } from '../../../settings/store.js';
-import { withCellMutex, withRootMutex } from '../locks-core.js';
+import { withCellMutex, withRootMutex, withConfigMutex } from '../locks-core.js';
+import { overlayLocalSettings, preparePassportWrite } from './local.js';
+import { writeLocalSection } from '../../work/profiles/local-settings.js';
 import { appendEvent } from '../../events/capture.js';
 
 export function readMeta(address) {
@@ -69,16 +71,31 @@ export function readMeta(address) {
   if (m && m.sessions) {
     m.sessions = Object.assign(Object.create(null), m.sessions);
   }
-  return m;
+  // §4 overlay: fold the local.ktav address section (if any) onto the passport
+  // view. Legacy trees with no local.ktav take the identical fast path; a
+  // section disagreement fails closed inside applyLocalSection. No writes.
+  return m ? overlayLocalSettings(address, m) : m;
 }
 export function writeMeta(address, meta) {
   // LEGACY MIRROR, deliberate — do not "clean up": an older copy of this
   // engine, pointed at a migrated tree, reads meta.session_id and degrades
   // to "only sees main" instead of hard-failing on undefined.
   if (meta.sessions && meta.sessions.main) meta.session_id = meta.sessions.main.id;
+  // §4 split: on a format-7 Ktav tree, moved settings fields of a restored
+  // profile go to the local.ktav address section, and the passport keeps only
+  // runtime state. Legacy trees (format 5/6) and partial writes on
+  // no-local-section trees pass through unchanged here.
+  const { passport, section, changed } = preparePassportWrite(address, meta);
+  if (changed) {
+    // Local-first, under the tree-wide config mutex (lock order cell -> config
+    // is the allowed order): a failure after the local write leaves a
+    // conflicting duplicate, which readMeta then refuses — never silently
+    // loses the settings.
+    withConfigMutex(() => writeLocalSection(address, section, { root: AGENTS_ROOT }));
+  }
   const p = passportPath(address);
   mkdirSync(dirname(p), { recursive: true });
-  writeJsonAtomic(p, JSON.stringify(meta, null, 2) + '\n');
+  writeJsonAtomic(p, JSON.stringify(passport, null, 2) + '\n');
 }
 // The ONLY safe way to change a passport from a path that ran a backend call.
 //

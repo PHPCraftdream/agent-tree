@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { profileFor, writeNodeProfile, removeNodeProfile, captureNodeProfile, rollbackNodeProfile, NODE_PROFILE_SCHEMA_VERSION, cmdProfile } from '../../../../../skills/agent-new/assets/lib/work/profile-export.js';
 import { EngineDie } from '../../../../../skills/agent-new/assets/lib/foundation/state.js';
+import { parseProfileKtav } from '../../../../../skills/agent-new/assets/lib/work/profiles/profile-ktav.js';
 
 // Profile-export coverage lives here to respect the interface-directory file-count limit.
 function fixture(format = 6) {
@@ -78,9 +79,12 @@ test('format 7 Ktav trees export like legacy trees: dry-run without writes, then
     assert.equal(dry.source_format, 7);
     assert.equal(dry.dry_run, true);
     assert.equal(existsSync(join(cell, 'node.json')), false);
+    assert.equal(existsSync(join(cell, 'agent.ktav')), false);
     const applied = invoke(tree, [['apply', true], ['confirm-root', resolve(tree)]]);
     assert.equal(applied.dry_run, false);
-    const saved = JSON.parse(readFileSync(join(cell, 'node.json'), 'utf8'));
+    assert.equal(existsSync(join(cell, 'node.json')), false);
+    assert.equal(existsSync(join(cell, 'agent.ktav')), true);
+    const saved = parseProfileKtav(readFileSync(join(cell, 'agent.ktav'), 'utf8'), 'unit');
     assert.deepEqual(Object.keys(saved), ['schema_version', 'id', 'role', 'state', 'competencies', 'boundaries']);
     assert.equal(invoke(tree, [['apply', true], ['confirm-root', resolve(tree)]]).nodes[0].status, 'unchanged');
     assert.equal(existsSync(join(tree, '_meta', 'unit', 'prompt-journal')), false);

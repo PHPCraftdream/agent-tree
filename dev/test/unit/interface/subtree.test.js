@@ -7,6 +7,7 @@ import { inSubtree, resolveSubtreeStart } from '../../../../skills/agent-new/ass
 import { digestNote, SUMMARY_CHARS } from '../../../../skills/agent-new/assets/lib/views/subtree/knowledge.js';
 import { renderText } from '../../../../skills/agent-new/assets/lib/views/subtree/render.js';
 import { cmdProfileRestore } from '../../../../skills/agent-new/assets/lib/work/profile-restore.js';
+import { readLocalSection } from '../../../../skills/agent-new/assets/lib/work/profiles/local-settings.js';
 
 const now = '2026-01-01T00:00:00.000Z';
 const NODE_FIELDS = [
@@ -436,7 +437,8 @@ test('clean-clone flow: restore check+apply and configure via real CLI; session 
   assert.match(created.stdout, /stub wake/, 'stub output satisfies the backendCall contract');
   assert.match(created.stderr, /session: stub-1/);
   assert.equal(readFileSync(countPath, 'utf8'), '1', 'exactly one injected backend invocation after configuration');
-  assert.equal(JSON.parse(readFileSync(join(agents, '_meta', 'entry', 'passport.json'), 'utf8')).sessions.fresh.backend, 'claude');
+  assert.equal(readLocalSection('entry', { root: agents }).sessions.fresh.backend, 'claude');
+  assert.equal(JSON.parse(readFileSync(join(agents, '_meta', 'entry', 'passport.json'), 'utf8')).sessions.fresh.backend, undefined, 'backend lives in the private local layer');
 }));
 
 test('birth under a restored parent with no local activation is refused with zero backend calls; after configure it is admitted', () => withTempProject((project) => {

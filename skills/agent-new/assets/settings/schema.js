@@ -8,7 +8,7 @@ import {
 import {
   POLICY_KEYS, POLICY_DEFAULTS, POLICY_VALUES, assertPolicyObject,
 } from '../lib/foundation/state/policy.js';
-import { CONFIG_PATH } from '../lib/foundation/state/paths.js';
+import { CONFIG_PATH, assertValidAddress, assertValidName } from '../lib/foundation/state/paths.js';
 import { die } from '../lib/foundation/state/errors.js';
 
 // Portable (tracked) tree settings. Unknown fields are refused: a reader must
@@ -32,6 +32,43 @@ export const CONFIG_KTAV_SCHEMA = {
 // so a private hand_worker setting can stay out of the tracked layer.
 const POLICY_FIELDS = {};
 for (const key of POLICY_KEYS) POLICY_FIELDS[key] = { type: 'string', oneOf: POLICY_VALUES[key] };
+const SESSION_FIELDS = {
+  backend: { type: 'string' },
+  backend_opts: { type: 'object', fields: { timeout: { type: 'any' }, 'policy-unenforced': { type: 'string', oneOf: ['ack'] } } },
+  backendOpts: { type: 'object', fields: { timeout: { type: 'any' }, 'policy-unenforced': { type: 'string', oneOf: ['ack'] } } },
+};
+export const LOCAL_SESSION_SCHEMA = { type: 'object', fields: SESSION_FIELDS };
+export const LIMITS_SECTION_SCHEMA = {
+  type: 'object',
+  fields: {
+    depth_max: { type: 'integer', min: 0 },
+    fanout_max: { type: 'integer', min: 0 },
+    budget_usd: { type: 'number', min: 0, nullable: true },
+  },
+};
+export const LOCAL_ACTIVATION_SCHEMA = {
+  type: 'object',
+  fields: {
+    backend: { type: 'string' },
+    model: { type: 'string' },
+    depth_max: { type: 'integer', min: 0 },
+    fanout_max: { type: 'integer', min: 0 },
+    budget_usd: { type: 'number', min: 0 },
+  },
+};
+export const LOCAL_SECTION_SCHEMA = {
+  type: 'object',
+  fields: {
+    model: { type: 'string', nullable: true },
+    effort: { type: 'string', nullable: true },
+    limits: LIMITS_SECTION_SCHEMA,
+    policy: { type: 'object', fields: POLICY_FIELDS },
+    local_activation: LOCAL_ACTIVATION_SCHEMA,
+    restored_from_profile: { type: 'boolean' },
+    restored_portable_state: { type: 'string', oneOf: ['active', 'retired'] },
+    sessions: { type: 'object', additional: LOCAL_SESSION_SCHEMA },
+  },
+};
 export const LOCAL_KTAV_SCHEMA = {
   type: 'object',
   fields: {
@@ -43,7 +80,73 @@ export const LOCAL_KTAV_SCHEMA = {
     prompt_retention: { type: 'string', oneOf: PROMPT_RETENTION_VALUES },
     policy: { type: 'object', fields: POLICY_FIELDS },
   },
+  additional: LOCAL_SECTION_SCHEMA,
 };
+
+// The local.ktav tree-level field names (everything else is an address
+// section, validated by LOCAL_SECTION_SCHEMA via `additional`).
+export const LOCAL_TREE_KEYS = Object.freeze([
+  'depth_max', 'fanout_max', 'budget_usd', 'hand_worker', 'cell_commits', 'prompt_retention', 'policy',
+]);
+
+// Post-parse normalization for local.ktav: validate every non-tree key as a
+// tree address, canonicalize camelCase session `backendOpts` aliases to
+// `backend_opts`, and check backend option values. Clones; never mutates
+// the caller's object.
+const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+export function normalizeLocalLayer(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    die('Refused: local.ktav must be a plain object of tree settings and address sections.', 1);
+  }
+  const out = { ...value };
+  for (const key of Object.keys(out)) {
+    if (LOCAL_TREE_KEYS.includes(key)) continue;
+    assertValidAddress(key);
+    const section = out[key];
+    if (!section || typeof section !== 'object' || Array.isArray(section)) {
+      die(`Refused: local.ktav section ${key} must be a plain object.`, 1);
+    }
+    const next = { ...section };
+    if (section.sessions !== undefined) {
+      const sessions = { ...section.sessions };
+      for (const name of Object.keys(sessions)) {
+        assertValidName(name, 'local session name');
+        const session = sessions[name];
+        if (!session || typeof session !== 'object' || Array.isArray(session)) {
+          die(`Refused: local.ktav session ${name} in ${key} must be a plain object.`, 1);
+        }
+        const hasSnake = Object.prototype.hasOwnProperty.call(session, 'backend_opts');
+        const hasCamel = Object.prototype.hasOwnProperty.call(session, 'backendOpts');
+        if (hasSnake && hasCamel) {
+          die(`Refused: local.ktav session ${name} for ${key} sets both backend_opts and backendOpts; refusing to choose a winner.`, 1);
+        }
+        const entry = { ...session };
+        const opts = hasCamel ? entry.backendOpts : entry.backend_opts;
+        if (hasCamel) delete entry.backendOpts;
+        if (opts !== undefined) {
+          if (!isPlainObject(opts)) {
+            die(`Refused: local.ktav session ${name} for ${key} has a backend_opts that is not a plain object.`, 1);
+          }
+          const optNext = { ...opts };
+          if (Object.prototype.hasOwnProperty.call(opts, 'timeout')
+            && typeof opts.timeout !== 'string'
+            && !(typeof opts.timeout === 'number' && Number.isFinite(opts.timeout))) {
+            die(`Refused: local.ktav session ${name} for ${key} has a backend_opts.timeout that is not a string or finite number.`, 1);
+          }
+          entry.backend_opts = optNext;
+          sessions[name] = entry;
+        } else {
+          sessions[name] = entry;
+        }
+      }
+      next.sessions = sessions;
+    }
+    out[key] = next;
+  }
+  return out;
+}
+
 
 function dieKtav(where, error) {
   die(`Invalid Ktav configuration in ${where}: ${error.message}`, 1);
@@ -59,7 +162,7 @@ export function parseConfigKtav(source, where) {
 
 export function parseLocalKtav(source, where) {
   try {
-    return parseKtav(source, { strict: true, schema: LOCAL_KTAV_SCHEMA });
+    return normalizeLocalLayer(parseKtav(source, { strict: true, schema: LOCAL_KTAV_SCHEMA }));
   } catch (error) {
     return dieKtav(where, error);
   }
@@ -77,7 +180,9 @@ export function serializeConfigObject(obj) {
 export function serializeLocalObject(obj) {
   try {
     validateKtav(obj, LOCAL_KTAV_SCHEMA);
-    return serializeKtav(obj);
+    const normalized = normalizeLocalLayer(obj);
+    validateKtav(normalized, LOCAL_KTAV_SCHEMA);
+    return serializeKtav(normalized);
   } catch (error) {
     return dieKtav('local.ktav', error);
   }

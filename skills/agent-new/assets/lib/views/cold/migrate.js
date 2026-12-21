@@ -9,7 +9,12 @@ import {
 import { lockEntriesReadOnly } from '../locks-display.js';
 import {
   previewSettingsMigration, applySettingsMigration, rollbackSettingsMigration, settingsMigrationPending,
+  readMigrationRecord,
 } from '../../../settings/migrate.js';
+import {
+  previewProfileMigration, applyProfileMigration, rollbackProfileMigration,
+  profileMigrationPending, hasProfileMigrationRecord, readProfileMigrationRecord,
+} from '../../work/profiles/profile-migrate.js';
 import { parsePortableFields } from '../../../settings/schema.js';
 import { refreshProjectGitignore } from '../../foundation/git/repository.js';
 
@@ -59,20 +64,33 @@ export function applyMigration(options = {}) {
   if (before === ENGINE_FORMAT_VERSION) {
     // Format 7 already, but a settings migration record may be mid-flight
     // (a crash after the fence was written, before the record completed):
-    // finish it instead of reporting a no-op.
-    if (!settingsMigrationPending()) return { from: before, to: before, steps: [] };
+    // finish it instead of reporting a no-op. A profile migration record —
+    // or a fresh profile plan — triggers the same resume path.
+    const profileNeeded = profileMigrationPending() || previewProfileMigration().needed;
+    if (!settingsMigrationPending() && !profileNeeded) return { from: before, to: before, steps: [] };
     return withConfigMutex(() => {
       const from = readTreeFormat();
       if (from > ENGINE_FORMAT_VERSION) die(newerTreeMessage(from), 1);
-      if (!settingsMigrationPending()) return { from, to: from, steps: [] };
-      const addresses = treeAddresses();
-      const live = liveNodeLocks(addresses);
-      if (live.length) {
-        die(`Refused: node lock(s) are live — migrating now could change state under a running session: ${live.join('; ')}. `
-          + 'Wait for them to finish (`locks list` shows them), then run migrate again.', 7);
+      const checkLocks = () => {
+        const addresses = treeAddresses();
+        const live = liveNodeLocks(addresses);
+        if (live.length) {
+          die(`Refused: node lock(s) are live — migrating now could change state under a running session: ${live.join('; ')}. `
+            + 'Wait for them to finish (`locks list` shows them), then run migrate again.', 7);
+        }
+      };
+      let settingsResumed = false;
+      if (settingsMigrationPending()) {
+        checkLocks();
+        applySettingsMigration(options);
+        settingsResumed = true;
       }
-      applySettingsMigration(options);
-      return { from, to: from, steps: [], resumed: true };
+      let profile = null;
+      if (profileMigrationPending() || previewProfileMigration().needed) {
+        if (!settingsResumed) checkLocks(); // live locks exit 7 before any write
+        profile = applyProfileMigration();
+      }
+      return { from, to: from, steps: [], resumed: settingsResumed || !!profile?.resumed, ...(profile?.migrated ? { profile } : {}) };
     });
   }
   return withConfigMutex(() => {
@@ -87,7 +105,13 @@ export function applyMigration(options = {}) {
         + 'Wait for them to finish (`locks list` shows them), then run migrate again.', 7);
     }
     for (const step of steps) runMigrationStep(step, addresses, options);
-    return { from, to: ENGINE_FORMAT_VERSION, steps };
+    // The tree just reached format 7 inside this mutex: legacy portable
+    // profiles and passport local settings migrate in the same run.
+    let profile = null;
+    if (ENGINE_FORMAT_VERSION === TREE_KTAV_FORMAT && (profileMigrationPending() || previewProfileMigration().needed)) {
+      profile = applyProfileMigration();
+    }
+    return { from, to: ENGINE_FORMAT_VERSION, steps, ...(profile?.migrated ? { profile } : {}) };
   });
 }
 
@@ -111,9 +135,18 @@ export function cmdMigrate() {
         die(`Refused: node lock(s) are live — rolling back now could change state under a running session: ${live.join('; ')}. `
           + 'Wait for them to finish (`locks list` shows them), then run migrate --rollback again.', 7);
       }
-      const result = rollbackSettingsMigration();
-      if (result.already) console.log('settings rollback is already complete');
-      else console.log(`rolled back settings migration (tree is no longer format ${ENGINE_FORMAT_VERSION})`);
+      let profileRolledBack = false;
+      if (hasProfileMigrationRecord()) {
+        const profileResult = rollbackProfileMigration();
+        profileRolledBack = true;
+        if (profileResult.already) console.log('profile migration rollback is already complete');
+        else console.log('rolled back profile migration (profiles/local settings restored)');
+      }
+      if (!profileRolledBack || readMigrationRecord() !== null) {
+        const result = rollbackSettingsMigration();
+        if (result.already) console.log('settings rollback is already complete');
+        else console.log(`rolled back settings migration (tree is no longer format ${ENGINE_FORMAT_VERSION})`);
+      }
     });
   }
   if (args.check === true) {
@@ -133,6 +166,18 @@ export function cmdMigrate() {
         previewSettingsMigration(migrationOptions);
         die('migration needed: an interrupted settings migration record is still in progress; run "migrate"', 1);
       }
+      if (hasProfileMigrationRecord() && profileMigrationPending()) {
+        const record = readProfileMigrationRecord();
+        if (record.phase === 'rolling_back') {
+          die('migration needed: a profile migration rollback is still in progress; run "migrate --rollback"', 1);
+        }
+        die('migration needed: an interrupted profile migration record is still in progress; run "migrate"', 1);
+      }
+      const profilePreview = previewProfileMigration();
+      if (profilePreview.needed) {
+        const resumeHint = profilePreview.resume ? ' (an interrupted profile migration will be resumed)' : '';
+        die(`migration needed: portable profiles and local activation need migration to Ktav: ${profilePreview.addresses.join(', ')}${resumeHint}; run "migrate"`, 1);
+      }
       console.log('up to date: no migration needed');
       return;
     }
@@ -143,9 +188,12 @@ export function cmdMigrate() {
     die(`migration needed: run "migrate" (${names})`, 1);
   }
   const result = applyMigration(migrationOptions);
-  if (result.resumed) console.log('completed interrupted settings migration');
+  if (result.resumed && !result.profile?.resumed) console.log('completed interrupted settings migration');
+  if (result.profile?.migrated) {
+    console.log(result.profile.resumed ? 'completed interrupted profile migration' : 'migrated portable profiles and local activation to Ktav');
+  }
   if (!result.steps.length) {
-    if (!result.resumed) console.log(`tree format is ${result.to} (engine ${ENGINE_FORMAT_VERSION}): nothing to migrate`);
+    if (!result.resumed && !result.profile?.migrated) console.log(`tree format is ${result.to} (engine ${ENGINE_FORMAT_VERSION}): nothing to migrate`);
     return;
   }
   if (result.steps.some((step) => step.from === 5 && step.to === 6)) {

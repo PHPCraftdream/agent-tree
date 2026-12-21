@@ -103,7 +103,7 @@ hash, not rewritten, and a mismatch is a byte-conflict refusal. Retirement and u
 `retireCell`/`unretireCell` (`lib/lifecycle/session-lifecycle/cell-retire.js`, also used by
 the `retire` command): the node lifecycle mutex is taken first, a live parent birth
 refuses, every open session lock is held for the whole write, the portable profile changes
-first, the passport gains `state` plus `node_id`/`competencies`/`boundaries`, a
+first, the passport gains `state` plus `node_id`/`competencies`/`boundaries` (the portable profile may be `node.json` or `agent.ktav`; both for one address report `conflicting`), a
 passport-update failure rolls the profile back and refuses `area_return_conflict`
 (`specialist_missing`, honest `work_started`/`partial`), and the cell commit follows. Failures are typed with honest `work_started`/`partial`, and the refusal
 detail names the observed stage: a profile-stage failure (`profile`) was refused before the passport
@@ -223,7 +223,7 @@ mutex, birth in flight, profile/passport/commit failure stages, refused parent c
 and the scripted-`gitCell` `cell_commits: current` wiring; a real-process clone test
 (`dev/test/e2e/cli-v2/area-return-clone.test.js`) runs the actual CLI against a real git
 repository and proves a clean clone keeps the returned notes, the owner map and the
-retired `node.json`. The json-v2 result projections
+retired portable profile (`node.json` or, on a format-7 tree, `agent.ktav`; both kinds are readable and both present refuses). The json-v2 result projections
 live in the shared projection layer
 (`lib/foundation/backend-call/result-projections.js`, `returnMachineResult`); their
 suite is `dev/test/unit/installer/return-projections.test.js` (alongside the existing

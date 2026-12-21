@@ -11,6 +11,7 @@ const state = await import('../../../../skills/agent-new/assets/lib/foundation/s
 const meta = await import('../../../../skills/agent-new/assets/lib/coordination/meta.js');
 const configure = await import('../../../../skills/agent-new/assets/lib/work/profile-configure.js');
 const { cmdProfileRestore } = await import('../../../../skills/agent-new/assets/lib/work/profile-restore.js');
+const { readLocalSection } = await import('../../../../skills/agent-new/assets/lib/work/profiles/local-settings.js');
 function code(fn, expected = 1) {
   assert.throws(fn, (e) => e && e.code === expected);
 }
@@ -487,14 +488,12 @@ test('profile configure is local-only and cannot configure retired portable stat
   restoreProfile(root, 'active-node', { state: 'active' });
   restoreProfile(root, 'retired-node', { id: '22345678-1234-4234-8234-123456789abc', state: 'retired' });
   restore(root, { apply: true, 'confirm-root': root });
-  const configured = asCaller(undefined, () => runCli(project, 'profile configure active-node --backend claude --model claude-sonnet-4-5 --depth-max 2 --fanout-max 3 --budget 5'));
-  assert.equal(configured.status, 0, configured.stderr);
+  const configured = asCaller(undefined, () => runCli(project, 'profile configure active-node --backend claude --model claude-sonnet-4-5 --depth-max 2 --fanout-max 3 --budget 5')); assert.equal(configured.status, 0, configured.stderr);
+  const effective = readLocalSection('active-node', { root });
+  assert.equal(effective.local_activation.backend, 'claude'); assert.equal(effective.model, 'claude-sonnet-4-5');
   const passport = JSON.parse(readFileSync(join(root, '_meta', 'active-node', 'passport.json'), 'utf8'));
-  assert.equal(passport.local_activation.backend, 'claude');
-  assert.equal(passport.model, 'claude-sonnet-4-5');
-  assert.deepEqual(passport.sessions, {});
+  assert.equal(passport.local_activation, undefined, 'local activation moved to the private local layer'); assert.equal(passport.model, undefined); assert.deepEqual(passport.sessions, {});
+  const localText = readFileSync(join(root, '_meta', 'local.ktav'), 'utf8'); assert.match(localText, /active-node/); assert.match(localText, /claude-sonnet-4-5/);
   const refused = asCaller(undefined, () => runCli(project, 'profile configure retired-node --backend claude --model claude-sonnet-4-5 --depth-max 2 --fanout-max 3 --budget 5'));
-  assert.notEqual(refused.status, 0);
-  assert.match(refused.stderr, /retired/);
-  assert.equal(JSON.parse(readFileSync(join(root, '_meta', 'retired-node', 'passport.json'), 'utf8')).state, 'retired');
+  assert.notEqual(refused.status, 0); assert.match(refused.stderr, /retired/); assert.equal(JSON.parse(readFileSync(join(root, '_meta', 'retired-node', 'passport.json'), 'utf8')).state, 'retired');
 }));
