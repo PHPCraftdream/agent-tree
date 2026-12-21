@@ -305,7 +305,7 @@ test('read path substitutions return unsafe without reading or writing', (t) => 
     lstatSync(path) {
       if (String(path) === String(file)) {
         lstatCalls += 1;
-        if (lstatCalls === 2) return fakeStats({ kind: 'file', dev: realStat.dev, ino: realStat.ino + 1, size: realStat.size });
+        if (lstatCalls === 2) return fakeStats({ kind: 'file', dev: realStat.dev, ino: realStat.ino === 1 ? 2 : 1, size: realStat.size });
       }
       return realLstat(path);
     },

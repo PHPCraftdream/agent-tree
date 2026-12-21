@@ -337,7 +337,7 @@ test('private temp ownership: failures/cleanup never delete a substituted path',
             first = realFstat(fd);
             return first;
           }
-          return fakeStats({ kind: 'file', dev: first.dev, ino: first.ino + 1, size: first.size });
+          return fakeStats({ kind: 'file', dev: first.dev, ino: first.ino === 1 ? 2 : 1, size: first.size });
         }
         return realFstat(fd);
       },
@@ -427,7 +427,7 @@ test('target and _meta substitutions between revision check and publication are 
         changed = true;
       },
       lstatSync: (path) => (changed && String(path) === String(ctx.metaPath)
-        ? fakeStats({ kind: 'dir', dev: realMetaStat.dev, ino: realMetaStat.ino + 1 })
+        ? fakeStats({ kind: 'dir', dev: realMetaStat.dev, ino: realMetaStat.ino === 1 ? 2 : 1 })
         : realLstat(path)),
     }, () => publishMarkdownSnapshot(ctx.root, ctx.snap, ctx.expected)), 'unsafe_path');
     assertIntact(ctx, '_meta identity changed');
