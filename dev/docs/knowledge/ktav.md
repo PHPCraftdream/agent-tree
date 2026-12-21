@@ -116,6 +116,8 @@ Node 18.17/20/22/24) with no network or native addon required:
 
 ## Checks and outward distribution
 
+On a format-7 tree the tracked portable profile `.agents/<address>/agent.ktav` and the private per-address sections of `.agents/_meta/local.ktav` use this shared Ktav layer: profiles are validated by strict Ktav parsing plus the profile schema (`lib/work/profiles/profile-ktav.js`), and local address sections go through the same tree parser and validators (`lib/work/profiles/local-settings.js`). Legacy `node.json` profiles stay readable.
+
 - `dev/test/unit/core/coordination/ktav/` covers parse/serialize, strict mode,
   duplicate/conflict errors, schema types/ranges/unknown fields, formatting,
   comments, multiline strings, dotted keys, big integers, safe edits/refusals

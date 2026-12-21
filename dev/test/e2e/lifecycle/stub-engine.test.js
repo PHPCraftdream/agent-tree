@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { sandbox, assetsRoot } from '../../helpers/lifecycle/fixture.js';
+import { readLocalSection } from '../../../../skills/agent-new/assets/lib/work/profiles/local-settings.js';
 
 function setup() {
   const root = sandbox('agent-tree-e2e-');
@@ -188,10 +189,14 @@ test('full CLI restore/configure/session-new flow on a clean clone uses only the
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /stub born/);
   const afterNew = passport('restore-root');
-  assert.equal(afterNew.sessions.main.backend, 'stub');
   assert.equal(afterNew.sessions.main.id, 'stub-session');
   assert.equal(afterNew.sessions.main.state, 'open');
-  assert.equal(afterNew.local_activation.backend, 'stub');
-  assert.equal(afterNew.local_activation.model, 'stub-model');
+  assert.equal(afterNew.sessions.main.backend, undefined, 'backend lives in the private local layer');
+  assert.equal(afterNew.local_activation, undefined);
+  const local = readLocalSection('restore-root', { root: agents });
+  assert.equal(local.sessions.main.backend, 'stub');
+  assert.equal(local.local_activation.backend, 'stub');
+  assert.equal(local.local_activation.model, 'stub-model');
+  assert.equal(local.restored_from_profile, true);
   assert.equal(JSON.parse(readFileSync(configPath, 'utf8')).format_version, 7);
 });

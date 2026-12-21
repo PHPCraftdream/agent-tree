@@ -3,7 +3,7 @@ import {
   closeSync, lstatSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { editValueSegments, insertValueSegments } from './vendor/ktav-0.9.0/pure.js';
+import { editValueSegments, insertValueSegments, removeValueSegments } from './vendor/ktav-0.9.0/pure.js';
 import { parseKtav } from './parse.js';
 
 export class KtavFileError extends Error {
@@ -45,6 +45,14 @@ export function setKtavValue(source, segments, value, options = {}) {
     if (!error || error.error !== 'EditNotFound') throw error;
     next = insertValueSegments(source, segments, value);
   }
+  parseKtav(next, parseOptions);
+  return next;
+}
+
+export function removeKtavValue(source, segments, options = {}) {
+  const parseOptions = { strict: options.strict === true, schema: options.schema };
+  parseKtav(source, parseOptions);
+  const next = removeValueSegments(source, segments);
   parseKtav(next, parseOptions);
   return next;
 }

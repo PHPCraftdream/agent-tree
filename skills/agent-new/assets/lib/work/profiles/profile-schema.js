@@ -51,7 +51,7 @@ export function parsePortableList(value, label) {
   return validatePortableList(entries, label);
 }
 
-export function readPortableProfile(data, address) {
+export function readPortableProfile(data, address, label = 'node.json') {
   const legacy = data?.schema_version === LEGACY_NODE_PROFILE_SCHEMA_VERSION
     && Object.keys(data).every((key) => ['schema_version', 'id', 'role', 'state'].includes(key));
   const current = data?.schema_version === NODE_PROFILE_SCHEMA_VERSION
@@ -60,7 +60,7 @@ export function readPortableProfile(data, address) {
   const id = data?.id;
   if (!data || (!legacy && !current) || typeof id !== 'string' || !PROFILE_ID_PATTERN.test(id)
     || typeof data.role !== 'string' || !data.role.trim() || !['active', 'retired'].includes(data.state)) {
-    die(`Unknown node.json schema at ${address}; no files changed.`, 1);
+    die(`Unknown ${label} schema at ${address}; no files changed.`, 1);
   }
   if (current) validatePortableFields(data.competencies, data.boundaries);
   return data;

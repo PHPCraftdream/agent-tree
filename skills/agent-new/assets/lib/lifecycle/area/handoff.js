@@ -4,6 +4,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readSync, linkSync, unl
 import { dirname, join, parse, relative, resolve, sep } from 'node:path';
 import { AGENTS_ROOT, args, assertValidAddress, die, requireFlagValue, unsafeSegmentReason, resolveCaller } from '../../foundation/state.js';
 import { readPortableProfile } from '../../work/profiles/profile-schema.js';
+import { parseProfileKtav } from '../../work/profiles/profile-ktav.js';
 import { parentAddress, readMeta, updateMeta } from '../../coordination/meta.js';
 import { MUTEX_TIMEOUT, withMutexAt } from '../../coordination/locks-core.js';
 import { birthNode } from '../birth/impl.js';
@@ -118,10 +119,17 @@ function readSources(plan) {
 function identity(addr) {
   const meta = readMeta(addr);
   if (!meta || meta.address !== addr || typeof meta.role !== 'string' || !meta.role.trim() || meta.state !== 'live') invalid(`cannot establish live identity for ${addr}.`);
-  const profilePath = checkedPath(AGENTS_ROOT, [...addr.split('/'), 'node.json'], true);
+  // Both portable profile kinds are accepted; both at once is a refusal (no winner).
+  const legacyPath = checkedPath(AGENTS_ROOT, [...addr.split('/'), 'node.json'], true);
+  const ktavPath = checkedPath(AGENTS_ROOT, [...addr.split('/'), 'agent.ktav'], true);
+  const legacyExists = existsSync(legacyPath), ktavExists = existsSync(ktavPath);
+  if (legacyExists && ktavExists) invalid(`conflicting portable identity for ${addr}.`);
+  const hasProfile = legacyExists || ktavExists;
+  const profilePath = legacyExists ? legacyPath : ktavPath;
+  const isKtav = ktavExists;
   let id = meta.node_id ?? meta.id ?? null;
-  if (existsSync(profilePath)) {
-    let profile; try { profile = JSON.parse(readFileSync(profilePath, 'utf8')); } catch { invalid(`unreadable portable identity for ${addr}.`); }
+  if (hasProfile) {
+    let profile; try { profile = isKtav ? parseProfileKtav(readFileSync(profilePath, 'utf8'), `agent.ktav at ${addr}`) : JSON.parse(readFileSync(profilePath, 'utf8')); } catch { invalid(`unreadable portable identity for ${addr}.`); }
     // #42: accept portable schema_version 1 and 2 (competencies/boundaries) via the shared profile validator.
     try { readPortableProfile(profile, addr); } catch { invalid(`conflicting portable identity for ${addr}.`); }
     if (!profile || typeof profile.id !== 'string' || !UUID.test(profile.id) || profile.role !== meta.role || profile.state !== 'active' || (id && id !== profile.id)) invalid(`conflicting portable identity for ${addr}.`);

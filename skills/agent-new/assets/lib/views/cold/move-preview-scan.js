@@ -16,7 +16,7 @@ import { reservationLooksLive } from '../../coordination/locks-core.js';
 import { cellGitOrphanFallbackPath } from '../../foundation/git/orphan.js';
 import { readManifest, stateOf } from '../../lifecycle/area/handoff.js';
 import { safeAddress } from '../../foundation/backend-call/result-projections.js';
-import { PROFILE_ID_PATTERN } from '../../work/profiles/profile-schema.js';
+import { readPortableIdAt } from '../../work/profiles/profile-store.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -65,9 +65,9 @@ export function passportAt(address) { return join(metaAt(address), 'passport.jso
 
 // Safe passport read (src, target, inventory and external-node call sites go through
 // THIS, never through readMeta directly; the pin chain and the limit chains go through
-// safePassport/safeResolveLimit below, which prove the ancestors and then call this): the
-// passport leaf itself is lstat'ed first, so a symlinked/junction `passport.json` is never
-// read through. Ancestor chains must be proven safe by the caller (unsafeAncestor at the
+// safePassport/safeResolveLimit below, which prove the ancestors and then call this):
+// the settings leaves (`_meta/config.json`, `_meta/local.ktav`, `config.ktav`) and the passport
+// leaf itself are lstat'ed first, so a symlinked/junction settings file or `passport.json` is never read through. Ancestor chains must be proven safe by the caller (unsafeAncestor at the
 // operands, walkMetaSafe's lstat-only walk for the inventory, walkMeta's link-refusing walk
 // for outside nodes). Returns { meta, blocked } — NEVER a bare null: blocked=false with
 // meta=null is plain, clean ABSENCE (a missing address, which the caller may report as
@@ -78,6 +78,8 @@ export function passportAt(address) { return join(metaAt(address), 'passport.jso
 // is never equal to an absent one. Incomplete data (a parsed value that is not an object)
 // blocks the same way — partial evidence is never returned as if it were a passport.
 export function readPassport(push, address) {
+  const settingsLeaf = ['_meta/config.json', '_meta/local.ktav', 'config.ktav'].find((relPath) => { const settingsInfo = stat(join(AGENTS_ROOT, ...relPath.split('/'))); return settingsInfo && (settingsInfo.isSymbolicLink() || !settingsInfo.isFile()); });
+  if (settingsLeaf) { push('unsafe_path', { path: settingsLeaf }, 'the settings file is a symbolic link or not a plain file; it is not read.'); return { meta: null, blocked: true }; }
   const leaf = passportAt(address);
   const found = stat(leaf);
   if (!found) return { meta: null, blocked: false };
@@ -266,25 +268,24 @@ export function safeLockFiles(push, address) {
   return true;
 }
 
-// The portable UUID of a node: read from the cell's `node.json` (never followed,
-// never created). The WHOLE cell-path ancestor chain is lstat'ed first (readNodeId
-// never reads through a link in any ancestor). Returns { id, problem } — problem
-// null with `id` null when the file is simply absent (the passport's own node_id
-// may still cover it), 'unreadable' when the profile exists but its identity
-// cannot be used, 'unsafe' with `unsafe` carrying the offending `.agents`-relative
-// ancestor when the path chain is not plain directories.
+// The portable UUID of a node: read from the cell's `node.json` or `agent.ktav`
+// (never followed, never created). The WHOLE cell-path ancestor chain is lstat'ed
+// first (readNodeId never reads through a link in any ancestor). Returns
+// { id, problem } — problem null with `id` null when no profile file exists (the
+// passport's own node_id may still cover it), 'unreadable' when a profile exists
+// but its identity cannot be used, 'conflict' when BOTH node.json and agent.ktav
+// exist (path carries the ktav leaf), 'unsafe' with `unsafe` carrying the
+// offending `.agents`-relative ancestor when the path chain is not plain dirs.
+// `path`/`kind` name the profile leaf actually inspected, when one exists.
 export function readNodeId(address) {
   const parts = address.split('/');
   const bad = unsafeAncestor(parts);
   if (bad) return { id: null, problem: 'unsafe', unsafe: bad };
-  const path = join(cellDir(address), 'node.json');
-  const found = stat(path);
-  if (!found) return { id: null, problem: null };
-  if (found.isSymbolicLink() || !found.isFile()) return { id: null, problem: 'unreadable' };
-  let data;
-  try { data = JSON.parse(readFileSync(path, 'utf8')); } catch { return { id: null, problem: 'unreadable' }; }
-  if (!data || typeof data.id !== 'string' || !PROFILE_ID_PATTERN.test(data.id)) return { id: null, problem: 'unreadable' };
-  return { id: data.id, problem: null };
+  let found;
+  try { found = readPortableIdAt(address, { root: AGENTS_ROOT }); } catch (error) { if (error instanceof EngineDie) throw error; failRead('a move-relevant profile path', join(cellDir(address), 'node.json')); }
+  if (found.problem === 'conflict') return { id: null, problem: 'conflict', path: found.path, kind: found.kind };
+  return { id: found.id, problem: found.problem,
+    ...(found.path ? { path: found.path } : {}), ...(found.kind ? { kind: found.kind } : {}) };
 }
 
 // The inventory of the moved subtree, walked with lstat-only directory entries. Unlike

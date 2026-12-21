@@ -136,19 +136,55 @@ is already the current one) journals both rename steps as trivially done and run
 restitch. Rollback correspondingly restores ONLY the root pair — one rename brings the whole
 subtree back; the old root's descendants never need to pre-exist.
 
+## local.ktav address sections travel with the move (§4)
+
+A format-7 tree keeps per-address private settings in `_meta/local.ktav`; a section is any
+non-tree top-level key (an address). Sections of moved addresses move WITH the subtree:
+
+- Fresh plans snapshot each moved address's section into the row (`local_section`, omitted
+  when absent) and refuse BEFORE the run directory exists when a section ALREADY sits at a
+  destination (`local.ktav already has a section for <new>; refusing to move <old> over it`)
+  — a stale destination section is never applied to a moved node. Snapshot equality is a
+  deep canonical JSON comparison (object keys sorted recursively).
+- Forward apply re-verifies every moved row against a FRESH layer read BEFORE any write
+  (`none`/`pending`/`landed`/`conflict` verdicts vs the row snapshot) and refuses
+  `move_apply_conflict`, `work_started: false`, pre-write, on any conflict — this also
+  catches a destination section that changed after a crash. The transfer runs ONCE, after
+  the two root renames and BEFORE any restitch/`updateMeta` (restitch sees the moved
+  overlay; migrated passports stay stripped), journaled `move_local` intent/done per moved
+  address with a section; on resume a landed section is confirmed idempotently
+  (`already_moved`). A tree without `_meta/local.ktav` produces zero extra journal lines.
+- The transfer itself is ONE atomic file write under the tree-wide config mutex
+  (`withConfigMutex`, acquired by the transfer helper itself — taken AFTER the move mutex,
+  never nested inside another config mutex; no `updateMeta`/`writeMeta`/`readMeta` inside
+  it): the destination section is added and the source removed in the same ktav edit chain
+  (`setKtavValue` → `removeKtavValue` → validated atomic `writeKtavFile`), so tree-level
+  keys and comments elsewhere are preserved and a crash cannot leave both halves.
+- Rollback moves the CURRENT destination section back (fresh edits made at the new address
+  are preserved, never compared against the stale snapshot), journaled
+  `rollback_move_local` after both reverse renames and before `rolled_back`. Conflicts
+  refuse pre-write (`work_started: false`, journal/plan/fs byte-identical): a section at
+  BOTH old and new, or a lost original (the plan row had a section but both sides are now
+  empty); a section still at old needs nothing (`none`, fresh edits there stay).
+
 ## Run directory: `_meta/moves/<move-run-id>/`
 
 `move-run-id` is a fresh UUID per apply attempt.
 
 - `plan.json` — written ONCE, before the first mutation, via `writeJsonAtomic` (temp +
   rename): `{ schema: 1, move_run_id, src, target, new_root, started_at, moves: [{ id, old,
-  new, was: { address, parent, contacts, sessions }, old_parent?, old_parent_children_removed?
+  new, was: { address, parent, contacts, sessions }, local_section?, old_parent?,
+  old_parent_children_removed?
   }], cross_before, target_children_before, warnings }`. The per-field `was` snapshots are
   read read-only at verify time so rollback can restore the re-stitched fields (`address`,
   `parent`, per-entry `contacts`) and REOPEN exactly the sessions this run closed (`sessions`
   maps every OPEN session name of the row to `'open'`; a no-op row: empty) without ever
   inventing them — there is NO `was.children` (children[] holds SHORT names, which survive
-  the move unchanged except for the one removal below). The SOURCE row additionally carries
+  the move unchanged except for the one removal below). A moved row whose address had a
+  private `_meta/local.ktav` section additionally carries `local_section`, the canonical
+  snapshot of that section (omitted entirely when the address had none; `validatePlan`
+  accepts its absence and, when present, requires a plain non-array object; the public
+  moves projection never includes it). The SOURCE row additionally carries
   `old_parent` (its previous parent address, only for a real move with an old parent) and
   `old_parent_children_removed` (the SHORT name apply removes from that parent's
   `children[]` — the exact name rollback re-inserts; absent for root moves and no-ops).
@@ -163,7 +199,8 @@ subtree back; the old root's descendants never need to pre-exist.
   mid-run, `missing_source` for ENOENT, `destination_exists` for EEXIST/EPERM,
   `identity_mismatch` on a failed identity re-verification, `io_error` otherwise). Forward
   steps in order: `begin` (src row only), `move_cell` + `move_meta` (the two root renames,
-  src row only), `restitch` per row, `session_invalidate` per moved OPEN session (`ref` =
+  src row only), `move_local` per moved address that had a section (intent/done, AFTER the
+  root renames and BEFORE the first `restitch`), `restitch` per row, `session_invalidate` per moved OPEN session (`ref` =
   the session name), `old_parent_children` (the short-name removal from the old parent),
   `cross_parent` / `cross_child` / `cross_contact` per OUTSIDE passport touched,
   `evidence_note` for never-rewritten evidence, and a final `complete` closing the run.
@@ -172,7 +209,8 @@ subtree back; the old root's descendants never need to pre-exist.
   Rollback steps: `rollback_cross`, `rollback_restitch` per row (reverse plan order;
   reopens this run's closed sessions inside the same step), `rollback_old_parent_children`
   (the short name re-inserted), `rollback_move_meta` + `rollback_move_cell` (the root
-  rename pair back, src row only), then `rolled_back`. An `identity` step with status
+  rename pair back, src row only), `rollback_move_local` per moved address whose section
+  must return (after both reverse renames, before `rolled_back`), then `rolled_back`. An `identity` step with status
   `failed` (category `identity_mismatch`) is journalled when a row's portable UUID
   re-verification fails. Journal/plan READING is hardened: the run dir and the journal leaf
   are lstat-proven before every append (a substituted journal — symlink or any non-file —
@@ -540,6 +578,12 @@ with a foreign or disappeared value refuses before its restore).
 - `lib/views/cold/move/move-apply-rollback.js` — the reverse phase (`executeRollback({
   runId, src })` — it re-reads everything it needs fresh under the mutex; the caller passes
   only the run id and the source address).
+- `lib/views/cold/move/move-local-sections.js` — the §4 local.ktav section transfer:
+  fresh-plan snapshots (`snapshotLocalSections`), the pure per-row verdicts
+  (`applyLocalAction`, `rollbackLocalAction`), the pre-write conflict checks
+  (`precheckApplyLocalSections`, `precheckRollbackLocalSections`), the mutex-scoped
+  atomic section move (`moveLocalSection`), and the journal-phase drivers
+  (`applyLocalSectionTransfers`, `rollbackLocalSectionTransfers`).
 - `lib/views/cold/move-preview.js` — the scan body extracted verbatim into the exported
   pure function `movePreviewScan(src, target)`; `cmdMovePreview` behavior, texts and machine
   contract unchanged.
