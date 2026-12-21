@@ -16,6 +16,8 @@ import {
   snapshotFsDeps, unsafePath, writePrivateTemp,
 } from './snapshot-fs.js';
 
+export { MarkdownSnapshotError };
+
 snapshotFsDeps.withMutexAt = withMutexAt;
 export const snapshotStoreDeps = snapshotFsDeps;
 
