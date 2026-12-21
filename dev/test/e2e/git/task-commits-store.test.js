@@ -445,3 +445,35 @@ test('task done: an UNCONFIRMED kill at update-ref is UNDETERMINED — no pendin
   assert.deepEqual(pendingStore(addr).commits, [], 'no pending is kept for an unknown outcome');
   clearCellGitOrphanSuspected(addr);
 });
+
+test('pending retry: a committed publication with a failed index install is committed+unaligned, counted retried and never queued again', () => {
+  const addr = 'pendunalign';
+  const dir = join(agents, addr);
+  mkdirSync(join(dir, 'tasks', 'done'), { recursive: true });
+  passport(addr);
+  writeFileSync(join(dir, 'tasks', 'done', 'zz-pu.md'), 'moved\n');
+  writeFileSync(join(meta(addr), 'pending-task-commits.json'), JSON.stringify({
+    version: 1,
+    commits: [{ message: 'task done: zz-pu.md', spec: ['tasks/done/zz-pu.md'], attempts: 0,
+      versions: { 'tasks/done/zz-pu.md': shaOf(join(dir, 'tasks', 'done', 'zz-pu.md')) } }],
+  }) + '\n');
+  writeFileSync(join(proj, '.git', 'index'), 'base\n');
+  scripted({ ...SAFE, ...PUB, headDiff: { status: 1 },
+    'ls-files -- :(literal)tasks/done/zz-pu.md': { status: 0, stdout: 'tasks/done/zz-pu.md\n' },
+    'diff --cached --quiet -- :(literal)tasks/done/zz-pu.md': { status: 0 },
+    capture: '', prepared: `100644 ${'b'.repeat(40)} 0\t.agents/${addr}/tasks/done/zz-pu.md\0`,
+  });
+  resetGitNotes();
+  const realRename = repositoryDeps.rename;
+  const lock = join(proj, '.git', 'index.lock');
+  try {
+    repositoryDeps.rename = () => { throw Object.assign(new Error('install failed'), { code: 'EPERM' }); };
+    let outcome;
+    const { err } = capture(() => { outcome = commitTaskCell(addr, 'task done: own.md', { brief: 'own.md' }); });
+    assert.equal(outcome.result, 'empty');
+    assert.equal(outcome.retried, 1, 'the committed pending counts as retried even when the index is unaligned');
+    assert.deepEqual(pendingStore(addr).commits, [], 'a committed pending (aligned or not) is never queued again');
+    assert.equal(existsSync(lock), true, 'PUBLISHED-BUT-UNALIGNED leaves its index.lock for the owner');
+    assert.match(err.join('\n'), /pending retry committed, but the index is not aligned for: \.agents\/pendunalign\/tasks\/done\/zz-pu\.md — see the diagnostics above/);
+  } finally { repositoryDeps.rename = realRename; rmSync(lock, { force: true }); }
+});

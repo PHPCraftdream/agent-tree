@@ -59,6 +59,8 @@ import { emitOutcome, refuseBlockers } from './move/move-apply-out.js';
 
 const APPLY_USAGE = 'Usage: move apply <src-address> [new-parent-address] [--json] | move apply --resume <src-address> [new-parent-address] [--json]   (this command DOES change the tree and is owner-only)';
 const ROLLBACK_USAGE = 'Usage: move rollback <src-address> [--json]   (this command DOES change the tree and is owner-only)';
+// Test seam: cmdMoveRollback's executor is injectable so an EUNSAFE error can propagate deterministically to the CLI boundary.
+export const moveApplyDeps = { executeRollback };
 
 function ownerGate(caller, verb) {
   if (caller?.agent) {
@@ -201,7 +203,7 @@ export function cmdMoveRollback({ caller } = {}) {
   let reversed = 0;
   try {
     reversed = withMutexAt(MOVE_MUTEX, `move rollback ${src}`, () =>
-      executeRollback({ runId, src }));
+      moveApplyDeps.executeRollback({ runId, src }));
   } catch (error) {
     if (error instanceof MutexTimeoutError) {
       emitOutcome({ reasonCode: 'move_apply_locked', exitCode: 4, workStarted: false,
