@@ -33,7 +33,7 @@ in `dev/test/process/`. E2E and process fixtures use stub backends and temporary
 against a user's agent tree or a paid backend is forbidden ([Contributing](../../../.github/CONTRIBUTING.md#L29-L36),
 [process README](../../test/process/README.md#L1-L16)).
 
-`npm run check:artifacts` (`dev/scripts/artifacts.js`) checks `git ls-files` for command-table rows against the dispatcher, relative links and `#L` ranges, `npm run` names, drive and home paths, tree migration steps, the skill registry, and that the dispatcher's unknown-command message lists exactly the switch commands. Agent memory under `.agents/` is split rule by rule: task briefs (`.agents/**/tasks/*`, verbatim router messages) skip the prose rules (relative links, `#L` ranges, `npm run` names); charters and notes keep those rules; the drive and home path rule applies to every tracked file, briefs included. `npm test` runs the same functions on the real repository (`dev/test/unit/tooling/artifacts.test.js`); exceptions are in `dev/scripts/artifacts-allowlist.js`.
+`npm run check:artifacts` (`dev/scripts/artifacts.js`) checks `git ls-files` for command-table rows against the dispatcher, relative links and `#L` ranges, `npm run` names, drive and home paths, tree migration steps, the skill registry, and that the dispatcher's unknown-command message lists exactly the switch commands. Agent memory under `.agents/` is split rule by rule: task briefs (`.agents/**/tasks/*`, verbatim router messages) skip the prose rules (relative links, `#L` ranges, `npm run` names); charters and notes keep those rules; the drive and home path rule applies to every tracked file, briefs included. `npm test` runs the same functions on the real repository (`dev/test/unit/tooling/artifacts.test.js`); exceptions are in `dev/scripts/artifacts-allowlist.js`. It also verifies the vendored Ktav provenance manifest, file hashes, both upstream licenses and relative-only vendored imports, shipped hashes, upstream hashes verified by restoring the stripped trailing `//# sourceMappingURL=<basename>.map` line, and the absence of `sourceMappingURL` in shipped JS.
 
 ## Coverage and static checks
 
@@ -44,7 +44,7 @@ only Node 22+ receives include patterns for `skills/**/*.js`, `dev/scripts/*.js`
 coverage on each configured Node version, but Node 18/20 do not receive those include patterns or
 thresholds. Branch coverage is reported separately; `installer/bin/` and embedded worker strings
 are outside the documented coverage set ([CI](../../../.github/workflows/ci.yml#L20-L29),
-[Contributing](../../../.github/CONTRIBUTING.md#L38-L44)).
+[Contributing](../../../.github/CONTRIBUTING.md#L38-L44)). The coverage include set adds `--test-coverage-exclude=skills/agent-new/assets/ktav/vendor/ktav-0.9.0/**/*.js`, which removes only the vendored third-party subtree; the wrapper modules under `skills/agent-new/assets/ktav/*.js` stay under the 100% line/function gate. The upstream `.js.map` files are not shipped and only the trailing `//# sourceMappingURL=<basename>.map` line was stripped from each vendored JS (executable bytes unchanged), so Node 20's coverage reporter never follows that comment into maps whose `sourcesContent` is absent and whose `sources` point at unshipped TS; `check:artifacts` verifies shipped hashes, restored-upstream hashes and the absence of `sourceMappingURL`.
 
 `check:embedded` parses JavaScript stored in string arrays, which ordinary source parsing cannot
 inspect. Both Git supervisor and Claude worker are required targets; missing, malformed, or
@@ -69,7 +69,7 @@ Query-suffixed imports create a second module instance. Commit `d1977d3` records
 `.js`, `.cjs`, `.mjs`, and `.ts` files against 500 physical lines. A final newline adds no line;
 empty files count as zero. Symlinks produce an error and are not traversed
 ([structure.js](../../scripts/structure.js#L5-L40),
-[structure tests](../../test/unit/tooling/structure.test.js#L15-L34)).
+[structure tests](../../test/unit/tooling/structure.test.js#L15-L34)). Only `skills/agent-new/assets/ktav/vendor/ktav-0.9.0/` is exempt from the own-code line and directory limits, while symlinks inside it are still reported.
 
 `.rush`, `worktrees`, `.claude`, `.agents`, and `docs` are excluded only as immediate children of
 the repository root; same-named folders deeper down are inspected. These root-only exclusions keep

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +16,17 @@ const CHANGELOG = 'dev/docs/CHANGELOG.md';
 const INSTALLER_SOURCE = 'installer/lib/source.js';
 const PACKAGE_JSON = 'package.json';
 const TABLE_HEADER = '| Command | Purpose / input |';
+
+export const KTAV_VENDOR_DIR = 'skills/agent-new/assets/ktav/vendor/ktav-0.9.0';
+const KTAV_PROVENANCE = `${KTAV_VENDOR_DIR}/PROVENANCE.json`;
+const KTAV_HEADER = {
+  package: '@ktav-lang/ktav',
+  version: '0.9.0',
+  entry: '@ktav-lang/ktav/pure',
+  license: 'MIT OR Apache-2.0',
+  hash: 'sha256 of LF-normalized UTF-8 bytes',
+  shippedTransform: 'strip trailing sourceMappingURL line',
+};
 
 // Drive paths and user-home paths. Windows system-directory paths are exempt.
 const DRIVE_PATH = /(?<![A-Za-z0-9])[A-Za-z]:[\\/]/;
@@ -251,6 +263,93 @@ export function trackedFiles(root) {
 // A Windows checkout (autocrlf) stores CRLF; the rules below read LF text, so normalize on read.
 export const readTracked = (root, file) => readFileSync(resolve(root, file), 'utf8').replace(/\r\n/g, '\n');
 
+const sha256Text = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
+
+// The shipped @ktav-lang/ktav/pure subset is third-party code: verify its provenance
+// manifest, shipped and upstream hashes (upstream = shipped bytes plus the restored
+// trailing sourceMappingURL line), both upstream licenses, that every module import
+// stays inside the vendored subtree (no bare/node/native/WASM/network specifiers),
+// and that no sourceMappingURL reference is shipped.
+export function checkKtavVendor({ tracked, required }) {
+  const out = [];
+  const manifestText = required(KTAV_PROVENANCE);
+  if (!manifestText) return out;
+  let manifest;
+  try {
+    manifest = JSON.parse(manifestText);
+  } catch (error) {
+    out.push(finding(KTAV_PROVENANCE, 1, `is not valid JSON: ${error.message}`));
+    return out;
+  }
+  const valid = manifest !== null && typeof manifest === 'object' && !Array.isArray(manifest)
+    && Object.entries(KTAV_HEADER).every(([key, value]) => manifest[key] === value)
+    && /^[0-9a-f]{64}$/.test(manifest.tarballSha256 ?? '')
+    && /^sha512-[A-Za-z0-9+/]+=*$/.test(manifest.tarballSha512Integrity ?? '');
+  if (!valid) {
+    out.push(finding(KTAV_PROVENANCE, 1,
+      'must pin @ktav-lang/ktav@0.9.0 /pure (MIT OR Apache-2.0) with LF sha256 and tarball hashes'));
+    return out;
+  }
+  const expected = new Set([KTAV_PROVENANCE]);
+  const runtimeFiles = [];
+  for (const section of ['files', 'licenses']) {
+    const entries = manifest[section];
+    const label = section === 'files' ? 'runtime' : 'license';
+    if (entries === null || typeof entries !== 'object' || Array.isArray(entries) || Object.keys(entries).length === 0) {
+      out.push(finding(KTAV_PROVENANCE, 1, `must list vendored ${label} files with sha256 hashes`));
+      continue;
+    }
+    if (section === 'licenses' && Object.keys(entries).sort().join(',') !== 'LICENSE-APACHE,LICENSE-MIT') {
+      out.push(finding(KTAV_PROVENANCE, 1, 'must list exactly LICENSE-APACHE and LICENSE-MIT'));
+    }
+    for (const [rel, hash] of Object.entries(entries)) {
+      const file = `${KTAV_VENDOR_DIR}/${rel}`;
+      expected.add(file);
+      const content = required(file);
+      if (tracked.has(file) && sha256Text(content) !== hash) {
+        out.push(finding(file, 1, 'sha256 does not match the Ktav provenance manifest'));
+      }
+      if (section === 'files') runtimeFiles.push([file, content]);
+    }
+  }
+  const upstreamFiles = manifest.upstreamFiles;
+  if (upstreamFiles === null || typeof upstreamFiles !== 'object' || Array.isArray(upstreamFiles)
+    || Object.keys(upstreamFiles).length !== runtimeFiles.length) {
+    out.push(finding(KTAV_PROVENANCE, 1, 'must list the upstream sha256 of every vendored runtime file'));
+  } else {
+    for (const [file, content] of runtimeFiles) {
+      const rel = file.slice(KTAV_VENDOR_DIR.length + 1);
+      const upstreamHash = upstreamFiles[rel];
+      // Split the marker so this executed check never contains a literal source-map directive.
+      const trailer = `/${'/'}# sourceMappingURL=${posix.basename(rel)}.map`;
+      if (typeof upstreamHash !== 'string' || !/^[0-9a-f]{64}$/.test(upstreamHash)) {
+        out.push(finding(file, 1, 'missing a pinned upstream sha256 in PROVENANCE.json'));
+      } else if (sha256Text(`${content}${trailer}`) !== upstreamHash) {
+        out.push(finding(file, 1, 'restoring the stripped sourceMappingURL line does not match the upstream sha256'));
+      }
+      if (content.includes('sourceMappingURL')) {
+        out.push(finding(file, 1, 'must not contain a sourceMappingURL reference'));
+      }
+    }
+  }
+  for (const [file, content] of runtimeFiles) {
+    for (const match of content.matchAll(/\b(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) {
+      const spec = match[1];
+      if (!spec.startsWith('./') && !spec.startsWith('../')) {
+        out.push(finding(file, 1, `imports "${spec}" outside the vendored pure library`));
+      } else if (!expected.has(posix.normalize(posix.join(posix.dirname(file), spec)))) {
+        out.push(finding(file, 1, `imports missing vendored file "${spec}"`));
+      }
+    }
+  }
+  for (const file of tracked) {
+    if (file.startsWith(`${KTAV_VENDOR_DIR}/`) && !expected.has(file)) {
+      out.push(finding(file, 1, 'unexpected file in the vendored Ktav directory'));
+    }
+  }
+  return out;
+}
+
 export function runArtifactChecks(root, {
   files = trackedFiles(root),
   read = (file) => readTracked(root, file),
@@ -298,6 +397,7 @@ export function runArtifactChecks(root, {
   findings.push(...checkSkillRegistry({
     skills, allSkills: ALL_SKILLS, marker: SentinelAgentTree, sourceText: required(INSTALLER_SOURCE),
   }));
+  findings.push(...checkKtavVendor({ tracked, required }));
 
   return findings.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
 }

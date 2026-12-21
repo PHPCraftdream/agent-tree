@@ -39,6 +39,7 @@
   "files": [
     "installer/",
     "skills/",
+    "THIRD-PARTY-NOTICES.md",
     "LICENSE-MIT",
     "LICENSE-APACHE",
     "dev/docs/CHANGELOG.md"

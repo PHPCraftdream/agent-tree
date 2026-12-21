@@ -16,7 +16,9 @@
 // closed rather than silently trusting the bracket, and even a proven bracket
 // cannot rule out a kernel-level same-inode swap that Node cannot observe.
 // This is best-possible within Node's APIs, not absolute prevention. The
-// append swallows refusals silently (best-effort drop); the reader refuses
+// append stays silent for the producer (best-effort drop) and for the product
+// in general; an opt-in test seam can emit one marked failure-only diagnostic
+// line on stderr (see setEventsAppendDiagnosticsForTests). The reader refuses
 // diagnostically (`read.js`).
 import {
   closeSync, fstatSync, lstatSync, mkdirSync, openSync, writeSync, readSync,
@@ -49,10 +51,12 @@ export function setEventsMutexDepsForTests({ mutex } = {}) {
   return () => { eventsMutexFn = previous; };
 }
 // Runs `fn` under the events mutex. Retries ONLY lock-acquisition timeouts;
-// `onExhausted(lastError)` decides the bounded-exhaustion outcome.
-export function runUnderEventsMutex(fn, onExhausted) {
+// `onExhausted(lastError)` decides the bounded-exhaustion outcome. The optional
+// `onAttempt(n)` observer receives the 1-based attempt number for diagnostics.
+export function runUnderEventsMutex(fn, onExhausted, onAttempt = null) {
   let lastError = null;
   for (let attempt = 0; attempt < EVENTS_MUTEX_ATTEMPTS; attempt++) {
+    onAttempt?.(attempt + 1);
     try {
       return eventsMutexFn(fn);
     } catch (error) {
@@ -185,41 +189,104 @@ function ensureFileEndsInNewline() {
   } finally { closeSync(fd); }
 }
 
-function appendJournalRow(row) {
+function appendJournalRow(row, obs) {
+  obs.stage = 'journal-root';
   if (!ensureJournalRoot()) return false; // symlinked/non-directory parent: drop, never follow
+  obs.stage = 'journal-newline';
   ensureFileEndsInNewline();
   // Path-level refusal BEFORE the open (O_NOFOLLOW is not available on every
   // platform): an existing symlink or non-regular occupant of the journal
   // name — e.g. a legacy root node — is a silent drop, never followed. A
   // MISSING path falls through: openSync creates a regular file.
+  obs.stage = 'journal-lstat';
   let existing = null;
   try { existing = lstatSync(eventsJournalPath); } catch (error) {
     if (error.code !== 'ENOENT') return false;
   }
-  if (existing && (existing.isSymbolicLink() || !existing.isFile())) return false;
-  // Without kernel nofollow, a DEGENERATE dev/ino on the existing file proves
-  // nothing about what the open will resolve to: drop instead of trusting it.
-  if (existing && O_NOFOLLOW === undefined && (existing.dev === 0 || existing.ino === 0)) return false;
+  if (existing) {
+    obs.stage = 'journal-existing';
+    if (existing.isSymbolicLink() || !existing.isFile()) return false;
+    // Without kernel nofollow, a DEGENERATE dev/ino on the existing file proves
+    // nothing about what the open will resolve to: drop instead of trusting it.
+    if (O_NOFOLLOW === undefined && (existing.dev === 0 || existing.ino === 0)) { obs.stage = 'journal-identity'; return false; }
+  }
+  obs.stage = 'journal-open';
   const fd = openSync(eventsJournalPath, APPEND_FLAGS);
   try {
+    obs.stage = 'journal-fstat';
     const after = fstatSync(fd);
     if (existing) {
       // The opened fd must re-identify the file the lstat saw (a symlink swap
       // between lstat and open — possible where O_NOFOLLOW is unavailable —
       // fails this and is dropped, never written through).
+      obs.stage = 'journal-identity';
       if (!identityProven(existing, after)) return false;
     } else {
       // Creation race: the path may have been created (or substituted) between
       // the ENOENT lstat and the open. Re-lstat the path NOW and require it to
       // re-identify the opened fd; a symlink or non-regular occupant, or any
       // unprovable identity, drops the event without writing.
+      obs.stage = 'journal-created';
       let created = null;
       try { created = lstatSync(eventsJournalPath); } catch { return false; }
       if (created.isSymbolicLink() || !identityProven(created, after)) return false;
     }
+    obs.stage = 'journal-write';
     writeSync(fd, Buffer.from(JSON.stringify(row) + '\n'));
+    obs.stage = 'journal-close';
   } finally { closeSync(fd); }
   return true;
+}
+
+// --- failure-only append diagnostics (flake log) -----------------------------
+// Opt-in only: the product append stays silent on every outcome. The
+// concurrent-first-use contract test enables this seam in its worker process so
+// a rare failure leaves ONE marked JSON line in the CI log. When enabled, cheap
+// in-memory observations are collected for every valid append attempt and the
+// line is written only when that attempt actually fails (a lock/journal error,
+// a refusal inside the journal body, or mutex exhaustion). A successful append
+// and a caller-contract drop (unknown kind, a missing/invalid/hostile field —
+// nothing was attempted) stay silent. The report never carries paths, keys,
+// error prose, or unvalidated caller text: stage/outcome come from closed sets,
+// `code` must be in the closed SAFE_ERROR_CODES allowlist (anything else is
+// reported as null), `run` is the already-validated rundash value, and the rest
+// is platform/node/pid worker context.
+let flakeDiagnosticsEnabled = false;
+export function setEventsAppendDiagnosticsForTests(enabled = true) {
+  const previous = flakeDiagnosticsEnabled;
+  flakeDiagnosticsEnabled = enabled === true;
+  return () => { flakeDiagnosticsEnabled = previous; };
+}
+const FLAKE_PREFIX = '[agent-tree] events-append-flake';
+const SAFE_ERROR_CODES = new Set([
+  'EACCES', 'EAGAIN', 'EBUSY', 'EEXIST', 'EINTR', 'EINVAL', 'EIO', 'EISDIR',
+  'EMFILE', 'ENFILE', 'ENOENT', 'ENOMEM', 'ENOSPC', 'ENOTDIR', 'ENOTEMPTY',
+  'EPERM', 'EROFS', 'ETIMEDOUT', 'EXDEV', 'ERR_INVALID_ARG_TYPE', 'ERR_INVALID_ARG_VALUE',
+]);
+function msSince(since) {
+  return Math.round(Number(process.hrtime.bigint() - since) / 1e4) / 100;
+}
+function safeErrorCode(error) {
+  const code = error?.code;
+  return typeof code === 'string' && SAFE_ERROR_CODES.has(code) ? code : null;
+}
+function reportAppendFailure(obs) {
+  const report = {
+    marker: 'events-append-flake',
+    stage: obs.stage,
+    outcome: obs.outcome,
+    attempt: obs.attempt,
+    body_entered: obs.bodyEntered,
+    wait_ms: obs.bodyWaitMs,
+    elapsed_ms: msSince(obs.started),
+    code: obs.code,
+    kind: obs.kind,
+    run: obs.run,
+    platform: process.platform,
+    node: Number(process.versions.node.split('.')[0]),
+    pid: process.pid,
+  };
+  try { console.error(`${FLAKE_PREFIX} ${JSON.stringify(report)}`); } catch { /* diagnostics never break the best-effort append */ }
 }
 
 // Best-effort append. NEVER throws, NEVER retries the producing operation:
@@ -228,22 +295,54 @@ function appendJournalRow(row) {
 // drops the event silently — the command that caused it must not learn about
 // it, and nothing is ever re-run to recover a lost line. A journal path that
 // exists as a directory/symlink/other non-regular file (e.g. a legacy root
-// node of that name) is a silent drop, never followed.
+// node of that name) is a silent drop, never followed. A failure after the
+// schema gate stays silent unless the opt-in test seam enabled the one marked
+// diagnostics line above (never a path).
 export function appendEvent(kind, fields) {
   const allowed = KIND_FIELDS[kind];
   const required = REQUIRED_FIELDS[kind];
   if (!allowed || !required) return false;
+  let row = null;
   try {
-    const row = { t: new Date().toISOString(), kind };
+    row = { t: new Date().toISOString(), kind };
     for (const [name, type] of Object.entries(allowed)) {
       const value = validateField(type, fields?.[name]);
       if (value !== null) row[name] = value;
     }
     // Required address/result evidence: an event without it is not an event.
     if (!required.every((name) => row[name] !== undefined)) return false;
-    const appended = runUnderEventsMutex(() => appendJournalRow(row), () => false); // exhausted: drop, best-effort
-    return appended === true;
   } catch {
+    return false; // caller-contract drop: silent as before, nothing was attempted
+  }
+  const obs = {
+    kind,
+    run: typeof row.run === 'string' ? row.run : null,
+    stage: 'mutex',
+    outcome: 'error',
+    attempt: 0,
+    bodyEntered: false,
+    bodyWaitMs: null,
+    code: null,
+    started: process.hrtime.bigint(),
+  };
+  try {
+    const appended = runUnderEventsMutex(
+      () => {
+        obs.bodyEntered = true;
+        obs.bodyWaitMs = msSince(obs.started);
+        return appendJournalRow(row, obs);
+      },
+      () => { obs.outcome = 'exhausted'; return false; }, // exhausted: drop, best-effort
+      (attempt) => { obs.attempt = attempt; },
+    );
+    if (appended === true) return true;
+    if (obs.bodyEntered) obs.outcome = 'refused';
+    if (flakeDiagnosticsEnabled) reportAppendFailure(obs);
+    return false;
+  } catch (error) {
+    obs.outcome = 'error';
+    obs.code = safeErrorCode(error);
+    if (flakeDiagnosticsEnabled) reportAppendFailure(obs);
     return false; // unwritable _meta — the command that caused the event must not learn about it
   }
 }

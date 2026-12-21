@@ -94,16 +94,24 @@ Writing another adapter is one file; see
 
 ## Requirements and backend calls
 
-Node.js >= 18.17.0 is required. Runtime code uses Node builtins only; there are
-no package dependencies. Engine operations that call a backend also need Git and
-that backend's CLI (`claude`, `rush` or `codex`) on `PATH`. Those calls can incur
-charges. Inspection and other engine commands that do not invoke a backend do not
-make backend calls.
+Node.js >= 18.17.0 is required. Runtime code uses Node builtins only and declares
+no npm package dependencies. Ktav parsing and writing use the vendored
+`@ktav-lang/ktav/pure` 0.9.0 subset under
+`skills/agent-new/assets/ktav/vendor/ktav-0.9.0/` (MIT OR Apache-2.0), with only
+the trailing upstream `//# sourceMappingURL=` comment stripped (upstream
+`.js.map` files are not shipped): pure JavaScript globals only, with no native
+binary, WASM, FFI or network at runtime;
+see [third-party notices](THIRD-PARTY-NOTICES.md). Engine operations that call a
+backend also need Git and that backend's CLI (`claude`, `rush` or `codex`) on
+`PATH`. Those calls can incur charges. Inspection and other engine commands
+that do not invoke a backend do not make backend calls.
 
 ## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 [MIT license](LICENSE-MIT), at your option (SPDX: `MIT OR Apache-2.0`).
+
+Third-party components are recorded in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 Unless you explicitly state otherwise, any contribution intentionally submitted
 for inclusion in this project, as defined in the Apache-2.0 license, shall be
@@ -165,6 +173,11 @@ Embedded worker code stored inside strings and the `installer/bin/` entry point
 are not measured; branch coverage is reported separately. Older supported Node
 versions run coverage without that full-run threshold.
 
+The vendored Ktav subtree is excluded from the own-code coverage and structure
+limits; `npm run check:artifacts` verifies its provenance, shipped and
+restored-upstream file hashes, licenses, relative-only imports and that no
+`sourceMappingURL` reference is shipped instead.
+
 CI runs on Ubuntu and Windows with Node 18.17, 20, 22, and 24 (see the badge and
 the Actions tab). Windows is necessary for the Windows-specific process-tree,
 executable-hijack, and orphan handling tests; some tests are platform-specific.
@@ -187,6 +200,9 @@ with its own tree" in the [integration guide](skills/agent/references/integratio
 - `skills/agent-new/assets/commands/`: command dispatch.
 - `skills/agent-new/assets/lib/`: state, coordination, lifecycle, views, and work.
 - `skills/agent-new/assets/backends/`: backend contract, the Claude, rush and codex adapters, and their worker modules.
+- `skills/agent-new/assets/ktav/`: shared Ktav parse/serialize/schema-validation
+  and comment-preserving edit layer, with the vendored pure runtime (upstream
+  source-map trailer comments stripped, maps not shipped).
 - `installer/bin/` and `installer/lib/`: installer entry point and scope, source,
   sentinel, filesystem, installation, and CLI modules.
 - `dev/test/` and `dev/scripts/`: tests and repository checks.

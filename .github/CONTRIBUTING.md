@@ -7,7 +7,12 @@ module boundaries, add regression tests for behavior changes, and treat
 implementation. Open an issue before a large change.
 
 Node.js >= 18.17.0 is required. Runtime code and tests use Node builtins only;
-keep runtime and tests dependency-free and do not add lockfiles.
+keep runtime and tests dependency-free and do not add lockfiles or depend on a
+user project's `node_modules`. The only third-party code is the vendored
+`@ktav-lang/ktav/pure` 0.9.0 subset (runtime JS with only the trailing upstream
+`//# sourceMappingURL=` comment stripped, plus licenses; upstream `.js.map` files
+are not shipped) inside `skills/agent-new/assets/ktav/vendor/`; never edit it by
+hand — update it with its provenance manifest and let CI verify the hashes.
 
 ## Checks
 
@@ -25,6 +30,10 @@ npm run check:artifacts
 `check:artifacts` (also run by `npm test`) checks tracked files for drift: command
 table vs dispatcher, dead links, npm references, machine-specific paths, tree
 format and skill registry. Exceptions are listed in `dev/scripts/artifacts-allowlist.js`.
+`check:artifacts` also verifies the vendored Ktav provenance manifest, shipped
+file hashes, upstream hashes reproduced by restoring the stripped trailer line,
+both upstream license files, that every vendored import stays inside the
+vendored subtree and that shipped JS contains no `sourceMappingURL` reference.
 
 Tests are discovered recursively under `dev/test/` by the `*.test.js` suffix;
 there is no separate registration list. Put unit tests in `dev/test/unit/`,
@@ -37,8 +46,12 @@ user's agent tree or invoke a paid backend.
 
 `check:embedded` parses JavaScript embedded in strings; that source is not
 included in coverage. On Node 22 and later, the full `test:coverage` run enforces
-100% line and function coverage across `skills/**/*.js`, `dev/scripts/*.js`, and
-`installer/lib/**/*.js`. It does not measure `installer/bin/` or embedded worker
+100% line and function coverage across `skills/**/*.js` (except the vendored Ktav
+subtree `skills/agent-new/assets/ktav/vendor/ktav-0.9.0/**/*.js`), `dev/scripts/*.js`, and
+`installer/lib/**/*.js`; the vendored third-party runtime is checked by
+`check:artifacts` instead of own-code thresholds, and its `sourceMappingURL`
+trailer comments must stay stripped (maps not shipped) so coverage tooling never
+remaps into missing TS. It does not measure `installer/bin/` or embedded worker
 strings. Branch coverage is reported separately. CI is configured for Ubuntu and
 Windows on Node 18.17, 20, 22, and 24; the Actions tab shows the current
 results of that matrix.
@@ -47,7 +60,9 @@ Keep JavaScript and TypeScript files within 500 physical lines and each
 directory within seven folders and code files; docs, configs, and licenses do not
 count toward that limit. Run `npm run check:structure` before handing off
 changes. The checker excludes generated directories and the ignored local
-tool-data directories at the repository root.
+tool-data directories at the repository root. It also exempts the vendored Ktav subtree
+`skills/agent-new/assets/ktav/vendor/ktav-0.9.0/` from those own-code limits
+while still reporting symlinks inside it.
 
 ## Source layout
 
@@ -64,6 +79,10 @@ tool-data directories at the repository root.
   default Claude backend has submodules for options, argument quoting, executable
   resolution, worker supervision, and calls. Its contract is in
   `skills/agent-new/assets/backends/README.md`.
+- `skills/agent-new/assets/ktav/` and its `vendor/ktav-0.9.0/` subset: the shared
+  Ktav layer and the third-party runtime it wraps (see
+  [third-party notices](../THIRD-PARTY-NOTICES.md) and
+  [knowledge/ktav.md](../dev/docs/knowledge/ktav.md)).
 - `installer/bin/` is the `subagent-tree` CLI entry point. `installer/lib/`
   contains CLI, scope, bundled source, sentinel/ownership, filesystem, and
   install/inspect/doctor logic.

@@ -480,3 +480,17 @@ test('listRuns refusal discipline: a corrupt/invalid plan in a run dir is an AMB
   assert.equal(applied.error, null, `the stray file never blocks a fresh apply: ${applied.error?.message}`);
   assert.ok(readdirSync(MOVES_ROOT).includes('not-a-run'), 'the stray file was not removed');
 });
+
+test('rollback EUNSAFE boundary: an unsafe write target is a partial move_apply_conflict with its path detail', () => {
+  setupTree();
+  makeRun(RUN1, realPlan(RUN1));
+  const realExecuteRollback = apply.moveApplyDeps.executeRollback;
+  const check = (unsafePath) => {
+    apply.moveApplyDeps.executeRollback = () => { throw Object.assign(new Error('unsafe'), { code: 'EUNSAFE', ...(unsafePath ? { unsafePath } : {}) }); };
+    const out = dieOf(run(apply.cmdMoveRollback, { args: ['rollback', SRC] }), 4, 'move_apply_conflict');
+    assert.deepEqual([out.work_started, out.partial, out.paid_stage, out.safe_next_action, out.detail, out.ids.address, out.ids.move_run_id],
+      [true, true, 'not_started', 'inspect_state_no_retry', `unsafe write target: ${unsafePath ?? '(unknown)'}`, SRC, RUN1]);
+  };
+  try { check('_meta/moves/x/journal.jsonl'); check(undefined); }
+  finally { apply.moveApplyDeps.executeRollback = realExecuteRollback; }
+});

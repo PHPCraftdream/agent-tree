@@ -1,9 +1,9 @@
 import { mkdirSync, writeFileSync, readFileSync, unlinkSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { die, MutexTimeoutError, CELL_MUTEX_WAIT_MS, CELL_MUTEX_STALE_MS, META_ROOT, metaDir, sleepMs } from '../../foundation/state.js';
-import { newLockToken, tokenOwnerAlive, claimReclaimedPath, releaseTokenChecked } from './process.js';
+import { newLockToken, tokenOwnerAlive, claimReclaimedPath, releaseTokenChecked, retryExclusiveCreate } from './process.js';
 
-export const mutexDeps = { claimReclaimedPath };
+export const mutexDeps = { claimReclaimedPath, writeFileSync, unlinkSync };
 // --- Lifecycle mutex (retire / session-new serialization) -------------------
 //
 // `.mutex`, NOT a pseudo-session `<name>.json` lock (same reasoning as the
@@ -173,10 +173,16 @@ export function withMutexAt(mutexPath, label, fn, { failClosed = false, cheapTok
       throw new MutexTimeoutError(label, guardPresent ? guardPath : null);
     }
     try {
-      writeFileSync(mutexPath, body, { flag: 'wx' }); // exclusive create — same primitive as acquireLock
+      mutexDeps.writeFileSync(mutexPath, body, { flag: 'wx' }); // exclusive create — same primitive as acquireLock
       break;
     } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
+      if (e.code !== 'EEXIST') {
+        // Evidence-gated Windows transient name conflict: one immediate retry
+        // after a same-directory probe succeeds; false means that retry lost
+        // to EEXIST → ordinary contention below. A persistent refusal rethrows
+        // the original error at once (no wait, no body, no reclaim).
+        if (retryExclusiveCreate(mutexDeps, mutexPath, body, e)) break;
+      }
     }
     let holder = null;
     try { holder = JSON.parse(readFileSync(mutexPath, 'utf8')); } catch { /* not parseable YET, or a corpse */ }
