@@ -52,12 +52,13 @@ test('clean documents with known owners and sources and a matching snapshot pass
 
 test('core findings are propagated exactly once with severity error', () => {
   const a = markdown({ id: ID_A, links: [ID_A, ID_STALE], superseded_by: ID_STALE, sources: ['src/a.js'] }, '# A\n');
-  const b = markdown({ id: ID_A, key: 'note-b', owner: 'tests', superseded_by: ID_A }, '# B\n');
+  const b = markdown({ id: ID_A, key: 'note-b', owner: 'tests' }, '# B\n');
+  const d = markdown({ id: ID_B, key: 'note-d', superseded_by: ID_A }, '# D\n');
   const broken = '```ktav agent-tree-metadata\nformat: 1\nid: [\n```\nBroken\n';
-  const result = checkMarkdownIntegrity([entry('notes/b.md', b), entry('notes/c.md', broken), entry('notes/a.md', a)], { owners: ['coordination', 'tests'], sources: ['src/a.js'] });
+  const result = checkMarkdownIntegrity([entry('notes/b.md', b), entry('notes/c.md', broken), entry('notes/a.md', a), entry('notes/d.md', d)], { owners: ['coordination', 'tests'], sources: ['src/a.js'] });
   assert.deepEqual(result.findings, [
     { code: 'ambiguous_link', severity: 'error', path: 'notes/a.md', target: ID_A },
-    { code: 'ambiguous_superseded_by', severity: 'error', path: 'notes/b.md', target: ID_A },
+    { code: 'ambiguous_superseded_by', severity: 'error', path: 'notes/d.md', target: ID_A },
     { code: 'duplicate_id', severity: 'error', id: ID_A, paths: ['notes/a.md', 'notes/b.md'] },
     { code: 'invalid_document', severity: 'error', path: 'notes/c.md', reason: 'invalid_metadata' },
     { code: 'stale_link', severity: 'error', path: 'notes/a.md', target: ID_STALE },
@@ -80,7 +81,7 @@ test('path case conflicts are grouped with sorted paths as errors', () => {
   const result = checkMarkdownIntegrity(documents);
   assert.deepEqual(result.findings, [
     { code: 'path_case_conflict', severity: 'error', paths: ['Docs/B.md', 'docs/b.md'] },
-    { code: 'path_case_conflict', severity: 'error', paths: ['Notes/A.md', 'notes/a.md'] },
+    { code: 'path_case_conflict', severity: 'error', paths: ['notes/A.md', 'notes/a.md'] },
   ]);
   assert.equal(result.ok, false);
 });
@@ -202,7 +203,7 @@ test('combined findings are sorted deterministically and never leak document bod
   assert.deepEqual(result.findings, [
     { code: 'index_mismatch', severity: 'error' },
     { code: 'missing_source', severity: 'warn', path: 'notes/A.md', source: 'src/x.js' },
-    { code: 'path_case_conflict', severity: 'error', paths: ['Notes/A.md', 'notes/a.md'] },
+    { code: 'path_case_conflict', severity: 'error', paths: ['notes/A.md', 'notes/a.md'] },
     { code: 'stale_link', severity: 'error', path: 'notes/A.md', target: ID_STALE },
     { code: 'unknown_owner', severity: 'error', path: 'notes/A.md', owner: 'ghost' },
   ]);
