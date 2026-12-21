@@ -12,6 +12,7 @@
 //      return — the designated caller-facing answer included — never the raw
 //      schema-1 document, session objects, prompts, or internal error prose.
 //   3. Machine outcome: a fixed field allowlist; no extra observer fields leak.
+import { projectIndexResult } from './index-projections.js';
 import { unsafeSegmentReason, ROOT_RESERVED_META_NAMES } from '../state.js';
 import { projectEventRow } from '../../events/schema.js';
 
@@ -491,5 +492,6 @@ export function projectResult(command, result, parsedArgs) {
   }
   if (command === 'tree' || command === 'subtree') return treeResult(result);
   if (command === 'events') return eventsResult(result);
+  if (command === 'index sync' || command === 'index rebuild') return projectIndexResult(result);
   return undefined;
 }

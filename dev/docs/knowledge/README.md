@@ -14,6 +14,7 @@ protects them, traps, why decisions were made, how to check a change, and what i
 | [backend.md](backend.md) | Claude CLI adapter, process supervision and tree kill, the Git runner next to it |
 | [tests.md](tests.md) | Test runner, coverage and structure gates, process-test cleanup and timing, CI lessons |
 | [ktav.md](ktav.md) | Vendored Ktav pure runtime, shared parse/serialize/validate/edit layer, provenance and safe-refusal rules |
+| [portable-memory-index.md](portable-memory-index.md) | Allowed-area discovery and the owner-only `index sync` / `index rebuild` CLI (#85) |
 
 ## Rules for a page
 

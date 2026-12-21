@@ -135,6 +135,7 @@ test('reserved, traversal and unsafe area addresses are refused', (t) => {
   const badAddresses = [
     42, '', 'a\u0001b', 'a\\b', '/abs', 'abs/', 'a//b', '.', '..', 'a/../b',
     '_meta', '_meta/x', 'config.json', 'cost-journal.jsonl',
+    'config.ktav', 'LOCAL.ktav', 'coord/agent.ktav', 'coord/Agent.Ktav',
     'root_orphan_ledger.json', 'preamble.md', '.git',
     'coord/notes', 'coord/tasks', 'coord/charter.md', 'coord/prompts',
     'coord/prompt-journal', 'coord/node.json', 'coord/_meta', 'coord/Notes',
@@ -395,6 +396,30 @@ test('a failing cell-marker probe fails the scan as incomplete', (t) => {
     ? (() => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); })()
     : realLstat(path) } },
   () => expectMemoryError(() => collectMarkdownDocuments(root, ['coord']), 'incomplete_scan', { cause: true }));
+});
+
+test('a decisions-tree profile marker without charter.md is refused as ambiguous', (t) => {
+  const root = tmpRoot(t);
+  areaFiles(root, 'coord', {
+    'charter.md': charter(),
+    'decisions/team/notes/x.md': '# Team note\n',
+    'decisions/team/node.json': '{}',
+  });
+  expectMemoryError(() => collectMarkdownDocuments(root, ['coord']), 'conflict');
+  const direct = tmpRoot(t);
+  areaFiles(direct, 'coord', { 'charter.md': charter(), 'decisions/AGENT.KTAV': 'x' });
+  expectMemoryError(() => collectMarkdownDocuments(direct, ['coord']), 'conflict');
+  const notesTree = tmpRoot(t);
+  areaFiles(notesTree, 'coord', {
+    'charter.md': charter(),
+    'notes/sub/node.json': '{}',
+    'notes/sub/agent.ktav': 'x',
+    'notes/sub/a.md': '# A\n',
+  });
+  const documents = collectMarkdownDocuments(notesTree, ['coord']);
+  assert.deepEqual(documents.map((entry) => entry.path), [
+    '.agents/coord/charter.md', '.agents/coord/notes/sub/a.md',
+  ]);
 });
 
 test('the portable-memory seams are distinct mutable objects', () => {

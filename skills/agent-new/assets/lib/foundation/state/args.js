@@ -266,6 +266,7 @@ export const COMMAND_FLAGS = {
   // opaque page cursor a previous page returned. Schema-2 only (--output-format json-v2).
   events: ['limit', 'cursor'],
   migrate: ['check', 'rollback', 'portable'],
+  index: { sync: [], rebuild: [] },
   profile: {
     export: ['apply', 'confirm-root', 'dry-run'],
     restore: ['check', 'apply', 'confirm-root'],
