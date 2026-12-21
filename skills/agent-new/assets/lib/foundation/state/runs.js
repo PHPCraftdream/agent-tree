@@ -16,13 +16,29 @@ export function validRunId(id) { return typeof id === 'string' && RUN_ID.test(id
 
 export function runDescriptorPath(id) { return join(RUNS_DIR, `${id}.json`); }
 
+// Classified read: 'ok' | 'missing' | 'unreadable' | 'invalid' (never throws). The descriptor is a
+// cross-process handoff; a transient unreadable read must not seed a partial replacement, so update
+// callers fail closed on anything but 'ok' instead of writing over it.
+export function probeRunDescriptor(id) {
+  if (!validRunId(id)) return { status: 'missing', descriptor: null };
+  let d;
+  try {
+    d = readFileSync(runDescriptorPath(id), 'utf8');
+  } catch (error) {
+    return { status: error && error.code === 'ENOENT' ? 'missing' : 'unreadable', descriptor: null };
+  }
+  try {
+    const descriptor = JSON.parse(d);
+    return descriptor && typeof descriptor === 'object' && descriptor.run_id === id
+      ? { status: 'ok', descriptor }
+      : { status: 'invalid', descriptor: null };
+  } catch { return { status: 'invalid', descriptor: null }; }
+}
+
 // null for an unknown, unreadable or malformed run (never throws).
 export function readRunDescriptor(id) {
-  if (!validRunId(id)) return null;
-  try {
-    const d = JSON.parse(readFileSync(runDescriptorPath(id), 'utf8'));
-    return d && typeof d === 'object' && d.run_id === id ? d : null;
-  } catch { return null; }
+  const probe = probeRunDescriptor(id);
+  return probe.status === 'ok' ? probe.descriptor : null;
 }
 
 export function writeRunDescriptor(id, desc) {
@@ -30,8 +46,18 @@ export function writeRunDescriptor(id, desc) {
   writeJsonAtomic(runDescriptorPath(id), JSON.stringify(desc, null, 2) + '\n');
 }
 
-export function updateRunDescriptor(id, change) {
-  writeRunDescriptor(id, change(readRunDescriptor(id)));
+// Fail closed: updating without a verified current descriptor could overwrite a missing/unreadable/
+// invalid file (a transient read failure must not seed a partial replacement), so any status other
+// than 'ok' — or a state mismatch under expectedStates — throws without touching the file.
+export function updateRunDescriptor(id, change, { expectedStates = null } = {}) {
+  const probe = probeRunDescriptor(id);
+  if (probe.status !== 'ok') {
+    throw new Error(`Cannot update run descriptor "${id}": ${probe.status}`);
+  }
+  if (expectedStates !== null && !expectedStates.includes(probe.descriptor.state)) {
+    throw new Error(`Cannot update run descriptor "${id}" from state ${String(probe.descriptor.state)}`);
+  }
+  writeRunDescriptor(id, change(probe.descriptor));
 }
 
 export function removeRunDescriptor(id) {

@@ -4,7 +4,7 @@
 // through callBackendDeps like the agent-env tests.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { sandbox, useAgentsRoot } from '../../../helpers/lifecycle/fixture.js';
 
 const root = sandbox();
@@ -253,6 +253,110 @@ test('a child whose starter vanished (no descriptor) gives up with "no brief arr
   const e = exitOf(() => quiet(() => detach.runDetachedChild('605-1', { address: 'c-vanish', onAnswer() {} })));
   delete process.env[detach.DETACHED_MARKER];
   assert.match(e.message, /no brief arrived for detached run 605-1/);
+});
+
+// --- regression: starter never rewrites the child-owned descriptor ---------------------------
+
+function freezeClock() { const realNow = Date.now; let t = realNow(); Date.now = () => t; return { advance(ms) { t += ms; }, restore() { Date.now = realNow; } }; }
+
+test("the starter keeps the child's admitted pid; it never rewrites the child-owned descriptor after spawn", () => {
+  node('s-admitted-pid');
+  const seen = spawnWriting({ state: 'admitted', pid: 5050 });
+  const printed = quiet(() => detach.startDetachedRun({ address: 's-admitted-pid', session: 'main', parsedArgs: {}, dispatch: 'hi' }));
+  assert.equal(printed.length, 1);
+  const d = runs.readRunDescriptor(seen.runId);
+  assert.equal(d.state, 'go');
+  assert.equal(d.pid, 5050);
+});
+
+test('a child that fails before admission is refused with its error and the descriptor is removed', () => {
+  node('s-early-fail');
+  const seen = spawnWriting({ state: 'failed', pid: null, error: 'child failed before admission', exit: 5 });
+  const e = exitOf(() => detach.startDetachedRun({ address: 's-early-fail', session: 'main', parsedArgs: {}, dispatch: 'hi' }));
+  assert.equal(e.code, 5);
+  assert.equal(e.message, 'child failed before admission');
+  assert.equal(existsSync(runs.runDescriptorPath(seen.runId)), false);
+});
+
+test('the starter refuses go if the child stopped waiting (failed before brief) and does not overwrite the terminal state', () => {
+  node('s-go-lost');
+  const seen = spawnWriting({ state: 'admitted' });
+  let e;
+  const printed = quiet(() => { e = exitOf(() => detach.startDetachedRun({
+    address: 's-go-lost', session: 'main', parsedArgs: {},
+    dispatch: () => { runs.updateRunDescriptor(seen.runId, (d) => ({ ...d, state: 'failed', error: 'child ended', exit: 8 })); return 'hello'; },
+  })); });
+  assert.deepEqual(printed, []);
+  assert.equal(e.code, 4);
+  assert.match(e.message, /no longer waiting for its brief/);
+  const d = runs.readRunDescriptor(seen.runId);
+  assert.equal(d.state, 'failed');
+  assert.equal(d.error, 'child ended');
+  assert.equal(d.exit, 8);
+});
+
+test('a dispatch failure stays primary when the descriptor cannot be marked abort', () => {
+  node('s-abort-lost');
+  const seen = spawnWriting({ state: 'admitted' });
+  let e;
+  const printed = quiet(() => { e = exitOf(() => detach.startDetachedRun({
+    address: 's-abort-lost', session: 'main', parsedArgs: {},
+    dispatch: () => { runs.removeRunDescriptor(seen.runId); throw new state.EngineDie('brief failed', 5); },
+  })); });
+  assert.deepEqual(printed, []);
+  assert.equal(e.code, 5);
+  assert.equal(e.message, 'brief failed');
+  assert.equal(existsSync(runs.runDescriptorPath(seen.runId)), false, 'the abort update must not recreate the descriptor');
+});
+
+test('awaitDispatch polls a valid admitted descriptor until the deadline', () => {
+  node('c-wait-deadline');
+  childRun('606-1', 'c-wait-deadline');
+  const calls = fakeBackend(OK);
+  const realWait = process.env.AT_DETACH_WAIT_MS;
+  process.env.AT_DETACH_WAIT_MS = '50';
+  const clock = freezeClock();
+  detach.detachDeps.sleep = () => clock.advance(60);
+  let e;
+  try {
+    const printed = quiet(() => { e = exitOf(() => detach.runDetachedChild('606-1', { address: 'c-wait-deadline', onAnswer() {} })); });
+    assert.equal(printed.length, 0);
+  } finally {
+    detach.detachDeps.sleep = realSleep;
+    if (realWait === undefined) delete process.env.AT_DETACH_WAIT_MS; else process.env.AT_DETACH_WAIT_MS = realWait;
+    delete process.env[detach.DETACHED_MARKER];
+    clock.restore();
+  }
+  assert.ok(e);
+  assert.match(e.message, /no brief arrived/);
+  assert.match(e.message, /state stayed "admitted"/);
+  assert.equal(calls.length, 0, 'no backend call was made');
+  assert.equal(runs.readRunDescriptor('606-1').state, 'failed');
+  assert.equal(runs.readRunDescriptor('606-1').exit, 1);
+});
+
+test('awaitDispatch does not treat an invalid/corrupt descriptor as a vanished starter; it reaches the deadline', () => {
+  node('c-wait-corrupt');
+  childRun('607-1', 'c-wait-corrupt');
+  const calls = fakeBackend(OK);
+  const corruptPath = runs.runDescriptorPath('607-1');
+  const realWait = process.env.AT_DETACH_WAIT_MS;
+  process.env.AT_DETACH_WAIT_MS = '50';
+  const clock = freezeClock();
+  detach.detachDeps.sleep = () => { writeFileSync(corruptPath, '{corrupt'); clock.advance(60); };
+  let e;
+  try {
+    const printed = quiet(() => { e = exitOf(() => detach.runDetachedChild('607-1', { address: 'c-wait-corrupt', onAnswer() {} })); });
+    assert.equal(printed.length, 0);
+  } finally {
+    detach.detachDeps.sleep = realSleep;
+    if (realWait === undefined) delete process.env.AT_DETACH_WAIT_MS; else process.env.AT_DETACH_WAIT_MS = realWait;
+    delete process.env[detach.DETACHED_MARKER];
+    clock.restore();
+  }
+  assert.ok(e);
+  assert.match(e.message, /descriptor could not be read \(invalid\)/);
+  assert.equal(calls.length, 0, 'no backend call was made');
 });
 
 test('--detach is a bare switch: absent is false, a value is a usage error', () => {

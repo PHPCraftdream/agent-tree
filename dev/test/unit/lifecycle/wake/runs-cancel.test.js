@@ -387,3 +387,69 @@ test('ledger: runs <address> and its JSON show cancelled, not UNKNOWN', () => {
     state.args._ = [];
   }
 });
+
+// The fail-closed descriptor probe/update contract in foundation/state/runs.js: every non-'ok'
+// probe status refuses an update without touching the file, and the write happens only after the
+// change callback returns. Unique ids ('777-…') so nothing else in this file touches these files.
+test('probe/update: every non-ok classification fails closed and a valid probe covers the happy paths', () => {
+  mkdirSync(runs.RUNS_DIR, { recursive: true });
+
+  // A malformed id classifies as missing without touching the filesystem.
+  assert.deepEqual(runs.probeRunDescriptor('not-an-id'), { status: 'missing', descriptor: null });
+
+  // A well-formed id with no file: missing, and update refuses without creating the file.
+  const absent = '777-1';
+  assert.deepEqual(runs.probeRunDescriptor(absent), { status: 'missing', descriptor: null });
+  assert.throws(() => runs.updateRunDescriptor(absent, () => ({})), /Cannot update run descriptor .*: missing/);
+  assert.equal(existsSync(runs.runDescriptorPath(absent)), false);
+
+  // Invalid JSON at the descriptor path: invalid, update refuses, bytes unchanged.
+  const corrupt = '777-2';
+  writeFileSync(runs.runDescriptorPath(corrupt), 'not json\n');
+  assert.deepEqual(runs.probeRunDescriptor(corrupt), { status: 'invalid', descriptor: null });
+  const corruptBytes = readFileSync(runs.runDescriptorPath(corrupt));
+  assert.throws(() => runs.updateRunDescriptor(corrupt, () => ({})), /invalid/);
+  assert.deepEqual(readFileSync(runs.runDescriptorPath(corrupt)), corruptBytes);
+
+  // JSON whose run_id belongs to another run: invalid too, probe and refusal alike.
+  const foreign = '777-3';
+  writeFileSync(runs.runDescriptorPath(foreign), JSON.stringify({ run_id: 'other' }) + '\n');
+  assert.deepEqual(runs.probeRunDescriptor(foreign), { status: 'invalid', descriptor: null });
+  const foreignBytes = readFileSync(runs.runDescriptorPath(foreign));
+  assert.throws(() => runs.updateRunDescriptor(foreign, () => ({})), /invalid/);
+  assert.deepEqual(readFileSync(runs.runDescriptorPath(foreign)), foreignBytes);
+
+  // A directory where the file should be: unreadable, update refuses, the directory remains.
+  const unreadable = '777-4';
+  mkdirSync(runs.runDescriptorPath(unreadable), { recursive: true });
+  assert.deepEqual(runs.probeRunDescriptor(unreadable), { status: 'unreadable', descriptor: null });
+  assert.throws(() => runs.updateRunDescriptor(unreadable, () => ({})), /unreadable/);
+  assert.equal(existsSync(runs.runDescriptorPath(unreadable)), true);
+
+  // A valid descriptor: ok with exactly what was written; expectedStates gate the transition.
+  const good = '777-5';
+  const desc = { run_id: good, state: 'starting' };
+  runs.writeRunDescriptor(good, desc);
+  const probe = runs.probeRunDescriptor(good);
+  assert.equal(probe.status, 'ok');
+  assert.deepEqual(probe.descriptor, desc);
+  assert.throws(
+    () => runs.updateRunDescriptor(good, () => ({ ...desc, state: 'admitted' }), { expectedStates: ['admitted'] }),
+    /from state starting/,
+  );
+  assert.equal(runs.readRunDescriptor(good).state, 'starting', 'a failed gate writes nothing');
+  runs.updateRunDescriptor(good, (x) => ({ ...x, state: 'admitted' }), { expectedStates: ['starting'] });
+  assert.equal(runs.readRunDescriptor(good).state, 'admitted');
+  runs.updateRunDescriptor(good, (x) => ({ ...x, exit: 0 }));
+  assert.equal(runs.readRunDescriptor(good).exit, 0);
+
+  // A change callback that throws must leave the descriptor unchanged: the write happens only
+  // after change returns.
+  const throwing = '777-6';
+  runs.writeRunDescriptor(throwing, { run_id: throwing, state: 'starting' });
+  assert.throws(
+    () => runs.updateRunDescriptor(throwing, () => { throw new Error('change failed'); }),
+    /change failed/,
+  );
+  assert.equal(runs.readRunDescriptor(throwing).state, 'starting');
+});
