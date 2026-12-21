@@ -2,7 +2,8 @@
 import { lstatSync, mkdirSync, readFileSync, writeFileSync, linkSync, unlinkSync, readdirSync } from 'node:fs';
 import { join, resolve, dirname, parse } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { args, die, assertValidAddress, existingAddressCollision } from '../foundation/state.js';
+import { args, die, assertValidAddress, existingAddressCollision, TREE_KTAV_FORMAT } from '../foundation/state.js';
+import { readKtavTreeAt } from '../../settings/store.js';
 import {
   NODE_PROFILE_SCHEMA_VERSION, LEGACY_NODE_PROFILE_SCHEMA_VERSION, PROFILE_ID_PATTERN,
   portableFieldsFor, readPortableProfile,
@@ -315,11 +316,20 @@ function inspect(root) {
   if (metaStat?.isSymbolicLink()) die(`Refused linked tree path: ${metaRoot}`, 1);
   if (metaStat && !metaStat.isDirectory()) die(`Refused non-directory tree path: ${metaRoot}`, 1);
   const configPath = join(metaRoot, 'config.json');
+  // Ktav trees are validated by the settings store (fence, local.ktav,
+  // symlinks); legacy trees are read directly and restricted to formats 5/6.
+  const ktavTree = readKtavTreeAt(root, { formatOnly: true });
   let config = null;
-  if (safeRegularFile(configPath)) {
+  let sourceFormat = null;
+  if (ktavTree) {
+    if (ktavTree.format !== TREE_KTAV_FORMAT) die(`Profile export supports source formats 5, 6 and ${TREE_KTAV_FORMAT} only; found ${ktavTree.format}.`, 1);
+    readKtavTreeAt(root); // Full validation of the settings pair before reading passports.
+    sourceFormat = ktavTree.format;
+  } else if (safeRegularFile(configPath)) {
     try { config = JSON.parse(readFileSync(configPath, 'utf8')); }
     catch { return die(`Unparseable tree config at ${configPath}; no files changed.`, 1); }
-    if (![5, 6].includes(config?.format_version)) die(`profile export supports source formats 5 and 6 only; found ${JSON.stringify(config?.format_version)}.`, 1);
+    if (![5, 6].includes(config?.format_version)) die(`Profile export supports source formats 5, 6 and ${TREE_KTAV_FORMAT} only; found ${JSON.stringify(config?.format_version)}.`, 1);
+    sourceFormat = config.format_version;
   }
   const rows = [];
   for (const address of walkPassportPaths(metaRoot)) {
@@ -396,7 +406,7 @@ function inspect(root) {
     }
   };
   visitCells(root);
-  return { config, sourceFormat: config?.format_version ?? null, rows: rows.sort((left, right) => left.address.localeCompare(right.address)) };
+  return { config, sourceFormat, rows: rows.sort((left, right) => left.address.localeCompare(right.address)) };
 }
 
 export function cmdProfile({ parsedArgs = args, output = (value) => console.log(value), publishLink = linkSync } = {}) {

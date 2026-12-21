@@ -427,13 +427,16 @@ export function birthNode(spec) {
       } catch (rollbackError) { error.rollbackError = rollbackError; }
       throw error;
     }
+    // Stamp the Ktav settings layout BEFORE the cell git init: the birth
+    // commit's ensureProjectGitignore must observe the new tree (fence kept
+    // tracked, local.ktav ignored) from the very first commit.
+    if (firstNodeOfTree) stampFirstBirth(address);
     birthInitCellGit(address, { isBirth: true });
     // passport.json now IS the durable existence record — the
     // reservation marker's job is done; releasing it here (not just in
     // the finally below) lets a retry see the address as free the
     // moment birth succeeds.
     releaseAddressReservation(address, reservationToken);
-    if (firstNodeOfTree) stampFirstBirth(address);
   } finally {
     // Every path out of here — budget refusal, a die() turned throw, or
     // success — releases the session lock and the address reservation.

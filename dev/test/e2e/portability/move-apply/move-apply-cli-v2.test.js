@@ -20,11 +20,15 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { sandbox, useAgentsRoot, assetsRoot } from '../../../helpers/lifecycle/fixture.js';
+import { sandbox, useAgentsRoot, assetsRoot, writeKtavTreeConfig } from '../../../helpers/lifecycle/fixture.js';
 
 const agentsRoot = sandbox('agent-tree-move-apply-cli-v2-');
 useAgentsRoot(agentsRoot);
 process.argv.push('--cwd', agentsRoot);
+const state = await import('../../../../../skills/agent-new/assets/lib/foundation/state.js');
+const meta = await import('../../../../../skills/agent-new/assets/lib/coordination/meta.js');
+const outcome = await import('../../../../../skills/agent-new/assets/lib/foundation/backend-call/outcome.js');
+const apply = await import('../../../../../skills/agent-new/assets/lib/views/cold/move-apply.js');
 
 const PRIVATE_KEYS = ['was', 'old_parent', 'old_parent_children_removed', 'cross_before',
   'target_children_before'];
@@ -62,9 +66,8 @@ function makeTree({ occupied = false } = {}) {
       `${JSON.stringify({ schema_version: 1, id: meta.node_id, state: 'active' }, null, 2)}\n`);
     return meta;
   };
-  mkdirSync(join(root, '_meta'), { recursive: true });
-  writeFileSync(join(root, '_meta', 'config.json'), `${JSON.stringify({ format_version: 6,
-    depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' }, null, 2)}\n`);
+  // New-format settings layout: portable config.ktav + the tracked format fence.
+  writeKtavTreeConfig(root, { portable: { depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' } });
   const mover = node('mover', { children: ['kid-one'] });
   node('mover/kid-one');
   node('target-home');
@@ -200,4 +203,55 @@ test('json-v2 rollback REFUSAL (completed run): move_rollback_completed_refused,
   // hygiene: the fixture tree is disposable, nothing was left behind in the sandbox root
   assert.ok(readFileSync(join(root, '_meta', 'moves', applied.ids.move_run_id, 'journal.jsonl'),
     'utf8').includes('"complete"'));
+});
+
+test('in-process: a short relative child whose expanded address is moved is journalled as evidence_note only', () => {
+  rmSync(agentsRoot, { recursive: true, force: true });
+  meta.writeConfig({ depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' });
+  let nodeCounter = 0;
+  const id = () => `5c300000-0000-4000-8000-${String(++nodeCounter).padStart(12, '0')}`;
+  const createNode = (address, children = []) => {
+    const slash = address.lastIndexOf('/');
+    const nodeId = id();
+    meta.writeMeta(address, {
+      address, role: `role-${address}`, parent: slash < 0 ? null : address.slice(0, slash),
+      children, contacts: [], limits: {}, pending_requests: [], state: 'live',
+      born: '2026-12-15T00:00:00.000Z', node_id: nodeId,
+      ledger: { calls: 0, cost_usd: 0, unknown_cost_calls: 0, failed_calls: 0 }, sessions: {},
+    });
+    mkdirSync(join(agentsRoot, ...address.split('/')), { recursive: true });
+    writeFileSync(join(agentsRoot, ...address.split('/'), 'node.json'),
+      `${JSON.stringify({ schema_version: 1, id: nodeId, state: 'active' }, null, 2)}\n`);
+  };
+  createNode('base', ['mover', 'mover/kid-one']);
+  createNode('base/mover', ['kid-one']);
+  createNode('base/mover/kid-one');
+  createNode('target-home');
+  const prevArgs = state.args._, prevJson = state.args.json, prevResume = state.args.resume;
+  const events = [], lines = [];
+  const restore = outcome.setOutcomeObserver((e) => events.push(e));
+  const realLog = console.log; console.log = (...p) => lines.push(p.join(' '));
+  state.args._ = ['apply', 'base/mover', 'target-home'];
+  delete state.args.resume; delete state.args.json;
+  let error = null, machine = null;
+  try {
+    apply.cmdMoveApply({ caller: null });
+  } catch (caught) { error = caught; } finally {
+    console.log = realLog; restore(); state.args._ = prevArgs;
+    if (prevJson === undefined) delete state.args.json; else state.args.json = prevJson;
+    if (prevResume === undefined) delete state.args.resume; else state.args.resume = prevResume;
+  }
+  machine = events.find((e) => e.type === 'machine_outcome')?.document ?? null;
+  assert.equal(error, null, `${error?.message}`);
+  assert.equal(machine.reason_code, 'move_apply_ok');
+  const runId = machine.ids.move_run_id;
+  const rows = readFileSync(join(agentsRoot, '_meta', 'moves', runId, 'journal.jsonl'), 'utf8')
+    .trim().split('\n').map((line) => JSON.parse(line));
+  const notes = rows.filter((r) => r.step === 'evidence_note' && r.address === 'base');
+  assert.equal(notes.length, 1, 'exactly one evidence_note for base');
+  assert.deepEqual([notes[0].status, notes[0].ref], ['done', 'base/mover/kid-one']);
+  assert.equal(rows.some((r) => r.step === 'cross_child' && r.address === 'base'), false,
+    'the relative child string is never rewritten, no cross_child for base');
+  assert.deepEqual(meta.readMeta('base').children, ['mover/kid-one'],
+    'old_parent_children removed the short name; the relative string stays as-is');
 });

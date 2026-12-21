@@ -49,7 +49,7 @@ function createNode(address, { children = [], contacts = [] } = {}) {
 }
 function setupTree() {
   rmSync(agentsRoot, { recursive: true, force: true });
-  meta.writeConfig({ format_version: 6, depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' });
+  meta.writeConfig({ depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' });
   createNode(SRC, { children: ['kid-one'] });
   createNode(K1, { children: ['kid-two'] });
   createNode(K2);
@@ -371,7 +371,7 @@ test('rollback: the removed name already present again is journalled already_pre
   const BASE = 'base';
   const S = `${BASE}/mover`; // a REAL old parent: a root src has none
   rmSync(agentsRoot, { recursive: true, force: true });
-  meta.writeConfig({ format_version: 6, depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' });
+  meta.writeConfig({ depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' });
   createNode(BASE, { children: ['mover'] });
   createNode(S, { children: ['kid-one'] });
   createNode(`${S}/kid-one`);

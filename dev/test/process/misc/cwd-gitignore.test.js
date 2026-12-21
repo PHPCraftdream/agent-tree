@@ -79,10 +79,15 @@ describe('agent-tree runtime: --cwd resolution, gitignore, reserved root names',
       assert.ok(globAgentsRoot.endsWith('/.agents'), `agentsRootAbs must end with /.agents, got: ${globAgentsRoot}`);
 
       // Generated project .gitignore: real dotted patterns, no missing-dot pattern.
+      // Format 7: the tracked/ignored split is `_meta/*` + `!_meta/config.json`
+      // (the fence stays committable; the private layer does not).
       const gi = readFileSync(join(sb.dir, '.gitignore'), 'utf8');
       assert.ok(gi.includes('.agents/**/.git/'), `.gitignore must contain the dotted .git pattern:\n${gi}`);
+      assert.ok(gi.includes('.agents/_meta/*'), `.gitignore must contain the dotted _meta glob:\n${gi}`);
+      assert.ok(gi.includes('!.agents/_meta/config.json'), `.gitignore must keep the fence committable:\n${gi}`);
       assert.ok(gi.includes('.agents/_meta/**/locks/'), `.gitignore must contain the dotted locks pattern:\n${gi}`);
       assert.doesNotMatch(gi, /^agents\//m, '.gitignore must NOT contain the missing-dot "agents/" pattern');
+      assert.doesNotMatch(gi, /^\.agents\/_meta\/$/m, 'a format-7 tree must NOT ignore the whole _meta directory');
 
       // End-to-end: git itself must ignore the nested cell repo via the pattern.
       assert.equal(spawnSync('git', ['init'], { cwd: sb.dir, windowsHide: true }).status, 0);
@@ -91,6 +96,15 @@ describe('agent-tree runtime: --cwd resolution, gitignore, reserved root names',
       mkdirSync(join(sb.dir, '.agents', 'a', '.git'), { recursive: true });
       const chk = spawnSync('git', ['check-ignore', '.agents/a/.git'], { cwd: sb.dir, encoding: 'utf8', windowsHide: true });
       assert.equal(chk.status, 0, `git check-ignore .agents/a/.git failed: ${chk.stderr}`);
+      // The tracked/ignored split, proven through git: the private local layer is ignored,
+      // the format fence is not.
+      mkdirSync(join(sb.dir, '.agents', '_meta'), { recursive: true });
+      writeFileSync(join(sb.dir, '.agents', '_meta', 'local.ktav'), 'prompt_retention: local\n');
+      writeFileSync(join(sb.dir, '.agents', '_meta', 'config.json'), '{"format_version":7}\n');
+      assert.equal(spawnSync('git', ['check-ignore', '.agents/_meta/local.ktav'], { cwd: sb.dir, encoding: 'utf8', windowsHide: true }).status, 0,
+        'the private local.ktav must be ignored');
+      assert.equal(spawnSync('git', ['check-ignore', '.agents/_meta/config.json'], { cwd: sb.dir, encoding: 'utf8', windowsHide: true }).status, 1,
+        'the tracked format fence must NOT be ignored');
     } finally {
       sb.cleanup();
     }
@@ -99,7 +113,7 @@ describe('agent-tree runtime: --cwd resolution, gitignore, reserved root names',
   it('reserved root-level service names are refused as addresses', () => {
     const sb = makeSandbox();
     try {
-      for (const name of ['config.json', 'cost-journal.jsonl', 'root_orphan_ledger.json', 'preamble.md']) {
+      for (const name of ['config.json', 'config.ktav', 'local.ktav', 'cost-journal.jsonl', 'root_orphan_ledger.json', 'preamble.md']) {
         const r = runEngine(sb.dir, ['new', name, '--role', 'r'], { stdin: 'brief' });
         assert.equal(r.status, 1, `${name}: expected exit 1, got ${r.status}; stderr: ${plain(r.stderr)}`);
         assert.match(plain(r.stderr), /reserved/, `${name}: stderr must say "reserved"`);
@@ -114,6 +128,11 @@ describe('agent-tree runtime: --cwd resolution, gitignore, reserved root names',
       const ok = runEngine(sb.dir, ['new', 'x/config.json', '--role', 'r'], { stdin: 'brief' });
       assert.equal(ok.status, 0, plain(ok.stderr));
       assert.ok(existsSync(join(sb.agentsRoot, 'x', 'config.json')), 'nested cell directory x/config.json must exist');
+      // The new Ktav reserved child name is refused as a cell address, before any call.
+      const ktavRefused = runEngine(sb.dir, ['new', 'x/agent.ktav', '--role', 'r'], { stdin: 'brief' });
+      assert.equal(ktavRefused.status, 1, plain(ktavRefused.stderr));
+      assert.match(plain(ktavRefused.stderr), /reserved/i);
+      assert.equal(existsSync(join(sb.agentsRoot, '_meta', 'x', 'agent.ktav', 'passport.json')), false);
     } finally {
       sb.cleanup();
     }

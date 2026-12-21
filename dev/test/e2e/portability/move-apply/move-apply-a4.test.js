@@ -52,7 +52,7 @@ function createNode(address, { children = [], contacts = [], sessions = {}, pare
     `${JSON.stringify({ schema_version: 1, id: meta.readMeta(address).node_id, state: 'active' }, null, 2)}\n`);
 }
 function writeConfig() {
-  meta.writeConfig({ format_version: 6, depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' });
+  meta.writeConfig({ depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' });
 }
 function setupTree() {
   rmSync(agentsRoot, { recursive: true, force: true });

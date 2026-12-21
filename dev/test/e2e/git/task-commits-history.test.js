@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createScriptedGit, captureNotes, PUB } from '../../fixtures/task-commits-helpers.js';
+import { writeKtavTreeConfig } from '../../helpers/lifecycle/fixture.js';
 
 const base = mkdtempSync(join(tmpdir(), 'agent-tree-task-history-'));
 const proj = join(base, 'project');
@@ -31,8 +32,7 @@ const trackingStore = () => JSON.parse(readFileSync(join(agents, '_meta', ADDR, 
 const pendingStore = () => JSON.parse(readFileSync(join(agents, '_meta', ADDR, 'pending-task-commits.json'), 'utf8'));
 
 function setMode(mode) {
-  mkdirSync(join(agents, '_meta'), { recursive: true });
-  writeFileSync(join(agents, '_meta', 'config.json'), JSON.stringify({ cell_commits: mode }) + '\n');
+  writeKtavTreeConfig(agents, { portable: { cell_commits: mode } });
 }
 
 // A fresh project repository per mode: owner commit only.

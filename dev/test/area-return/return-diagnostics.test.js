@@ -470,7 +470,7 @@ test('a refused parent commit is a typed conflict and resume retries it', () => 
 
 test('cell_commits current drives the real commitCell with the scripted git runner', () => {
   freshTree();
-  meta.writeConfig({ format_version: 6, depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'current' });
+  meta.writeConfig({ depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'current' });
   mkdirSync(join(agentsRoot, '.git'), { recursive: true });
   const id = nextOperationId();
   apply.prepareReturn({ caller: { agent: CHILD }, operation: id, address: CHILD, notes: ['topic.md'], topic: 'T' });

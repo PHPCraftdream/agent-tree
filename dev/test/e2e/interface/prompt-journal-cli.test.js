@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { sandbox, assetsRoot } from '../../helpers/lifecycle/fixture.js';
@@ -211,24 +211,31 @@ test('prompt journal through the real entry: chain copies, kinds, failed call, f
   assert.equal(legacyOff.depth_max, 6, 'legacy alias leaves unrelated settings unchanged');
 });
 
-test('invalid prompt retention CLI value is rejected without changing config', () => {
+test('invalid prompt retention CLI value is rejected without changing any settings file', () => {
   const { run, agents } = setup();
   must(run(['new', 'root', '--role', 'lead', '--backend', 'stub']));
-  const configPath = join(agents, '_meta', 'config.json');
-  const before = readFileSync(configPath, 'utf8');
+  // The format-7 layout: portable config.ktav, private local.ktav, tracked fence.
+  const settingsPaths = ['config.ktav', join('_meta', 'local.ktav'), join('_meta', 'config.json')]
+    .map((p) => join(agents, p));
+  const before = settingsPaths.map((p) => (existsSync(p) ? readFileSync(p, 'utf8') : null));
   const invalid = run(['config', 'set', '--prompt-retention', 'sometimes']);
   assert.equal(invalid.status, 1);
   assert.match(invalid.stderr, /--prompt-retention takes local, off or tracked/);
-  assert.equal(readFileSync(configPath, 'utf8'), before, 'invalid value does not write config');
+  assert.deepEqual(settingsPaths.map((p) => (existsSync(p) ? readFileSync(p, 'utf8') : null)), before,
+    'invalid value does not write any settings file');
 });
 
-test('existing config without prompt retention defaults and warns to local in memory', () => {
+test('a legacy config without prompt retention warns and stays read-only until migrate persists the Ktav layout', () => {
   const { run, agents } = setup();
   must(run(['new', 'root', '--role', 'lead', '--backend', 'stub']));
   const configPath = join(agents, '_meta', 'config.json');
-  const stored = JSON.parse(readFileSync(configPath, 'utf8'));
-  delete stored.prompt_retention;
-  writeFileSync(configPath, `${JSON.stringify(stored, null, 2)}\n`);
+  const localKtav = join(agents, '_meta', 'local.ktav');
+  // Demote the born format-7 tree to the legacy layout: fence carries the format,
+  // the Ktav layers are gone.
+  rmSync(join(agents, 'config.ktav'), { force: true });
+  rmSync(localKtav, { force: true });
+  rmSync(join(agents, '_meta', 'settings-migration'), { recursive: true, force: true });
+  writeFileSync(configPath, `${JSON.stringify({ format_version: 6, depth_max: 4 }, null, 2)}\n`);
   const beforeRead = readFileSync(configPath, 'utf8');
 
   const read = must(run(['config', 'get']));
@@ -236,9 +243,16 @@ test('existing config without prompt retention defaults and warns to local in me
   assert.match(read.stderr, /existing config has no prompt_retention setting; using private local retention/);
   assert.equal(readFileSync(configPath, 'utf8'), beforeRead, 'read maps the legacy shape in memory only');
 
-  must(run(['config', 'set', '--depth-max', '5']));
-  assert.equal(JSON.parse(readFileSync(configPath, 'utf8')).prompt_retention, 'local',
-    'a subsequent explicit config set persists the normalized setting');
+  // migrate splits the legacy config into the Ktav layout; local stays the default,
+  // without persisting it.
+  must(run(['migrate']));
+  const migrated = must(run(['config', 'get']));
+  assert.equal(JSON.parse(migrated.stdout).prompt_retention, 'local');
+  assert.doesNotMatch(migrated.stderr, /existing config has no prompt_retention/);
+
+  must(run(['config', 'set', '--prompt-journal', 'off']));
+  assert.equal(existsSync(localKtav), true, 'an explicit set persists the private local layer');
+  assert.equal(JSON.parse(must(run(['config', 'get'])).stdout).prompt_retention, 'off');
 });
 
 test('subtree knowledge reads legacy cell-local prompts alongside private copies without changing legacy files', () => {

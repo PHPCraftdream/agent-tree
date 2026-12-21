@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { createScriptedGit, captureIo, PUB } from '../../fixtures/task-commits-helpers.js';
+import { writeKtavTreeConfig } from '../../helpers/lifecycle/fixture.js';
 
 const base = mkdtempSync(join(tmpdir(), 'agent-tree-task-cmd-'));
 const proj = join(base, 'project');
@@ -61,8 +62,7 @@ function passport(addr = ADDR) {
   }) + '\n');
 }
 function setMode(mode) {
-  mkdirSync(join(agents, '_meta'), { recursive: true });
-  writeFileSync(join(agents, '_meta', 'config.json'), JSON.stringify({ cell_commits: mode }) + '\n');
+  writeKtavTreeConfig(agents, { portable: { cell_commits: mode } });
 }
 function setCmd(positional, flags = {}, argvExtra = []) {
   for (const key of Object.keys(state.args)) {

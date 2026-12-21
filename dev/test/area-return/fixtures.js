@@ -96,7 +96,7 @@ export function writeNote(sender, path, content) {
 // and the seed notes the return scenarios read.
 export function freshTree() {
   rmSync(state.AGENTS_ROOT, { recursive: true, force: true });
-  meta.writeConfig({ format_version: 6, depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' });
+  meta.writeConfig({ depth_max: 4, fanout_max: 6, budget_usd: null, cell_commits: 'off' });
   createNode(LEAD, { children: ['specialist'] });
   createNode(CHILD);
   createNode(OTHER);

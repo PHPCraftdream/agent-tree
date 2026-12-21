@@ -17,6 +17,12 @@ export const projectDir = args.cwd ? pathResolve(String(args.cwd)) : process.cwd
 export const AGENTS_ROOT = args['agents-root'] ? pathResolve(String(args['agents-root'])) : join(projectDir, '.agents');
 export const META_ROOT = join(AGENTS_ROOT, '_meta');
 export const CONFIG_PATH = join(META_ROOT, 'config.json');
+// Format 7 settings layout: portable tracked config.ktav at the root, private
+// (ignored) local.ktav under _meta, and _meta/settings-migration/ for the
+// reversible migration record + original-config snapshot.
+export const CONFIG_KTAV_PATH = join(AGENTS_ROOT, 'config.ktav');
+export const LOCAL_KTAV_PATH = join(META_ROOT, 'local.ktav');
+export const SETTINGS_MIGRATION_DIR = join(META_ROOT, 'settings-migration');
 
 export function toGlobPath(p) { return p.replace(/\\/g, '/'); }
 export const AGENTS_ROOT_GLOB = toGlobPath(AGENTS_ROOT);
@@ -83,7 +89,7 @@ export function isSafeShortName(value) {
 // EEXIST/ENOTDIR mid-birth, after money was spent. Deeper segments
 // (x/config.json) are just directories under _meta/x/ and never collide —
 // first-segment-only check.
-export const ROOT_RESERVED_META_NAMES = new Set(['config.json', 'cost-journal.jsonl', 'root_orphan_ledger.json', 'preamble.md']);
+export const ROOT_RESERVED_META_NAMES = new Set(['config.json', 'config.ktav', 'local.ktav', 'cost-journal.jsonl', 'root_orphan_ledger.json', 'preamble.md']);
 // The events journal and its cursor-signing key (#41) are engine service files
 // too, but they are NEW reservations: pre-#41 trees could legitimately hold a
 // root cell named `events.jsonl`/`events-key.json` (or a Windows-folded
@@ -274,7 +280,7 @@ export function restoreBackendMalformedFlag(flag) {
 // separately by assertValidBirthAddress (root .git would be ignored as Git
 // metadata; a root service file would collide with .agents/_meta/).
 export const CHILD_RESERVED_PATHS = Object.freeze([
-  'charter.md', 'notes', 'tasks', 'prompts', 'preamble.md', 'node.json', '.git', '.gitignore', 'prompt-journal',
+  'charter.md', 'notes', 'tasks', 'prompts', 'preamble.md', 'node.json', '.git', '.gitignore', 'prompt-journal', 'agent.ktav',
 ]);
 function foldPathName(value) {
   return String(value).normalize('NFC').replace(/[. ]+$/g, '').toLowerCase();

@@ -1,19 +1,29 @@
-// On-disk format of the agent tree: integer `format_version` in _meta/config.json.
-// A config without the field is format 0 (trees made before versioning).
-// ENGINE_FORMAT_VERSION is the format this engine writes and understands.
-import { existsSync, readFileSync, unlinkSync } from 'node:fs';
+// On-disk format of the agent tree: integer `format_version`. Format 6 and
+// below keep it in _meta/config.json; format 7 (TREE_KTAV_FORMAT) moves tree
+// settings to Ktav (config.ktav + private _meta/local.ktav) and leaves ONLY a
+// format fence in _meta/config.json. ENGINE_FORMAT_VERSION is the format this
+// engine writes and understands.
+import { existsSync, lstatSync, readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { CONFIG_PATH, metaDir, die } from '../foundation/state.js';
-import { walkMeta, writeConfig } from './meta.js';
+import {
+  CONFIG_PATH, CONFIG_KTAV_PATH, LOCAL_KTAV_PATH, AGENTS_ROOT, TREE_KTAV_FORMAT, metaDir, die,
+} from '../foundation/state.js';
+import { walkMeta, writeLegacyConfig } from './meta.js';
 import { withConfigMutex } from './locks-core.js';
 import { migrateNestedCellRepos } from '../foundation/git/legacy.js';
+import { readKtavTreeAt } from '../../settings/store.js';
+import { applySettingsMigration } from '../../settings/migrate.js';
 
-export const ENGINE_FORMAT_VERSION = 6;
+export const ENGINE_FORMAT_VERSION = TREE_KTAV_FORMAT;
 
 // The raw file as stored. CONFIG_DEFAULTS is NOT merged here: a missing
 // format_version must stay missing, or every old tree would read as current.
 export function readRawConfig() {
-  if (!existsSync(CONFIG_PATH)) return null;
+  const stat = lstatSync(CONFIG_PATH, { throwIfNoEntry: false });
+  if (!stat) return null;
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    die(`Refused: ${CONFIG_PATH} is a symbolic link or not a regular file; refusing to read it.`, 1);
+  }
   let parsed;
   try {
     parsed = JSON.parse(readFileSync(CONFIG_PATH, 'utf8'));
@@ -28,10 +38,17 @@ export function readRawConfig() {
 }
 
 export function readTreeFormat() {
+  // Format 7+ trees announce themselves through the Ktav layout, not the
+  // legacy file: read it first so a migrated tree never falls back.
+  const ktav = readKtavTreeAt(AGENTS_ROOT, { formatOnly: true });
+  if (ktav) return ktav.format;
   const raw = readRawConfig();
   if (!raw || raw.format_version === undefined) return 0;
   if (!Number.isInteger(raw.format_version) || raw.format_version < 0) {
     return die(`format_version in ${CONFIG_PATH} must be a non-negative integer, found ${JSON.stringify(raw.format_version)}.`, 1);
+  }
+  if (raw.format_version === TREE_KTAV_FORMAT) {
+    die(`Refused: ${CONFIG_PATH} is a format ${TREE_KTAV_FORMAT} fence but ${CONFIG_KTAV_PATH} is missing; refusing to fall back to defaults.`, 1);
   }
   return raw.format_version;
 }
@@ -78,6 +95,11 @@ export const MIGRATION_STEPS = [
   // tracked writes; stamping 6 makes that engine refuse the tree. Preserve config,
   // prompt files and history exactly; the step only advances the format stamp.
   { from: 5, to: 6, name: 'use prompt_retention semantics; no data rewritten; stamp format_version 6', run: () => {} },
+  // Format 7: tree settings move to Ktav — portable config.ktav, private
+  // (ignored) _meta/local.ktav, and a tracked _meta/config.json fence that
+  // carries ONLY the format. No private settings are published; the step is
+  // resumable and reversible via its own record in _meta/settings-migration/.
+  { from: 6, to: 7, name: 'move tree settings to Ktav config.ktav and private _meta/local.ktav with a tracked format fence; no private settings published', run: (_addresses, options) => applySettingsMigration(options), stamp: false },
 ];
 
 export function migrationPlan(from, to = ENGINE_FORMAT_VERSION) {
@@ -93,9 +115,12 @@ export function migrationPlan(from, to = ENGINE_FORMAT_VERSION) {
 
 // Runs one step, then stamps its target format. The stamp is the last write of
 // the step, so a stamped format always means its step completed.
-export function runMigrationStep(step, addresses) {
-  step.run(addresses);
-  writeConfig({ ...(readRawConfig() ?? {}), format_version: step.to });
+export function runMigrationStep(step, addresses, options) {
+  step.run(addresses, options);
+  // stamp:false steps write their own layout (format 7 writes the fence and
+  // the Ktav files itself); everything else stamps the target format.
+  if (step.stamp === false) return;
+  writeLegacyConfig({ ...(readRawConfig() ?? {}), format_version: step.to });
 }
 
 export function newerTreeMessage(format, engineVersion = ENGINE_FORMAT_VERSION) {
@@ -108,9 +133,9 @@ export function treeHasNodes() {
   return walkMeta('', 'passport.json').length > 0;
 }
 
-// Nothing to migrate yet: no node and no config.json.
+// Nothing to migrate yet: no node, no config.json, and no Ktav settings file.
 export function treeIsEmpty() {
-  return !existsSync(CONFIG_PATH) && !treeHasNodes();
+  return !existsSync(CONFIG_PATH) && !existsSync(CONFIG_KTAV_PATH) && !existsSync(LOCAL_KTAV_PATH) && !treeHasNodes();
 }
 
 // Called after a successful birth that found the tree without nodes: this engine
@@ -122,7 +147,9 @@ export function stampFirstBirth(address) {
   try {
     withConfigMutex(() => {
       if (readTreeFormat() !== 0) return;
-      writeConfig({ ...(readRawConfig() ?? {}), format_version: ENGINE_FORMAT_VERSION });
+      // Bootstrap the Ktav layout (fence + config.ktav at format 7) directly:
+      // this engine created the tree, so it starts at the engine's format.
+      applySettingsMigration();
     });
   } catch (error) {
     console.error(`[agent-tree] could not stamp the tree format after the first birth on ${address} `

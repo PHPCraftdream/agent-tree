@@ -304,7 +304,7 @@ test('json-v2 exposes detached starts, seeded run outcomes, area decisions, pend
 
   // Async launch: a detached send reports started with an unknown outcome, no run id fabrication.
   const detached = run(['send', 'root', '--detach', '--output-format', 'json-v2'], 'safe detached');
-  assert.equal(detached.status, 0, detached.stderr);
+  if (detached.status !== 0) assert.fail(`detached send failed (status=${detached.status}, signal=${detached.signal ?? 'none'}, spawnError=${detached.error?.code ?? 'none'}, stderrBytes=${Buffer.byteLength(detached.stderr ?? '')})`);
   const started = JSON.parse(detached.stdout);
   assert.equal(started.command, 'send');
   assert.equal(started.outcome, 'unknown');

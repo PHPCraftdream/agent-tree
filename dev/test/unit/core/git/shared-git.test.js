@@ -223,7 +223,10 @@ test('config set --cell-commits: a bad value is refused and off/current round-tr
   delete env.AGENT_TREE_CALLER; // an owner's shell, even when this test runs inside an agent
   const engine = (args) => spawnSync(process.execPath, [engineEntry, ...args, '--agents-root', agents, '--cwd', proj], { encoding: 'utf8', windowsHide: true, env });
   mkdirSync(join(agents, '_meta'), { recursive: true });
-  writeFileSync(join(agents, '_meta', 'config.json'), JSON.stringify({ format_version: 6, prompt_retention: 'local' }) + '\n');
+  // A current-format Ktav settings tree: config set edits it in place.
+  writeFileSync(join(agents, 'config.ktav'), 'format_version: 7\n');
+  writeFileSync(join(agents, '_meta', 'local.ktav'), 'prompt_retention: local\n');
+  writeFileSync(join(agents, '_meta', 'config.json'), '{\n  "format_version": 7\n}\n');
   const bad = engine(['config', 'set', '--cell-commits', 'sometimes']);
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /--cell-commits takes current, task or off/);
@@ -232,4 +235,6 @@ test('config set --cell-commits: a bad value is refused and off/current round-tr
   assert.equal(engine(['config', 'set', '--cell-commits', 'current']).status, 0);
   assert.equal(JSON.parse(engine(['config', 'get']).stdout).cell_commits, 'current');
   rmSync(join(agents, '_meta', 'config.json'), { force: true });
+  rmSync(join(agents, '_meta', 'local.ktav'), { force: true });
+  rmSync(join(agents, 'config.ktav'), { force: true });
 });
