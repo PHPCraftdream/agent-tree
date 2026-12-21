@@ -68,6 +68,7 @@ export function ownerOnlyName(commandName, subName, parsedArgs) {
   if (commandName === 'config' && subName === 'set') return 'config set';
   if (commandName === 'limits' && subName === 'approve') return 'limits approve';
   if (commandName === 'migrate' && parsedArgs.check === undefined) return 'migrate';
+  if (commandName === 'index') return 'index';
   if (commandName === 'profile' && subName === 'configure') return 'profile configure';
   if (commandName === 'profile' && subName === 'update') return 'profile update';
   if (commandName === 'profile' && subName === 'export' && parsedArgs.apply === true) return 'profile export --apply';

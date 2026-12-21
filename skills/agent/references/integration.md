@@ -54,6 +54,8 @@ With `--json`, a successful command prints one document with `"schema": 1` on st
 
 `specialist search <area> [--json]` is a cold, read-only lookup against portable profile `role` and `competencies`. Agent results are confined to the caller's subtree. It lists every active match in sorted address order; boundary overlap is flagged for human review, not filtered. Results contain addresses and field/entry-index explanations only—never private profile text, notes or authority claims. It never selects, creates or wakes a node. `--json` is schema 1; `--output-format json-v2` is a safe schema-2 result projection.
 
+`index sync|rebuild` (owner-only, no `--json`) binds the stored snapshot revision first (refusing an unsafe stored path before discovery), discovers the complete list of structurally allowed memory areas — allowed dot names such as `.team`/`root/.team` included, known private/service/tool directories skipped before probes, multiple/case-variant profiles and decisions-tree profiles without `charter.md` refused — and passes it to the snapshot sync/rebuild layer with `completeAreas: true` and the bound `expectedRevision`, so records can never be silently dropped by an incomplete scope and a concurrent publisher is refused `stale_write` instead of being overwritten. Discovery/validation refusals never publish; an unsafe or incomplete path refuses the whole command. Text output names the status, area and change counts plus allowlisted change rows; `--output-format json-v2` projects only safe area addresses, validated change rows and sha256 revisions. Refusal machine outcomes are `pre_call_refusal` with `reason_code: index_<code>` (exit 7 for `snapshot_locked`, else 1; `safe_next_action` `retry_from_start` for `stale_write`/`snapshot_locked`, `correct_request` for request/scope/root/path errors, else `inspect_state_no_retry`). It makes no model call and never edits documents or `verified`.
+
 Commands that print a schema-1 document: `tree`, `subtree`, `specialist search`, `status`, `log`, `cost`, `send`, `up`, `relay`, `delegate task`, `delegate area`, `area list`, `locks list`, `contacts list`, `task list`, `session list`, `runs` (listing), `cost unresolved`, and the `runs wait|result` results. The list commands put their rows under one plural key (`locks`, `contacts`, `briefs`, `sessions`, `runs`, `entries`) next to `scope`; see [json-output.md](json-output.md#list-commands).
 
 ## 3. Who may do what
@@ -82,7 +84,7 @@ Commands that print a schema-1 document: `tree`, `subtree`, `specialist search`,
 
 An agent that runs these gets exit 1 (`ownerOnlyName()` in `caller.js`):
 
-`new`; `config set`; `limits approve`; `migrate` (not `migrate --check`); `locks release`; `locks clear-git-orphan`; `cost acknowledge`; `contacts add`; `contacts remove`; any command with `--policy`.
+`new`; `config set`; `limits approve`; `migrate` (not `migrate --check`); `index sync`; `index rebuild`; `locks release`; `locks clear-git-orphan`; `cost acknowledge`; `contacts add`; `contacts remove`; any command with `--policy`.
 
 `area approve` is the one agent path that creates a node. It goes through the internal birth path, with the senior's checks, not through `new`.
 

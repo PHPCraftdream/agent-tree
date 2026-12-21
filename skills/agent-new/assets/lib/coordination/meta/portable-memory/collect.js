@@ -15,6 +15,9 @@
 // directories, private/service entries are skipped silently, and a directory
 // carrying another cell's `charter.md` marker is never descended into
 // (another specialist's cell is indexed only when its address is listed).
+// In the decisions tree, a directory carrying a portable profile marker but
+// no `charter.md` cell marker is refused as ambiguous rather than collected
+// as parent notes (it could be another specialist's cell missing its charter).
 import { isUtf8 } from 'node:buffer';
 import { readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -22,7 +25,7 @@ import {
   assertSameDirectories, readRegularFileNoFollow, requireDirectory, statEntry,
 } from '../../../../markdown/snapshot-fs.js';
 import { MarkdownSnapshotError } from '../../../../markdown/snapshot-store.js';
-import { unsafeSegmentReason } from '../../../foundation/state.js';
+import { CHILD_RESERVED_PATHS, ROOT_RESERVED_META_NAMES, unsafeSegmentReason } from '../../../foundation/state.js';
 
 export const DEFAULT_AGENTS_PREFIX = '.agents';
 export const PORTABLE_MEMORY_FILES = Object.freeze(['charter.md', 'checkpoint.md']);
@@ -47,23 +50,20 @@ const ENCODED_HOME_PATTERN = /(?<![A-Za-z0-9])[A-Za-z]--Users-[A-Za-z]/;
 const RESERVED_DEVICE_PATTERN = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 // Root-level engine service names a first address segment must never collide
 // with (engine root service files plus .git and _meta).
-const ROOT_SERVICE_NAMES = new Set([
-  '_meta', '.git', 'config.json', 'cost-journal.jsonl',
-  'root_orphan_ledger.json', 'preamble.md',
-]);
+const ROOT_SERVICE_NAMES = new Set(['_meta', '.git', ...ROOT_RESERVED_META_NAMES]);
 // Names a nested (non-first) segment must never collide with: the engine's
 // CHILD_RESERVED_PATHS (a child agent may legitimately be named `decisions`,
 // `checkpoints`, `checkpoint.md` or `config.json`, so those are admitted)
 // plus `_meta`, which is rejected anywhere.
-const NESTED_RESERVED_NAMES = new Set([
-  '_meta', 'charter.md', 'notes', 'tasks', 'prompts', 'preamble.md',
-  'node.json', '.git', '.gitignore', 'prompt-journal',
-]);
+const NESTED_RESERVED_NAMES = new Set(['_meta', ...CHILD_RESERVED_PATHS]);
 // Private/service entries inside knowledge directories: skipped silently
 // (never lstat'd, read or indexed) during the recursive walk.
 const PRIVATE_NESTED_NAMES = new Set([
-  '_meta', 'prompts', 'prompt-journal', '.git', '.gitignore', 'node.json', 'preamble.md',
+  '_meta', 'prompts', 'prompt-journal', '.git', '.gitignore', 'node.json', 'agent.ktav', 'preamble.md',
 ]);
+// A profile marker inside the decisions tree without charter.md is ambiguous
+// (another specialist's cell missing its charter); both kinds are refused.
+const PROFILE_MARKER_NAMES = new Set(['node.json', 'agent.ktav']);
 
 function compareText(left, right) {
   return left < right ? -1 : left > right ? 1 : 0;
@@ -81,8 +81,9 @@ function isPortableRelativePath(path) {
 }
 
 // Translate a thrown error from the snapshot-fs primitives: a refused path is
-// unsafe; every other failure means the scan cannot be completed.
-function translateFsError(what, fn) {
+// unsafe; every other failure means the scan cannot be completed. Exported so
+// discover.js shares the same failure mapping.
+export function translateFsError(what, fn) {
   try {
     return fn();
   } catch (error) {
@@ -93,7 +94,7 @@ function translateFsError(what, fn) {
   }
 }
 
-function resolveRoot(agentsRoot) {
+export function resolveRoot(agentsRoot) {
   if (typeof agentsRoot !== 'string' || agentsRoot.length === 0 || agentsRoot.includes('\u0000')) {
     throw new PortableMemoryError('invalid_root', 'agentsRoot must be a non-empty string without NUL characters');
   }
@@ -120,7 +121,7 @@ function validateAddressSegment(segment, isFirst, address) {
   }
 }
 
-function validateAreas(areas) {
+export function validateAreaAddresses(areas) {
   if (!Array.isArray(areas)) {
     throw new PortableMemoryError('invalid_scope', 'areas must be an array of specialist addresses');
   }
@@ -187,7 +188,7 @@ function isCellDirectory(absDir, what) {
 // vanished one fails the whole scan. A candidate directory that is another
 // cell (see checkCell) is skipped, never indexed implicitly. Everything else
 // fails closed. Always returns an array.
-function collectDirectoryDocuments(absDir, ancestors, segments, pathPrefix, what, optional, checkCell) {
+function collectDirectoryDocuments(absDir, ancestors, segments, pathPrefix, what, optional, checkCell, decisionsTree = false) {
   const entry = translateFsError(what, () => requireDirectory(absDir, what));
   if (entry === null) {
     if (optional) return [];
@@ -203,6 +204,12 @@ function collectDirectoryDocuments(absDir, ancestors, segments, pathPrefix, what
   }
   names.sort(compareText);
   translateFsError(what, () => assertSameDirectories(chain));
+  // A decisions-tree directory carrying a portable profile marker but no
+  // charter.md cell marker is ambiguous (another specialist's cell missing its
+  // charter); refuse it instead of silently collecting it as parent notes.
+  if (decisionsTree && names.some((name) => PROFILE_MARKER_NAMES.has(name.toLowerCase()))) {
+    throw new PortableMemoryError('conflict', `decisions directory ${what} carries a portable profile marker without a charter.md cell marker (ambiguous cell or notes); refusing to treat it as parent notes`);
+  }
   const documents = [];
   for (const name of names) {
     // Private/service entries are excluded silently, before any probe.
@@ -216,7 +223,7 @@ function collectDirectoryDocuments(absDir, ancestors, segments, pathPrefix, what
       throw new PortableMemoryError('unsafe_path', `entry ${name} of ${what} is a symlink or special file`);
     }
     if (child.isDirectory()) {
-      documents.push(...collectDirectoryDocuments(childPath, chain, [...segments, name], pathPrefix, `${what}/${name}`, false, true));
+      documents.push(...collectDirectoryDocuments(childPath, chain, [...segments, name], pathPrefix, `${what}/${name}`, false, true, decisionsTree));
       continue;
     }
     if (!name.endsWith('.md')) continue;
@@ -254,7 +261,7 @@ function collectCellDocuments(root, rootEntry, address, pathPrefix) {
     // `decisions` is a legitimate child agent name, so a top-level decisions
     // directory may itself be another cell; notes/tasks are child-reserved and
     // a charter.md inside them is just a note file.
-    documents.push(...collectDirectoryDocuments(join(cellPath, name), ancestors, [...segments, name], pathPrefix, [address, name].join('/'), true, name === 'decisions'));
+    documents.push(...collectDirectoryDocuments(join(cellPath, name), ancestors, [...segments, name], pathPrefix, [address, name].join('/'), true, name === 'decisions', name === 'decisions'));
   }
   return documents;
 }
@@ -265,7 +272,7 @@ function collectCellDocuments(root, rootEntry, address, pathPrefix) {
 export function prepareMarkdownCollection(agentsRoot, areas, options = {}) {
   const root = resolveRoot(agentsRoot);
   const pathPrefix = resolvePathPrefix(options);
-  const addresses = validateAreas(areas);
+  const addresses = validateAreaAddresses(areas);
   return { root, pathPrefix, addresses };
 }
 

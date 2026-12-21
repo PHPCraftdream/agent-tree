@@ -15,9 +15,10 @@ and [`sync.test.js`](../../test/unit/core/coordination/ktav/snapshot-store/porta
 
 The layer safely collects portable Markdown documents from specialist areas the
 caller names explicitly, then syncs or rebuilds the local derived-index
-snapshot. It does NOT parse profiles, discover areas, or add any CLI or
-integration surface — discovery of allowed areas and command wiring belong to
-integration #64. There are two distinct contracts:
+snapshot. It does NOT parse profiles and does NOT discover areas itself:
+full allowed-area discovery plus the owner-only `index sync` / `index
+rebuild` CLI live in [portable-memory-index.md](portable-memory-index.md).
+There are two distinct contracts:
 
 - `collectMarkdownDocuments` is a SELECTIVE read: it returns documents for the
   explicitly named areas only, never writes a snapshot and never claims
@@ -41,18 +42,27 @@ example a child agent legitimately named `decisions`, whose
 `coord/decisions/charter.md` would otherwise be misread as a parent note).
 Such a cell is indexed only when its address (`coord/decisions` or deeper,
 e.g. `coord/decisions/team`) is explicitly listed in `areas`, and then with
-the normal cell layout. `notes/` and `tasks/` are never cell-checked: engine
+the normal cell layout. Direct entries in `notes/` and `tasks/` are not cell-checked: engine
 `CHILD_RESERVED_PATHS` reserves those names for children, so a `charter.md`
-directly inside them is just a note file and is indexed.
+directly inside them is just a note file and is indexed (nested directories
+below them still apply the ordinary charter cell-marker check during
+recursion).
+
+A directory anywhere in the decisions tree that carries a portable profile
+marker (`node.json` or `agent.ktav`, case-insensitive) without `charter.md` is
+ambiguous — it could be another specialist's cell missing its charter — and
+is refused with `conflict` instead of being collected as the parent's ordinary
+notes.
 
 During the recursive walk, private/service entries — `_meta`, `prompts`,
-`prompt-journal`, `.git`, `.gitignore`, `node.json`, `preamble.md` — are
-skipped silently (never probed, read or indexed, not an error).
+`prompt-journal`, `.git`, `.gitignore`, `node.json`, `agent.ktav`,
+`preamble.md` — are skipped silently (never probed, read or indexed, not an
+error).
 
 The document index path is `[pathPrefix, address, ...relativeSegments]`
 joined with `/`. `pathPrefix` defaults to `.agents` and can be overridden via
 `options.pathPrefix` (a portable relative POSIX path). Never indexed:
-service and private data (`_meta`, `node.json`, `preamble.md`), prompts
+service and private data (`_meta`, `node.json`, `agent.ktav`, `preamble.md`), prompts
 (`prompts/`, `prompt-journal/`), non-`.md` files, and any sibling/child cell
 not explicitly listed in `areas`. Child cells are never walked implicitly.
 
@@ -82,7 +92,8 @@ directories still abort the entire scan.
 Errors are `PortableMemoryError` instances with codes: `invalid_root`,
 `invalid_scope`, `invalid_path`, `unsafe_path` (symlink or special file where a
 real directory/file is required), `incomplete_scan` (missing area/ancestor,
-vanished entry, unreadable listing), `invalid_content` (non-UTF-8 bytes) and
+vanished entry, unreadable listing), `invalid_content` (non-UTF-8 bytes), `conflict` (ambiguous profile markers at
+one area or a decisions-tree profile without `charter.md`) and
 `incomplete_scope` (sync/rebuild called without `options.completeAreas ===
 true`). Store-side failures surface as the store's own `MarkdownSnapshotError`
 codes (`stale_write`, `snapshot_locked`, `publication_failed`, `unsafe_path`,
@@ -97,11 +108,20 @@ is thrown before the snapshot is read or anything is touched. A confirmed
 empty list (`areas: []`, `completeAreas: true`) is legitimate: it clears the
 snapshot (deleting the last node) rather than being refused.
 
-The snapshot revision is read (and the unsafe stored snapshot path refused)
-BEFORE collection begins, so a concurrent writer that publishes during the
-scan makes this publication fail with the store's `stale_write` instead of
-overwriting newer state with older collected content. Collection failures
-still abort before any publish.
+An optional `options.expectedRevision` lets the caller bind a revision read
+earlier — for example BEFORE area discovery, as the `index` CLI does. It must
+be `null` (missing snapshot) or a lowercase 64-hex sha256 string; anything
+else throws `MarkdownSnapshotError('invalid_request')` before the snapshot is
+read. The snapshot is then read and an unsafe stored snapshot path refused.
+When `expectedRevision` was supplied and the current stored revision differs,
+the call throws `MarkdownSnapshotError('stale_write')` before collection
+begins. Publication CAS uses that bound revision (or, without the option, the
+revision read before collection): when the caller binds the revision before
+discovery, a concurrent writer that publishes between that discovery and this
+call is refused `stale_write`, and a concurrent writer that publishes during
+the scan makes publication fail with `stale_write` instead of overwriting
+newer state with an older area list or older collected content. Collection
+failures still abort before any publish.
 
 `syncMarkdownMemory` diffs against the previous index (missing, corrupt or
 incompatible snapshots use the empty index, yielding all additions without
@@ -117,14 +137,19 @@ returns `{ status, revision, snapshotRevision, previous }`, never updates
 
 ## Integrator workflow (#64)
 
-1. Discover allowed areas elsewhere; pass the complete confirmed address list
-   with `{ completeAreas: true }` to `syncMarkdownMemory`/`rebuildMarkdownMemory`.
-   Use plain `collectMarkdownDocuments` for selective views (inspection,
-   partial reads) — never for publication.
+1. Bind the stored snapshot revision BEFORE discovering areas:
+   `readMarkdownSnapshot(root).revision` (refuse `status === 'unsafe'`), then
+   discover with `discoverAllowedAreas` — see
+   [portable-memory-index.md](portable-memory-index.md) — and pass the
+   complete confirmed address list with
+   `{ completeAreas: true, expectedRevision }` to
+   `syncMarkdownMemory`/`rebuildMarkdownMemory`. The `index sync|rebuild`
+   command does exactly this binding. Use plain `collectMarkdownDocuments` for
+   selective views (inspection, partial reads) — never for publication.
 2. Catch `PortableMemoryError` and treat its `code` as the failure class.
 3. On `stale_write`: retry from the start — re-prepare, bind the fresh
-   snapshot revision before a new collection, collect, and publish with that
-   revision. Never force.
+   snapshot revision before a new discovery/collection, collect, and publish
+   with that revision. Never force.
 4. Never publish over an unsafe snapshot path; surface it to the operator.
 
 Tests run in CI only; no local commands were run for this change. CI gates:

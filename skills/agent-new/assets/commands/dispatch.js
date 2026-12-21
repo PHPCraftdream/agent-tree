@@ -36,6 +36,7 @@ import { cmdAreaReturn } from '../lib/area-return/commands.js';
 import { cmdHandoffDiagnose } from '../lib/views/cold/diagnose.js';
 import { cmdMovePreview } from '../lib/views/cold/move-preview.js';
 import { cmdMoveApply, cmdMoveRollback } from '../lib/views/cold/move-apply.js';
+import { cmdIndex } from '../lib/coordination/meta/portable-memory/index.js';
 import { cmdEvents } from '../lib/events/view.js';
 import { cmdRetire, cmdCompact } from '../lib/lifecycle/session-lifecycle.js';
 import {
@@ -52,6 +53,7 @@ export const defaultDispatchDeps = Object.freeze({
   cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns, cmdEvents, cmdRetire, cmdCompact, cmdMigrate, cmdProfile, cmdSpecialist: specialistSearch,
   cmdHandoffDiagnose,
   cmdMovePreview,
+  cmdIndex,
   cmdMoveApply,
   cmdMoveRollback,
   writeError: (...parts) => console.error(...parts),
@@ -369,9 +371,10 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     }
     case 'events': return deps.cmdEvents(...scoped);
     case 'migrate': return deps.cmdMigrate();
+    case 'index': return deps.cmdIndex({ parsedArgs });
     case 'profile': return subName === 'restore' ? cmdProfileRestore(parsedArgs) : subName === 'configure' ? cmdProfileConfigure()
       : subName === 'update' ? cmdProfileUpdate({ parsedArgs, root: AGENTS_ROOT }) : deps.cmdProfile();
-    default: return die('Commands: new, send, up, relay, delegate, area, specialist, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, events, migrate, move, profile', 1);
+    default: return die('Commands: new, send, up, relay, delegate, area, specialist, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, events, migrate, move, index, profile', 1);
   }
 }
 

@@ -67,7 +67,7 @@ const PROJECT_GITIGNORE_MARKER = '# agent-tree: cell bookkeeping (auto-maintaine
 // .crush/ and .dsh/ listed defensively. NOT the backend contract; grows as
 // tools are observed. `.claude/` is deliberately absent: meant to be COMMITTED
 // (its history lives in ~/.claude/projects/ — ignoring it would discard memory).
-const KNOWN_TRANSIENT_TOOL_DIRS = ['.rush/', '.crush/', '.codex/', '.gemini/', '.opencode/', '.dsh/'];
+export const KNOWN_TRANSIENT_TOOL_DIRS = ['.rush/', '.crush/', '.codex/', '.gemini/', '.opencode/', '.dsh/'];
 
 // Git states that make a commit unsafe until the owner finishes them. The
 // file name is looked up inside the git dir of the current worktree.

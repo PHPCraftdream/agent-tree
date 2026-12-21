@@ -37,6 +37,7 @@ const SUBCOMMANDS = {
   locks: { verbs: ['list', 'release', 'clear-git-orphan'], addressOperand: 1 },
   limits: { verbs: ['approve'], addressOperand: null },
   move: { verbs: ['preview', 'apply', 'rollback'], addressOperand: 1 },
+  index: { verbs: ['sync', 'rebuild'], addressOperand: null },
 };
 
 const STANDALONE = ['send', 'up', 'relay', 'new', 'tree', 'subtree', 'status', 'log', 'cost', 'request-limit', 'retire', 'compact', 'migrate', 'events'];
