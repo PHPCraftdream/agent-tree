@@ -127,6 +127,17 @@ test('move preview safeConfig refuses unsafe settings leaves and reads a clean t
   // clean new tree
   meta.writeConfig({ depth_max: 2 });
   assert.equal(scan.safeConfig(push).depth_max, 2);
+  const address = 'node';
+  mkdirSync(join(root, '_meta', address), { recursive: true });
+  writeFileSync(join(root, '_meta', address, 'passport.json'), JSON.stringify({ address, role: 'r', state: 'live', sessions: {} }));
+  assert.equal(scan.readPassport(push, address).meta.address, address);
+  assert.deepEqual(pushed, []);
+  rmSync(LK, { force: true });
+  mkdirSync(LK);
+  assert.deepEqual(scan.readPassport(push, address), { meta: null, blocked: true });
+  assert.deepEqual(pushed, [['unsafe_path', '_meta/local.ktav']]);
+  die1(() => meta.readMeta(address), /local\.ktav/);
+  rmSync(LK, { recursive: true });
   // non-regular settings leaves (directory targets: same refusal line as symlinks)
   for (const [relPath, leafPath] of [['config.ktav', CK], ['_meta/local.ktav', LK], ['_meta/config.json', FENCE]]) {
     pushed = [];
