@@ -114,6 +114,7 @@ test('readProfileFileAt/readProfileAtDirectory: null, present, unsafe, conflict'
 test('readPortableIdAt: missing/unsafe/conflict/invalid-id/valid legacy/valid ktav', () => {
   seed7();
   assert.deepEqual(ps.readPortableIdAt('none', { root: A }), { id: null, problem: null, path: null, kind: null });
+  assert.throws(() => ps.pathStat('bad\0path'), (error) => error.code !== 'ENOENT'); // non-ENOENT errors propagate, never read as absence
   mkdirSync(cellPath('d', 'agent.ktav'), { recursive: true });
   assert.equal(ps.readPortableIdAt('d', { root: A }).problem, 'unreadable'); // directory leaf
   writeCellFile('c', 'node.json', 'x');
@@ -396,7 +397,6 @@ test('cmdProfile refuses agent.ktav on a legacy format 5/6 tree', () => {
   die1(() => exp.cmdProfile({ parsedArgs: { _: ['export'], 'agents-root': legacyRoot } }), /not supported on a legacy format 6 tree/);
   rmSync(join(A, 'ocr'), { recursive: true, force: true });
 });
-
 // --- profile-restore + configure + update ------------------------------------------
 
 function seedRestorable(profile, addr = 'one') {

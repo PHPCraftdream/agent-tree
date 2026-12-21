@@ -24,6 +24,8 @@ const canonicalJson = (value) => {
 // Read-side overlay: fold the address's local.ktav section (if any) onto the
 // passport-shaped meta, failing closed on any disagreement (applyLocalSection
 // refuses). No-lock, read-only; no local.ktav (legacy tree) returns meta as-is.
+// An unsafe or incomplete settings layout refuses in readLocalSection — it is
+// never treated as an absent section.
 export function overlayLocalSettings(address, meta) {
   const section = readLocalSection(address);
   if (!section) return meta;

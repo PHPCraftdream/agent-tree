@@ -65,9 +65,9 @@ export function passportAt(address) { return join(metaAt(address), 'passport.jso
 
 // Safe passport read (src, target, inventory and external-node call sites go through
 // THIS, never through readMeta directly; the pin chain and the limit chains go through
-// safePassport/safeResolveLimit below, which prove the ancestors and then call this): the
-// passport leaf itself is lstat'ed first, so a symlinked/junction `passport.json` is never
-// read through. Ancestor chains must be proven safe by the caller (unsafeAncestor at the
+// safePassport/safeResolveLimit below, which prove the ancestors and then call this):
+// the settings leaves (`_meta/config.json`, `_meta/local.ktav`, `config.ktav`) and the passport
+// leaf itself are lstat'ed first, so a symlinked/junction settings file or `passport.json` is never read through. Ancestor chains must be proven safe by the caller (unsafeAncestor at the
 // operands, walkMetaSafe's lstat-only walk for the inventory, walkMeta's link-refusing walk
 // for outside nodes). Returns { meta, blocked } — NEVER a bare null: blocked=false with
 // meta=null is plain, clean ABSENCE (a missing address, which the caller may report as
@@ -78,6 +78,8 @@ export function passportAt(address) { return join(metaAt(address), 'passport.jso
 // is never equal to an absent one. Incomplete data (a parsed value that is not an object)
 // blocks the same way — partial evidence is never returned as if it were a passport.
 export function readPassport(push, address) {
+  const settingsLeaf = ['_meta/config.json', '_meta/local.ktav', 'config.ktav'].find((relPath) => { const settingsInfo = stat(join(AGENTS_ROOT, ...relPath.split('/'))); return settingsInfo && (settingsInfo.isSymbolicLink() || !settingsInfo.isFile()); });
+  if (settingsLeaf) { push('unsafe_path', { path: settingsLeaf }, 'the settings file is a symbolic link or not a plain file; it is not read.'); return { meta: null, blocked: true }; }
   const leaf = passportAt(address);
   const found = stat(leaf);
   if (!found) return { meta: null, blocked: false };

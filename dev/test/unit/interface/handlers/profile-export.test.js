@@ -404,3 +404,38 @@ test('lifecycle writer preserves identity and refuses foreign profile replacemen
     assert.equal(readFileSync(join(cell, 'node.json'), 'utf8'), 'foreign concurrent data');
   } finally { rmSync(tree, { recursive: true, force: true }); }
 });
+
+test('a cell without a passport but with a non-file profile refuses in the cell scan', () => {
+  const tree = fixture();
+  try {
+    mkdirSync(join(tree, 'orphan', 'node.json'), { recursive: true });
+    assert.throws(() => invoke(tree), /Refused linked or non-file node\.json/);
+  } finally { rmSync(tree, { recursive: true, force: true }); }
+});
+
+test('export apply refuses a non-file publication and a changed created profile during rollback', () => {
+  const tree = fixture();
+  try {
+    node(tree, 'solo', { role: 'researcher', state: 'live' });
+    assert.throws(() => cmdProfile({
+      parsedArgs: { _: ['export'], 'agents-root': tree, apply: true, 'confirm-root': resolve(tree) }, output: () => {},
+      publishLink: (from, to) => { linkSync(from, to); rmSync(to); mkdirSync(to); },
+    }), /Published profile path changed/);
+    assert.equal(lstatSync(join(tree, 'solo', 'node.json')).isDirectory(), true);
+  } finally { rmSync(tree, { recursive: true, force: true }); }
+  const two = fixture();
+  try {
+    node(two, 'alpha', { role: 'researcher', state: 'live' });
+    node(two, 'beta', { role: 'researcher', state: 'live' });
+    let calls = 0;
+    assert.throws(() => cmdProfile({
+      parsedArgs: { _: ['export'], 'agents-root': two, apply: true, 'confirm-root': resolve(two) }, output: () => {},
+      publishLink: (from, to) => {
+        if (++calls === 1) { linkSync(from, to); writeFileSync(to, 'tampered\n'); return; }
+        throw new Error('injected second publication failure');
+      },
+    }), /injected second publication failure/);
+    assert.equal(readFileSync(join(two, 'alpha', 'node.json'), 'utf8'), 'tampered\n');
+    assert.equal(existsSync(join(two, 'beta', 'node.json')), false);
+  } finally { rmSync(two, { recursive: true, force: true }); }
+});

@@ -1,7 +1,7 @@
 // Real-process proof that `area return` commits its portable results and a clean
 // git clone restores them: the actual CLI runs against a real git repository
 // with cell_commits at its `current` default, then the project is cloned and the
-// returned note, the owner map and the retired node.json must all be present.
+// returned note, the owner map and the retired agent.ktav must all be present.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { parseProfileKtav } from '../../../../skills/agent-new/assets/lib/work/profiles/profile-ktav.js';
 
 const assets = fileURLToPath(new URL('../../../../skills/agent-new/assets/', import.meta.url));
 const busyCodes = new Set(['EBUSY', 'EPERM', 'ENOTEMPTY']);
@@ -83,7 +84,8 @@ test('area return commits its portable results and a clean clone restores them',
   git(base, ['clone', '--no-hardlinks', '--quiet', project, clone], isolatedEnv(base));
   const cloneAgents = join(clone, '.agents');
   assert.equal(existsSync(join(cloneAgents, '_meta')), false, 'private state is never committed');
-  assert.match(readFileSync(join(cloneAgents, 'root', 'lead', 'specialist', 'node.json'), 'utf8'), /"state": "retired"/);
+  assert.equal(existsSync(join(cloneAgents, 'root', 'lead', 'specialist', 'node.json')), false);
+  assert.equal(parseProfileKtav(readFileSync(join(cloneAgents, 'root', 'lead', 'specialist', 'agent.ktav'), 'utf8'), 'clone').state, 'retired');
   assert.equal(readFileSync(join(cloneAgents, 'root', 'lead', 'notes', 'topic.md'), 'utf8'), topic);
   assert.equal(existsSync(join(cloneAgents, 'root', 'lead', 'notes', 'area-handoffs', `${operation}.md`)), true);
 });

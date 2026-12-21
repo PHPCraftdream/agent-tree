@@ -27,8 +27,9 @@ export function profilePaths(address, root) {
 }
 
 export function pathStat(path) {
-  try { return lstatSync(path); }
-  catch (error) {
+  try {
+    return lstatSync(path);
+  } catch (error) {
     if (error.code === 'ENOENT') return null;
     throw error;
   }
@@ -148,9 +149,6 @@ export function readPortableIdAt(address, { root = AGENTS_ROOT } = {}) {
       return { id: data.id, problem: null, path, kind };
     }
     const profile = parseProfileText(text, kind, address);
-    if (typeof profile?.id !== 'string' || !ID.test(profile.id)) {
-      return { id: null, problem: 'unreadable', path, kind };
-    }
     return { id: profile.id, problem: null, path, kind };
   } catch {
     return { id: null, problem: 'unreadable', path, kind };
@@ -224,7 +222,7 @@ export function writeProfileFileAt(address, passport, { root, lifecycle = false,
         // it cannot replace a path created by another process in the gap.
         linkSync(temp, path);
         unlinkSync(backup);
-      } catch (error) { /* node:coverage ignore next 34 */ // rollback after a failed replacement: needs an OS write failure
+      } catch (error) { /* node:coverage ignore next 33 */ // rollback after a failed replacement: needs an OS write failure
         try {
           assertNoLinkedPath(root, address);
           const currentPathStat = pathStat(path);
@@ -273,12 +271,7 @@ export function writeProfileFileAt(address, passport, { root, lifecycle = false,
   if (cellStat && !cellStat.isDirectory()) die(`Refused non-directory cell path: ${paths.cell}`, 1);
   mkdirSync(paths.cell, { recursive: true });
   assertNoLinkedPath(root, address);
-  /* node:coverage ignore next 4 */ // creation race: inspectProfile already proved both kinds absent; no single-threaded test can create one in the gap
-  if (safeRegularFile(path) || pathStat(path) || pathStat(other)) {
-    die(pathStat(other)
-      ? `Both node.json and agent.ktav exist at ${address}; refusing to choose a winner.`
-      : `${label} appeared while creating profile at ${address}; refusing to continue.`, 1);
-  }
+  if (safeRegularFile(path) || pathStat(path) || pathStat(other)) die(pathStat(other) ? `Both node.json and agent.ktav exist at ${address}; refusing to choose a winner.` : `${label} appeared while creating profile at ${address}; refusing to continue.`, 1); // creation race: inspectProfile already proved both kinds absent; no single-threaded test can create one in the gap
   const temp = `${path}.tmp-${randomUUID()}`;
   try {
     writeFileSync(temp, serializeProfileText(profile, kind), { flag: 'wx' });

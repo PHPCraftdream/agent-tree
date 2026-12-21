@@ -221,7 +221,7 @@ export function birthNode(spec) {
   const firstNodeOfTree = !treeHasNodes(); // decided before this birth writes anything
   const { parent, config, policyOverrides, birthPolicy, forkCharter } = preflightBirth(spec);
   const existingProfile = captureNodeProfile(address, { root: AGENTS_ROOT });
-  if (existingProfile.exists) die(`node.json already exists at ${address}; refusing to assign it to a new node.`, 1);
+  if (existingProfile.exists) die(`${existingProfile.kind === 'ktav' ? 'agent.ktav' : 'node.json'} already exists at ${address}; refusing to assign it to a new node.`, 1);
 
   const draftMeta = { address, role, parent, model, effort, children: [], contacts: [] };
   const birthMessage = forkFrom

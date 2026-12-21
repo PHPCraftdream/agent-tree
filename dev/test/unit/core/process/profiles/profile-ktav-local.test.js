@@ -12,11 +12,12 @@ import { EngineDie } from '../../../../../../skills/agent-new/assets/lib/foundat
 const root = sandbox('agent-tree-profile-local-');
 process.argv = [process.execPath, 'unit', 'status', '--cwd', root, '--agents-root', join(root, '.agents')];
 
-let ktavMod, schema, ls;
+let ktavMod, schema, ls, metaLocal;
 before(async () => {
   ktavMod = await import('../../../../../../skills/agent-new/assets/lib/work/profiles/profile-ktav.js');
   schema = await import('../../../../../../skills/agent-new/assets/settings/schema.js');
   ls = await import('../../../../../../skills/agent-new/assets/lib/work/profiles/local-settings.js');
+  metaLocal = await import('../../../../../../skills/agent-new/assets/lib/coordination/meta/local.js');
 });
 const die1 = (fn, re) => assert.throws(fn, (e) => e instanceof EngineDie && e.code === 1 && (re ? re.test(e.message) : true));
 const A = join(root, '.agents');
@@ -93,7 +94,9 @@ test('LOCAL_* schema constants and LOCAL_TREE_KEYS are exported', () => {
   assert.equal(schema.LOCAL_SESSION_SCHEMA.type, 'object');
   assert.ok(schema.LIMITS_SECTION_SCHEMA.fields.depth_max);
   assert.ok(schema.LOCAL_ACTIVATION_SCHEMA.fields.backend);
-  assert.equal(schema.LOCAL_SECTION_SCHEMA.additional, schema.LOCAL_SESSION_SCHEMA);
+  assert.equal(schema.LOCAL_KTAV_SCHEMA.additional, schema.LOCAL_SECTION_SCHEMA);
+  assert.equal(schema.LOCAL_SECTION_SCHEMA.fields.sessions.additional, schema.LOCAL_SESSION_SCHEMA);
+  assert.ok(schema.LOCAL_SESSION_SCHEMA.fields.backend && schema.LOCAL_SESSION_SCHEMA.fields.backend_opts && schema.LOCAL_SESSION_SCHEMA.fields.backendOpts);
 });
 
 // --- local-settings ---------------------------------------------------------------
@@ -126,6 +129,33 @@ test('readLocalSection: absent, present, malformed', () => {
   writeFileSync(LK, 'garbage {');
   die1(() => ls.readLocalSection('one', { root: A }), /local.ktav/);
   seed7();
+});
+
+test('readLocalSection refuses an unsafe settings layout instead of reading it as absent', () => {
+  seed7({ one: { model: 'm' } });
+  assert.deepEqual(ls.readLocalSection('one', { root: A }), { model: 'm' });
+  rmSync(LK, { recursive: true, force: true });
+  mkdirSync(LK, { recursive: true });
+  die1(() => ls.readLocalSection('one', { root: A }), /local\.ktav/);
+  seed7({ one: { model: 'm' } });
+  rmSync(join(A, 'config.ktav'), { recursive: true, force: true });
+  mkdirSync(join(A, 'config.ktav'), { recursive: true });
+  die1(() => ls.readLocalSection('one', { root: A }), /config\.ktav/);
+  seed7({ one: { model: 'm' } });
+  const fence = join(A, '_meta', 'config.json');
+  rmSync(fence, { recursive: true, force: true });
+  mkdirSync(fence, { recursive: true });
+  die1(() => ls.readLocalSection('one', { root: A }), /config\.json/);
+  // The overlay readMeta uses refuses too — the section is never treated as absent.
+  seed7({ one: { model: 'm' } });
+  rmSync(LK, { recursive: true, force: true });
+  mkdirSync(LK, { recursive: true });
+  die1(() => metaLocal.overlayLocalSettings('one', { address: 'one' }), /local\.ktav/);
+  // A legacy tree (no Ktav settings files) has no local section.
+  reset();
+  mkdirSync(join(A, '_meta'), { recursive: true });
+  writeFileSync(join(A, '_meta', 'config.json'), '{"depth_max":4}\n');
+  assert.equal(ls.readLocalSection('one', { root: A }), null);
 });
 
 test('extractLocalSection: null, empty, scalars+objects, null model, camel sessions', () => {
@@ -212,9 +242,9 @@ test('applyLocalSectionEdit: null source, absent address insert, scalar/object s
   die1(() => ls.applyLocalSectionEdit(null, 'policy', { model: 'm' }), /collides with a tree setting/);
 
   const withComments = [
-    '# header comment',
+    '## header comment',
     'one:',
-    '  # keep me',
+    '  ## keep me',
     '  model: old',
     '  limits:',
     '    depth_max: 1',
@@ -229,12 +259,17 @@ test('applyLocalSectionEdit: null source, absent address insert, scalar/object s
   const parsed = schema.parseLocalKtav(edited, 'x');
   assert.equal(parsed.one.model, 'new');
   assert.deepEqual(parsed.one.limits, { depth_max: 2, fanout_max: 4 });
-  // Comments survive a splice on a commented source: build one by inserting a
-  // comment line above an existing leaf.
-  const commented = source.replace('one:', 'one:\n  # keep me');
+  // Comments survive a splice on a commented source: insert a valid comment
+  // line before the field line (never between the key and its opening brace)
+  // and prove the fixture parses before and after the edit.
+  const commented = source.replace(/^(\s*)model: old$/m, '$1## keep me\n$1model: old');
+  assert.deepEqual(schema.parseLocalKtav(commented, 'x'), schema.parseLocalKtav(source, 'x'));
+  assert.ok(commented.includes('## keep me'));
   const edited2 = ls.applyLocalSectionEdit(commented, 'one', { model: 'new2' });
-  assert.ok(edited2.includes('# keep me'));
-  assert.ok(edited2.includes('new2'));
+  const parsed2 = schema.parseLocalKtav(edited2, 'x');
+  assert.equal(parsed2.one.model, 'new2');
+  assert.equal(parsed2.one.limits.depth_max, 1);
+  assert.ok(edited2.includes('## keep me'));
   assert.equal(typeof ktav.serializeKtav({ a: 1 }), 'string');
 });
 

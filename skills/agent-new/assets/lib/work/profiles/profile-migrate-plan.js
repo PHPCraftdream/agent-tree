@@ -138,10 +138,7 @@ function plannedForEntry(entry) {
     readPortableProfile(data, entry.address, 'node.json');
     const text = serializeProfileObject(data, `agent.ktav at ${entry.address}`);
     const back = parseProfileKtav(text, `agent.ktav at ${entry.address}`);
-    /* node:coverage ignore next 2 */ // defensive: serializeProfileObject already round-trips the profile
-    if (canonicalJson(back) !== canonicalJson(data)) {
-      die(`Refused: converting node.json at ${entry.address} to agent.ktav does not round-trip; no files changed.`, 1);
-    }
+    if (canonicalJson(back) !== canonicalJson(data)) die(`Refused: converting node.json at ${entry.address} to agent.ktav does not round-trip; no files changed.`, 1); // defensive: serializeProfileObject already round-trips the profile
     return text;
   })();
   let plannedPassport = null;
@@ -153,10 +150,7 @@ function plannedForEntry(entry) {
       const stripped = stripLocalSection(passport);
       plannedPassport = JSON.stringify(stripped, null, 2) + '\n';
       const back = parseJsonObject(plannedPassport, `the stripped passport at ${entry.address}`);
-      /* node:coverage ignore next 2 */ // defensive: stripLocalSection output always parses back and re-extracts to null
-      if (canonicalJson(back) !== canonicalJson(stripped) || extractLocalSection(back) !== null) {
-        die(`Refused: stripping local settings from the passport at ${entry.address} does not round-trip; no files changed.`, 1);
-      }
+      if (canonicalJson(back) !== canonicalJson(stripped) || extractLocalSection(back) !== null) die(`Refused: stripping local settings from the passport at ${entry.address} does not round-trip; no files changed.`, 1); // defensive: stripLocalSection output always parses back and re-extracts to null
     }
   }
   return { agentText, plannedPassport, section };

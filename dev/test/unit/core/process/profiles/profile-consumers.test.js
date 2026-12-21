@@ -74,7 +74,7 @@ test('specialist search refusals: conflict, unsafe directory, symlink, invalid c
   die1(() => specialist.specialistSearch({ parsedArgs: { _: ['search', 'worker'] }, caller: null }), /Refused linked or non-file agent.ktav at/);
   rmSync(join(A, 'w', 'agent.ktav'), { recursive: true });
   symlinkSync(join(A, 'w', 'agent.ktav.target'), join(A, 'w', 'agent.ktav'), 'file');
-  die1(() => specialist.specialistSearch({ parsedArgs: { _: ['search', 'worker'] }, caller: null }), /Refused linked or non-file agent.ktav at/);
+  die1(() => specialist.specialistSearch({ parsedArgs: { _: ['search', 'worker'] }, caller: null }), /Refused linked specialist search path below w/);
   rmSync(join(A, 'w', 'agent.ktav'), { force: true });
   cellFile('w', 'agent.ktav', 'totally: [not ktav');
   die1(() => specialist.specialistSearch({ parsedArgs: { _: ['search', 'worker'] }, caller: null }), /Invalid agent.ktav at w/);
@@ -234,8 +234,10 @@ test('writeNewTreeConfig preserves local.ktav address sections across a rewrite'
   writeFileSync(join(A, '_meta', 'local.ktav'),
     schema.serializeLocalObject({ depth_max: 3, 'w': { model: 'm', sessions: { main: { backend: 'claude', backend_opts: { timeout: 2 } } } } }));
   store.writeNewTreeConfig({ depth_max: 1, policy: { agent_push: 'allow' }, prompt_retention: 'local' });
+  const portable = schema.parseConfigKtav(readFileSync(join(A, 'config.ktav'), 'utf8'), 'x');
+  assert.equal(portable.depth_max, 1);
   const parsed = schema.parseLocalKtav(readFileSync(join(A, '_meta', 'local.ktav'), 'utf8'), 'x');
-  assert.equal(parsed.depth_max, 1);
+  assert.equal(parsed.depth_max, undefined);
   assert.deepEqual(parsed.policy, { agent_push: 'allow' });
   assert.deepEqual(parsed.w, { model: 'm', sessions: { main: { backend: 'claude', backend_opts: { timeout: 2 } } } });
   assert.equal(parsed.prompt_retention, 'local');

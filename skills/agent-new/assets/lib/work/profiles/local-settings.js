@@ -7,7 +7,6 @@ import { AGENTS_ROOT, TREE_KTAV_FORMAT, assertValidAddress } from '../../foundat
 import { die } from '../../foundation/state/errors.js';
 import { readKtavTreeAt } from '../../../settings/store.js';
 import { parseLocalKtav, serializeLocalObject, LOCAL_KTAV_SCHEMA, LOCAL_TREE_KEYS } from '../../../settings/schema.js';
-import { lstatOrNull } from '../../../settings/files.js';
 import { writeKtavFile, setKtavValue } from '../../../ktav/index.js';
 
 export { LOCAL_TREE_KEYS };
@@ -36,8 +35,13 @@ export function assertLocalSectionAddress(address) {
 }
 
 export function readLocalSection(address, { root = AGENTS_ROOT } = {}) {
-  if (lstatOrNull(join(root, '_meta', 'local.ktav')) === null) return null;
+  // Normal reads fail closed: readKtavTreeAt refuses a symlinked/non-file
+  // root, `_meta`, settings leaf or fence, and an incomplete settings layout,
+  // so an unsafe configuration is never read as an absent local section. The
+  // move-preview diagnostic path lstats the same leaves itself and reports an
+  // unsafe_path blocker without calling this (move-preview-scan.js).
   const tree = readKtavTreeAt(root);
+  if (!tree) return null;
   if (LOCAL_TREE_KEYS.includes(address)) return null;
   return has(tree.local, address) ? tree.local[address] : null;
 }

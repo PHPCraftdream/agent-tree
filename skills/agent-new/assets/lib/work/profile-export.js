@@ -11,7 +11,7 @@ import { serializeProfileObject } from './profiles/profile-ktav.js';
 import {
   profileFor, writeProfileFileAt, captureProfileAt, rollbackProfileAt, removeProfileAt,
   parseProfileText, readProfileFileAt, inspectProfile, profileKindLabel, profilePaths,
-  pathStat, safeRegularFile, assertNoLinkedPath,
+  pathStat, safeRegularFile, assertNoLinkedPath, assertNoLinkedRoot,
   PROFILE_FILE_NAMES,
 } from './profiles/profile-store.js';
 

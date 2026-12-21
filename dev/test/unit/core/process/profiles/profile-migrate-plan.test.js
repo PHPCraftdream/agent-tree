@@ -279,6 +279,7 @@ test('an address colliding with a local.ktav tree key refuses; corrupt passports
   die1(() => plan.buildFreshPlan(), /collides with a tree setting name in local\.ktav/);
   seed7();
   writeNode('cp', node1());
+  mkdirSync(join(A, '_meta', 'cp'), { recursive: true });
   writeFileSync(passportPath('cp'), '{bad');
   die1(() => plan.buildFreshPlan(), /passport\.json at cp is corrupt and cannot be parsed/);
   writeFileSync(passportPath('cp'), '[1]');
