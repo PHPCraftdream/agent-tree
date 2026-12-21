@@ -145,8 +145,10 @@ describe('runs cancel: real processes', { timeout: 600000 }, () => {
       assert.match(lost.stderr, /Lost: run .* nothing was killed/);
       assert.equal(descriptorOf(sb, id).cancel_requested, undefined, 'a lost run records no request');
 
-      // The real child was not touched: its stub call ends and it writes its terminal record.
-      waitUntil('the real child to finish its call', () => stubCount(sb, 'end') > ends);
+      // При подменённом PID конец вызова заглушки ещё не означает публикацию результата.
+      waitUntil('the real child to publish its terminal record', () =>
+        ['done', 'failed', 'refused'].includes(descriptorOf(sb, id).state));
+      assert.ok(stubCount(sb, 'end') > ends, 'the real child finished its stub call');
       const waited = runEngine(sb.dir, ['runs', 'wait', id, '--timeout', '60']);
       assert.equal(waited.status, 0, waited.stderr);
       assert.equal(waited.stdout, 'STUB-OK: hello\n');
