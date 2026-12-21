@@ -13,6 +13,7 @@ protects them, traps, why decisions were made, how to check a change, and what i
 | [move-apply.md](move-apply.md) | The owner-only `move apply` / `move rollback` commands (#46): resumable application, run journal, mutex, evidence non-rewrite |
 | [backend.md](backend.md) | Claude CLI adapter, process supervision and tree kill, the Git runner next to it |
 | [tests.md](tests.md) | Test runner, coverage and structure gates, process-test cleanup and timing, CI lessons |
+| [ktav.md](ktav.md) | Vendored Ktav pure runtime, shared parse/serialize/validate/edit layer, provenance and safe-refusal rules |
 
 ## Rules for a page
 

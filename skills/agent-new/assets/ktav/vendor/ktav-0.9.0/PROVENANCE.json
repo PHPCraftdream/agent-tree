@@ -1,0 +1,41 @@
+{
+  "package": "@ktav-lang/ktav",
+  "version": "0.9.0",
+  "entry": "@ktav-lang/ktav/pure",
+  "license": "MIT OR Apache-2.0",
+  "repository": "https://github.com/ktav-lang/js",
+  "tarball": "https://registry.npmjs.org/@ktav-lang%2Fktav/-/ktav-0.9.0.tgz",
+  "tarballSha256": "489ac92e10c4cb96d09556fe87a0d826a972183582fd0cd9ba1f344144e8e8c6",
+  "tarballSha512Integrity": "sha512-AE0eDNmTyuOeVomDRy33+ujYuSrBjj4kmQdLJwH0HGcIrxIL5g3jVDMkhHqOL+vBPSv2WhxPCmrEI3hKHHtkiA==",
+  "hash": "sha256 of LF-normalized UTF-8 bytes",
+  "upstreamPath": "dist/ts",
+  "files": {
+    "internal/api.js": "10e3e56b9980f345f228bbc80941c675efefd6941e76624f8d3ed5c9f5e8c32a",
+    "pure.js": "16c4404720656d0c7c66426e00a029e2213697058926096fb28cdfe619fc8f1d",
+    "pure/bytes.js": "4621dd068a6ce5c8ffebe390afb0cb1f4699f827ad097c713d0defa1ada1d32f",
+    "pure/canonical.js": "214faf4b84b57c849b6f661eda38d8e27c5bc800d06d3ebfb5fc074e78c22234",
+    "pure/classify.js": "1fbb78b1379df1c2b61acdbf6e2392f8c2687e7461ec6e981cf0463acd58ff3e",
+    "pure/edit.js": "9ce196624e8a9b7b16866c8d2592b296e1394d01b9b332f80556a4da417c6cdd",
+    "pure/edit/layout.js": "2f0df2f8f4005666c64f4ec88287e71429b44013ce38f2529a8566633bac390c",
+    "pure/edit/mutate.js": "afb2e6a50ff4d132858083f58b0b17c931d569371b3e3e5ceb13ae731567f7dd",
+    "pure/edit/path.js": "e8544f1b3da1586c1073f4efd086b97ef9bf3f9c9e28c1ea7b741c9229a397c8",
+    "pure/edit/shared.js": "3dc1ad183615d83c56e5c4dcf616377506840294d3da36413fb43dbd361a6642",
+    "pure/edit/splice.js": "0ad113bd04aa866508f937338292aebc8ff4356d2e377df3c11444d006c93b0c",
+    "pure/edit/tree.js": "91151b9029fc6be075211ca496002eeddbbbec560f870d7e51cf3fb56cbebb11",
+    "pure/errors.js": "7a1c3954fe4cec70083c65cff68b995e693908b16dc4822b096e1db631e0836f",
+    "pure/formatter.js": "7b5c8bd3b61f03c562cea2ef3a2ce2aa991f46ec57645b62e80aaf509866db55",
+    "pure/inline.js": "013890feb010b41ba5930acbce45a06ebc0ecb99ee489ac807137f86c5190344",
+    "pure/insert.js": "8e62fce9743777b3c562500918cb456cc7f321e709d6b792c1b417d7d9f3f671",
+    "pure/ktavvalue.js": "bf439feddc703208d0b846a9af86a80438aaa215dbb39416e30971c192cbabf7",
+    "pure/lexer.js": "ae0e7304e008519c4b8bdc4c15561df88fcbae054f971798c7554ce6f36c3f43",
+    "pure/numbers.js": "c7f06b3c452d87a4d90f146cc1f87e12000cd3675f31f6521497b3444cbee241",
+    "pure/parse.js": "a07bbfe70c519ed5b29556e0899385c63e484bb045c567773874c3d97925c5e1",
+    "pure/parser.js": "4de79554a081070ba08da2097bc444671053f0826f0e0a364e8bc00dd6931505",
+    "pure/values.js": "89458f85a44176a1c926853ba3d69c1679e44b2f737a67007b7a021a7aa25e2e",
+    "pure/writer.js": "faea1f3bb1621a530c13af37abe701fd726f291d2b46137db3e2edb4374e9eff"
+  },
+  "licenses": {
+    "LICENSE-MIT": "dab3570e779bf2a81f0331e5346b8f663278e624df1daf052751fa5ca2dbab5d",
+    "LICENSE-APACHE": "a6dc86d5f5d6c98462c1361d7c062ca8d3a932aa13ecbffbb2ab9f8b1586feec"
+  }
+}

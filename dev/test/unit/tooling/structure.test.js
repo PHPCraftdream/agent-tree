@@ -83,3 +83,23 @@ test('structure command returns failure for violations and success otherwise', (
   assert.equal(reportStructure(root, logger), 1);
   assert.match(messages.at(-1), /501 lines/);
 });
+
+test('third-party Ktav vendor subtree bypasses own-code limits but still reports symlinks', (t) => {
+  const root = fixture(t);
+  const vendor = join(root, ...'skills/agent-new/assets/ktav/vendor/ktav-0.9.0'.split('/'));
+  mkdirSync(join(vendor, 'pure', 'edit'), { recursive: true });
+  for (let i = 0; i < 8; i++) writeFileSync(join(vendor, `f${i}.js`), '// line\n'.repeat(501));
+  writeFileSync(join(vendor, 'pure', 'edit', 'g.js'), '// line\n'.repeat(501));
+  assert.deepEqual(checkStructure(root), []);
+
+  const target = fixture(t);
+  symlinkSync(target, join(vendor, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
+  assert.match(checkStructure(root)[0], /symbolic links are not checked/);
+
+  const sibling = join(root, 'skills', 'agent-new', 'assets', 'ktav', 'vendor', 'other');
+  mkdirSync(sibling, { recursive: true });
+  for (let i = 0; i < 8; i++) writeFileSync(join(sibling, `f${i}.js`), '');
+  assert.ok(checkStructure(root).some((error) => (
+    error.includes('vendor') && error.includes('8 folders and code files')
+  )));
+});

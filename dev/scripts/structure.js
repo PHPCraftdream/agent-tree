@@ -8,11 +8,34 @@ const generated = new Set(['.git', 'node_modules', 'coverage']);
 // skipped only in the root so a real source folder with the same name deeper
 // down is still checked.
 const rootLocal = new Set(['.rush', 'worktrees', '.claude', '.agents', 'docs']);
+// Vendored third-party runtime: its upstream file layout is not own code, so the
+// per-directory entry and line limits do not apply; symlinks inside it are still reported.
+const THIRD_PARTY_VENDOR = 'skills/agent-new/assets/ktav/vendor/ktav-0.9.0';
 const isCode = (name) => /\.(?:[cm]?js|ts)$/.test(name);
+
+function isThirdPartyVendor(root, directory) {
+  const rel = relative(root, directory).replaceAll('\\', '/');
+  return rel === THIRD_PARTY_VENDOR || rel.startsWith(`${THIRD_PARTY_VENDOR}/`);
+}
+
+function checkVendorLinks(root, directory, errors) {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isSymbolicLink()) {
+      errors.push(`${relative(root, path)}: symbolic links are not checked`);
+    } else if (entry.isDirectory()) {
+      checkVendorLinks(root, path, errors);
+    }
+  }
+}
 
 export function checkStructure(root) {
   const errors = [];
   function walk(directory) {
+    if (isThirdPartyVendor(root, directory)) {
+      checkVendorLinks(root, directory, errors);
+      return;
+    }
     const entries = readdirSync(directory, { withFileTypes: true });
     const counted = entries.filter((entry) => !generated.has(entry.name)
       && !(directory === root && rootLocal.has(entry.name)));

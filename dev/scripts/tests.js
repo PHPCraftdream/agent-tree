@@ -31,7 +31,12 @@ export function planTests(
   if (options.has('--coverage')) {
     args.push('--experimental-test-coverage');
     if (nodeMajor >= 22) {
-      args.push('--test-coverage-include=skills/**/*.js', '--test-coverage-include=dev/scripts/*.js', '--test-coverage-include=installer/lib/**/*.js');
+      args.push(
+        '--test-coverage-include=skills/**/*.js',
+        '--test-coverage-exclude=skills/agent-new/assets/ktav/vendor/ktav-0.9.0/**/*.js',
+        '--test-coverage-include=dev/scripts/*.js',
+        '--test-coverage-include=installer/lib/**/*.js',
+      );
       if (!scope) args.push('--test-coverage-lines=100', '--test-coverage-functions=100');
     }
   }
