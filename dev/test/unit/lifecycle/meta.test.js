@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync, appendFileSync, unlinkSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, appendFileSync, unlinkSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { sandbox, useAgentsRoot } from '../../helpers/lifecycle/fixture.js';
 
 const root = sandbox();
@@ -92,9 +93,12 @@ test('meta covers config, dialog, limits, orphan ledger, and all run outcomes', 
   writeFileSync(state.passportPath(damaged), '{broken');
   assert.throws(() => meta.readMeta(damaged), (e) => e instanceof state.EngineDie && e.code === 1);
   unlinkSync(state.passportPath(damaged));
+  // Corrupt legacy bytes must still fail closed: drop the Ktav layer first so
+  // the legacy file is the live configuration.
+  rmSync(join(root, 'config.ktav'), { force: true });
   writeFileSync(state.CONFIG_PATH, '{broken');
   assert.throws(() => meta.readConfig(), (e) => e instanceof state.EngineDie && e.code === 1);
-  meta.writeConfig({ depth_max: 4, fanout_max: 6, budget_usd: null });
+  meta.writeLegacyConfig({ depth_max: 4, fanout_max: 6, budget_usd: null });
   assert.deepEqual(meta.postCallCellRetry('x', 'ok', () => 7), { ok: true, value: 7 });
   assert.throws(() => meta.postCallCellRetry('x', 'bad', () => { throw new Error('disk'); }), state.PostCallBookkeepingError);
 });

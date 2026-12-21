@@ -69,6 +69,8 @@ function node(address, extra = {}) {
 }
 
 function config(extra) {
+  // New-format seeding: meta.writeConfig writes config.ktav (+ private local.ktav
+  // for policy/prompt_retention) and the tracked format fence.
   meta.writeConfig({ depth_max: 4, fanout_max: 6, budget_usd: null, ...extra });
 }
 
@@ -106,9 +108,9 @@ test('the area commands are wired: flags, reach and the wake gate', () => {
   assert.equal(state.reachOf('area', 'list', { _: ['list'] }).mode, 'self');
   assert.equal(format.wakesANode('area', 'approve'), true);
   assert.equal(format.wakesANode('area', 'list'), false);
-  assert.equal(format.ENGINE_FORMAT_VERSION, 6);
-  assert.equal(format.MIGRATION_STEPS.at(-1).from, 5);
-  assert.equal(format.MIGRATION_STEPS.at(-1).to, 6);
+  assert.equal(format.ENGINE_FORMAT_VERSION, 7);
+  assert.equal(format.MIGRATION_STEPS.at(-1).from, format.ENGINE_FORMAT_VERSION - 1);
+  assert.equal(format.MIGRATION_STEPS.at(-1).to, format.ENGINE_FORMAT_VERSION);
   assert.equal(format.refuseWakeOnOldTree('area', 'list', { readFormat: () => 3, hasNodes: () => true }), undefined);
   assert.equal(exitOf(() => format.refuseWakeOnOldTree('area', 'approve', { readFormat: () => 3, hasNodes: () => true })).code, 1);
 });

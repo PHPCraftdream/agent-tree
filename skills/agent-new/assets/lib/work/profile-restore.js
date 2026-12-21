@@ -3,8 +3,11 @@
 import { lstatSync, readdirSync, readFileSync, writeFileSync, mkdirSync, linkSync, unlinkSync } from 'node:fs';
 import { join, resolve, dirname, parse } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { die, assertValidAddress, assertValidBirthAddress, existingAddressCollision } from '../foundation/state.js';
+import { die, assertValidAddress, assertValidBirthAddress, existingAddressCollision, TREE_KTAV_FORMAT } from '../foundation/state.js';
 import { readPortableProfile, validatePortableFields } from './profiles/profile-schema.js';
+import { readKtavTreeAt } from '../../settings/store.js';
+import { serializeConfigObject, serializeLocalObject } from '../../settings/schema.js';
+import { fenceText } from '../../settings/fence.js';
 
 const stat = (p) => { try { return lstatSync(p); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
 function noLinks(root, address = '') {
@@ -128,8 +131,13 @@ export function cmdProfileRestore(parsedArgs, output = (v) => console.log(v), { 
   inspectServiceProfiles(localRoot);
   const localStat = stat(localRoot);
   if (localStat && (localStat.isSymbolicLink() || !localStat.isDirectory())) die(`Refused invalid local metadata path: ${localRoot}`, 1);
-  const configPath = join(localRoot, 'config.json');
   let configBootstrap = null;
+  const ktavTree = readKtavTreeAt(root, { formatOnly: true });
+  if (ktavTree) {
+    if (ktavTree.format !== TREE_KTAV_FORMAT) die(`Restore supports local formats 6 and ${TREE_KTAV_FORMAT} only; found ${ktavTree.format}.`, 1);
+    readKtavTreeAt(root); // Full validation: local.ktav schema, fence, no symlinked leaves.
+  } else {
+  const configPath = join(localRoot, 'config.json');
   const cfg = stat(configPath);
   if (cfg && (cfg.isSymbolicLink() || !cfg.isFile())) die(`Refused invalid local config path: ${configPath}`, 1);
   if (cfg) {
@@ -138,17 +146,13 @@ export function cmdProfileRestore(parsedArgs, output = (v) => console.log(v), { 
     if (!Number.isInteger(config.format_version) || config.format_version < 6) {
       die(`Refused: the local config has format ${JSON.stringify(config?.format_version)} (or none); restore never upgrades a tree. Run "migrate --check", then "migrate" explicitly; no files changed.`, 1);
     }
-    if (config.format_version !== 6) die(`Restore supports local format 6 only; found ${config.format_version}.`, 1);
+    if (config.format_version !== 6) die(`Restore supports local formats 6 and ${TREE_KTAV_FORMAT} only; found ${config.format_version}.`, 1);
   } else {
-    // Absent config: bootstrap a minimal local-safe format-6 config ONLY when
-    // the local metadata state is provably empty — no config, no passports,
-    // no cost/runs/lock/service records, no other files. Anything present
-    // makes the absent config ambiguous: refuse before ANY write instead of
-    // silently stamping or upgrading a tree we cannot account for.
     if (localStat && readdirSync(localRoot).length > 0) {
       die(`Refused: ${configPath} is missing but ${localRoot} already holds local metadata; restore cannot prove this is an empty local state and never stamps a format onto it. Inspect the tree and run "migrate" explicitly; no files changed.`, 1);
     }
-    configBootstrap = { format_version: 6, prompt_retention: 'local' };
+    configBootstrap = { format_version: TREE_KTAV_FORMAT, prompt_retention: 'local' };
+  }
   }
   const existing = new Set();
   const localIds = new Map();
@@ -216,29 +220,47 @@ export function cmdProfileRestore(parsedArgs, output = (v) => console.log(v), { 
     && !row.address.slice(address.length + 1).includes('/'))
     .map((row) => row.address.slice(address.length + 1)).sort();
   if (apply && configBootstrap) {
-    // Race-overwrite safe: exclusive temp + hard-link publish; linkSync fails
-    // with EEXIST if a config appeared in the gap, and an existing config is
-    // never rewritten. _meta itself is revalidated (lstat type, no links)
-    // before any mkdir/temp and again after the mkdir, and the config
-    // destination is never followed: a late symlink or non-file there refuses
-    // the bootstrap instead of being read or replaced.
+    // Race-overwrite safe: exclusive temps + hard-link publish; linkSync fails
+    // with EEXIST if a config appeared in the gap, and existing files are
+    // never rewritten. root and _meta are revalidated (lstat type, no links)
+    // before any mkdir/temp, and no destination is ever followed: a late
+    // symlink or non-file there refuses the bootstrap instead of being read
+    // or replaced. A failure removes only the files this block published.
     noLinks(root);
     const metaNow = stat(localRoot);
     if (metaNow && (metaNow.isSymbolicLink() || !metaNow.isDirectory())) die(`Refused invalid local metadata path: ${localRoot}`, 1);
     noLinks(localRoot);
-    const cfgPre = stat(configPath);
-    if (cfgPre && (cfgPre.isSymbolicLink() || !cfgPre.isFile())) die(`Refused invalid local config path: ${configPath}`, 1);
-    if (cfgPre) die(`Local config appeared at ${configPath}; refusing to overwrite it.`, 1);
     mkdirSync(localRoot, { recursive: true });
-    const temp = `${configPath}.restore-${randomUUID()}`;
+    const files = [
+      [join(root, 'config.ktav'), serializeConfigObject({ format_version: TREE_KTAV_FORMAT })],
+      [join(localRoot, 'local.ktav'), serializeLocalObject({ prompt_retention: 'local' })],
+      [join(localRoot, 'config.json'), fenceText(TREE_KTAV_FORMAT)],
+    ];
+    const publishedPaths = [];
+    const temps = [];
     try {
-      writeFileSync(temp, `${JSON.stringify(configBootstrap, null, 2)}\n`, { flag: 'wx' });
-      noLinks(localRoot);
-      const cfgNow = stat(configPath);
-      if (cfgNow && (cfgNow.isSymbolicLink() || !cfgNow.isFile())) die(`Refused invalid local config path: ${configPath}`, 1);
-      if (cfgNow) die(`Local config appeared at ${configPath}; refusing to overwrite it.`, 1);
-      publishLink(temp, configPath);
-    } finally { try { unlinkSync(temp); } catch {} }
+      for (const [dest, content] of files) {
+        const s = stat(dest);
+        if (s && (s.isSymbolicLink() || !s.isFile())) die(`Refused invalid local config path: ${dest}`, 1);
+        if (s) die(`Local config appeared at ${dest}; refusing to overwrite it.`, 1);
+        const temp = `${dest}.restore-${randomUUID()}`;
+        temps.push(temp);
+        writeFileSync(temp, content, { flag: 'wx' });
+        noLinks(localRoot);
+        const now = stat(dest);
+        if (now && (now.isSymbolicLink() || !now.isFile())) die(`Refused invalid local config path: ${dest}`, 1);
+        if (now) die(`Local config appeared at ${dest}; refusing to overwrite it.`, 1);
+        publishLink(temp, dest);
+        publishedPaths.push(dest);
+      }
+    } catch (error) {
+      for (const p of publishedPaths.reverse()) {
+        try { const s = stat(p); if (s && !s.isSymbolicLink() && s.isFile()) unlinkSync(p); } catch {}
+      }
+      throw error;
+    } finally {
+      for (const t of temps) { try { unlinkSync(t); } catch {} }
+    }
   }
   const published = new Set();
   if (apply) for (const row of candidates) {

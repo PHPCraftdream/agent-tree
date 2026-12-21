@@ -19,7 +19,7 @@ skill.
    project's nearest ancestor containing `.claude/skills/agent-new/assets/agent-tree.js`,
    then `~/.claude/skills/agent-new/assets/agent-tree.js`. In this source repository
    it is `skills/agent-new/assets/agent-tree.js`. Reuse the chosen version for the
-   whole operation. Its `commands/`, `lib/`, `backends/` and `ktav/` directories
+   whole operation. Its `commands/`, `lib/`, `backends/`, `ktav/` and `settings/` directories
    and the adjacent `package.json` (`"type": "module"`, needed by Node before
    20.19) must also be present; copying only the entrypoint is insufficient.
 3. Resolve the user's target project to an absolute path called `PROJECT` and
@@ -51,8 +51,10 @@ After review, `profile restore --check --agents-root <absolute-tree>` validates 
    an idempotent way to resume it. Check an uncertain prior birth's `runs` and
    `locks list` before trying again. Choose unused names that do not collide
    with the parent cell's reserved physical paths: `charter.md`, `notes/`,
-   `tasks/`, `prompts/`, `preamble.md`, `node.json`, `.git/` and `.gitignore`
-   (compared case-insensitively and Windows-aware). The same refusal applies
+   `tasks/`, `prompts/`, `preamble.md`, `node.json`, `agent.ktav`, `.git/` and
+   `.gitignore` (compared case-insensitively and Windows-aware). Root
+   `config.ktav` and `local.ktav` are reserved root service names (like
+   `config.json`). The same refusal applies
    to `delegate area` and `area approve`. Safe root names (one segment) such as
    `notes`, `tasks`, `prompts`, `charter.md`, `node.json` and `.gitignore`
    remain valid, while root `.git`, root `_meta` aliases and the `_meta`
@@ -156,13 +158,25 @@ Birth does not create an isolated project worktree or merge code into the user's
 requested worktree separately. Moving a live tree changes backend session cwd
 and can break resumption. This directory layout is not an OS sandbox.
 
+On a format-7 tree, tracked portable `.agents/config.ktav` starts with
+`format_version` only; private ignored `.agents/_meta/local.ktav` holds tree
+policy, prompt retention, AND legacy settings until the owner explicitly chooses
+portable fields with `migrate --portable`; and
+`.agents/_meta/config.json` carries only the tracked format fence
+`{"format_version":7}`. Older legacy trees stay readable; the owner runs `migrate`
+(preview with `migrate --check`, reversible with `migrate --rollback`) to move
+settings to format 7, and `config set` refuses a legacy or unmigrated tree with
+nodes.
+
 ## Refusals and uncertain outcomes
 
 - A duplicate, absent parent, invalid name/option or bad source reports an error;
   correct that cause without silently choosing another identity. A child name
-  colliding with the parent cell's reserved paths is refused for every non-root
+  colliding with the parent cell's reserved paths (including `agent.ktav`) is refused
+  for every non-root
   segment (including ancestors) with exit 1 before any write or backend call; otherwise-safe root names remain valid, while root
-  `.git`, root `_meta` aliases and `_meta` service-name aliases are refused
+  `.git`, root `_meta` aliases, `_meta` service-name aliases and the root reserved
+  names `config.ktav`/`local.ktav` are refused
   case-insensitively. Existing legacy root-name and child-name collisions stay
   readable and can be inspected read-only with `migrate --check`.
 - Exit `2` is a limit/budget refusal; do not increase the cap without authorization.

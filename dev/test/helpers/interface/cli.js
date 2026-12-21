@@ -53,8 +53,14 @@ export function makeAgent(project, address, overrides = {}) {
   const base = join(project, '.agents', '_meta', ...address.split('/'));
   mkdirSync(join(project, '.agents', ...address.split('/'), 'tasks'), { recursive: true });
   writeJson(join(base, 'passport.json'), meta);
-  const config = join(project, '.agents', '_meta', 'config.json');
-  if (!existsSync(config)) writeJson(config, { format_version: 6, prompt_retention: 'local' });
+  const agentsRoot = join(project, '.agents');
+  const configKtav = join(agentsRoot, 'config.ktav');
+  if (!existsSync(configKtav)) {
+    mkdirSync(join(agentsRoot, '_meta'), { recursive: true });
+    writeFileSync(configKtav, 'format_version: 7\n');
+    writeFileSync(join(agentsRoot, '_meta', 'local.ktav'), 'prompt_retention: local\n');
+    writeFileSync(join(agentsRoot, '_meta', 'config.json'), '{\n  "format_version": 7\n}\n');
+  }
   return meta;
 }
 

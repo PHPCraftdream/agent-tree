@@ -10,8 +10,16 @@ import { EngineDie } from '../../../../../skills/agent-new/assets/lib/foundation
 // Profile-export coverage lives here to respect the interface-directory file-count limit.
 function fixture(format = 6) {
   const tree = mkdtempSync(join(tmpdir(), 'node-profile-'));
-  mkdirSync(join(tree, '_meta'), { recursive: true });
-  writeFileSync(join(tree, '_meta', 'config.json'), JSON.stringify({ format_version: format }) + '\n');
+  if (format === 'ktav') {
+    // A format-7 Ktav tree: portable config.ktav, private local.ktav, fence config.json.
+    mkdirSync(join(tree, '_meta'), { recursive: true });
+    writeFileSync(join(tree, 'config.ktav'), 'format_version: 7\n');
+    writeFileSync(join(tree, '_meta', 'local.ktav'), 'prompt_retention: local\n');
+    writeFileSync(join(tree, '_meta', 'config.json'), '{\n  "format_version": 7\n}\n');
+  } else {
+    mkdirSync(join(tree, '_meta'), { recursive: true });
+    writeFileSync(join(tree, '_meta', 'config.json'), JSON.stringify({ format_version: format }) + '\n');
+  }
   return tree;
 }
 function node(tree, address, passport) {
@@ -62,13 +70,33 @@ test('formats 5 and 6 dry-run without writes, then explicit apply is repeatable'
   }
 });
 
+test('format 7 Ktav trees export like legacy trees: dry-run without writes, then explicit apply is repeatable', () => {
+  const tree = fixture('ktav');
+  try {
+    const cell = node(tree, 'unit', { role: 'researcher', state: 'live', sessions: { main: { id: 'private' } } });
+    const dry = invoke(tree);
+    assert.equal(dry.source_format, 7);
+    assert.equal(dry.dry_run, true);
+    assert.equal(existsSync(join(cell, 'node.json')), false);
+    const applied = invoke(tree, [['apply', true], ['confirm-root', resolve(tree)]]);
+    assert.equal(applied.dry_run, false);
+    const saved = JSON.parse(readFileSync(join(cell, 'node.json'), 'utf8'));
+    assert.deepEqual(Object.keys(saved), ['schema_version', 'id', 'role', 'state', 'competencies', 'boundaries']);
+    assert.equal(invoke(tree, [['apply', true], ['confirm-root', resolve(tree)]]).nodes[0].status, 'unchanged');
+    assert.equal(existsSync(join(tree, '_meta', 'unit', 'prompt-journal')), false);
+    // The settings files are never touched by export.
+    assert.equal(readFileSync(join(tree, 'config.ktav'), 'utf8'), 'format_version: 7\n');
+    assert.deepEqual(JSON.parse(readFileSync(join(tree, '_meta', 'config.json'), 'utf8')), { format_version: 7 });
+  } finally { rmSync(tree, { recursive: true, force: true }); }
+});
+
 test('apply requires exact absolute owner confirmation and known passport fields', () => {
   const tree = fixture();
   try {
     const cell = node(tree, 'unit', { role: 'researcher', state: 'live' });
     dies(() => invoke(tree, [['apply', true]]));
     assert.equal(existsSync(join(cell, 'node.json')), false);
-    const unknown = fixture(7);
+    const unknown = fixture(9);
     try { dies(() => invoke(unknown)); } finally { rmSync(unknown, { recursive: true, force: true }); }
     writeFileSync(join(tree, '_meta', 'unit', 'passport.json'), '{"role":"researcher"}');
     dies(() => invoke(tree, [['apply', true], ['confirm-root', resolve(tree)]]));

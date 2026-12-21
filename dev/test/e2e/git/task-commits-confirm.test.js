@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync
 import { spawnSync } from 'node:child_process'; import { createHash } from 'node:crypto';
 import { join } from 'node:path'; import { tmpdir } from 'node:os';
 import { createScriptedGit, captureIo, PUB } from '../../fixtures/task-commits-helpers.js';
+import { writeKtavTreeConfig } from '../../helpers/lifecycle/fixture.js';
 
 const base = mkdtempSync(join(tmpdir(), 'agent-tree-task-confirm-'));
 const proj = join(base, 'project');
@@ -37,7 +38,7 @@ function passport(addr = ADDR) {
   writeFileSync(join(agents, '_meta', addr, 'passport.json'), '{}\n');
 }
 function setMode(mode) {
-  writeFileSync(join(agents, '_meta', 'config.json'), JSON.stringify({ cell_commits: mode }) + '\n');
+  writeKtavTreeConfig(agents, { portable: { cell_commits: mode } });
 }
 function setCmd(positional, argvExtra = []) {
   for (const key of Object.keys(state.args)) {

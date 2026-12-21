@@ -13,9 +13,10 @@ import { mkdirSync, readFileSync, appendFileSync, existsSync, readdirSync } from
 import { join, dirname } from 'node:path';
 import {
   die, MutexTimeoutError, PostCallBookkeepingError, CELL_MUTEX_WAIT_MS,
-  CONFIG_DEFAULTS, CONFIG_PATH, META_ROOT, metaDir, passportPath, dialogPath, writeJsonAtomic,
+  CONFIG_PATH, META_ROOT, metaDir, passportPath, dialogPath, writeJsonAtomic,
   POLICY_KEYS, POLICY_DEFAULTS, POLICY_FORMAT, assertPolicyObject, parsePolicyArgv, assertPolicyHonored,
 } from '../../foundation/state.js';
+import { readTreeConfigSettings, writeNewTreeConfig } from '../../../settings/store.js';
 import { withCellMutex, withRootMutex } from '../locks-core.js';
 import { appendEvent } from '../../events/capture.js';
 
@@ -180,45 +181,21 @@ export function foldFailedBirthCost(led, fb) {
 }
 
 export function readConfig() {
-  let stored = {};
-  // Same guard as readMeta, same reason: an unparseable file must name
-  // itself rather than surface as a raw SyntaxError from whichever command
-  // read it. Atomic writes make this rare, not impossible — the file
-  // predates them, and nothing stops a human from hand-editing it.
-  if (existsSync(CONFIG_PATH)) {
-    try {
-      stored = JSON.parse(readFileSync(CONFIG_PATH, 'utf8')) || {};
-    } catch (e) {
-      return die(`Config file is corrupt and cannot be parsed: ${CONFIG_PATH}\n  ${e.message}\n`
-        + '  Delete it to fall back to session defaults, or restore it from your project history.', 1);
-    }
-  }
-  // Do not normalize the on-disk value in place here: `config get` reports the safe mode; the owner
-  // explicitly writes the new key to acknowledge it. Prompt files and Git history are never edited.
-  // Old prompt_journal: on was unsafe because prompt copies lived in tracked cells.
-  // Migrate it to private local retention, retaining off as off; never opt into tracked.
-  if (!Object.prototype.hasOwnProperty.call(stored, 'prompt_retention') && stored.prompt_journal === undefined && existsSync(CONFIG_PATH)) {
-    console.error('[agent-tree] existing config has no prompt_retention setting; using private local retention. Previously tracked prompt files/history, if any, are untouched.');
-  }
-  if (!Object.prototype.hasOwnProperty.call(stored, 'prompt_retention') && stored.prompt_journal !== undefined) {
-    const legacy = stored.prompt_journal;
-    if (legacy === 'on') stored.prompt_retention = 'local';
-    else if (legacy === 'off') stored.prompt_retention = 'off';
-    else return die(`Config has unsupported legacy prompt_journal value ${JSON.stringify(legacy)}; set prompt_retention explicitly after reviewing it.`, 1);
-    console.error(`[agent-tree] migrated legacy prompt_journal=${legacy} to prompt_retention=${stored.prompt_retention}; existing prompts/ copies and history were left unchanged. Review for previously tracked prompt text.`);
-  }
-  if (Object.prototype.hasOwnProperty.call(stored, 'prompt_retention') && !['local', 'off', 'tracked'].includes(stored.prompt_retention)) {
-    return die(`Config has invalid prompt_retention ${JSON.stringify(stored.prompt_retention)}; allowed values: local, off, tracked.`, 1);
-  }
-  // An explicit existing prompt_retention wins over the obsolete key.
-  delete stored.prompt_journal;
-  // policy merges per key: a file holding only {"initiative":"free"} keeps the other defaults.
-  return { ...CONFIG_DEFAULTS, ...stored, policy: { ...POLICY_DEFAULTS, ...assertPolicyObject(stored.policy, CONFIG_PATH) } };
+  // Format 7+ tree: merged effective layers from config.ktav/local.ktav;
+  // legacy tree: the same normalization as before (see settings/schema.js).
+  return readTreeConfigSettings({ warn: (...parts) => console.error(...parts) });
 }
 
-export function writeConfig(cfg) {
+export function writeLegacyConfig(cfg) {
   mkdirSync(dirname(CONFIG_PATH), { recursive: true });
   writeJsonAtomic(CONFIG_PATH, JSON.stringify(cfg, null, 2) + '\n');
+}
+
+// On a Ktav tree this writes config.ktav/local.ktav + the format fence; on a
+// legacy tree it refuses (run migrate first, or use writeLegacyConfig for the
+// migration steps themselves).
+export function writeConfig(cfg) {
+  writeNewTreeConfig(cfg);
 }
 
 export function parentAddress(address) {

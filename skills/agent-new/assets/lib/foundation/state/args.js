@@ -57,6 +57,10 @@ export const CONFIG_DEFAULTS = { depth_max: 4, fanout_max: 6, budget_usd: null, 
 export const CELL_COMMITS_VALUES = Object.freeze(['current', 'task', 'off']);
 export const PROMPT_RETENTION_VALUES = Object.freeze(['local', 'off', 'tracked']);
 export const PROMPT_JOURNAL_VALUES = Object.freeze(['on', 'off']);
+// Format 7 moves tree settings to Ktav: config.ktav (tracked portable),
+// private _meta/local.ktav (ignored overrides), and a tracked _meta/config.json
+// that carries ONLY the format fence. An older engine must refuse the tree.
+export const TREE_KTAV_FORMAT = 7;
 export const LIMIT_FIELDS = ['depth_max', 'fanout_max', 'budget_usd'];
 
 // withMutexAt fail-closed timeout, TYPED: same message/exit code 7 as before
@@ -261,7 +265,7 @@ export const COMMAND_FLAGS = {
   // Cold read of the safe-event journal (#41): --limit is 1..100 and --cursor is the
   // opaque page cursor a previous page returned. Schema-2 only (--output-format json-v2).
   events: ['limit', 'cursor'],
-  migrate: ['check'],
+  migrate: ['check', 'rollback', 'portable'],
   profile: {
     export: ['apply', 'confirm-root', 'dry-run'],
     restore: ['check', 'apply', 'confirm-root'],

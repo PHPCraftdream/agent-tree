@@ -13,7 +13,10 @@ import {
 import { withConfigMutex, tokenPid, withCellMutex } from '../../coordination/locks-core.js';
 import { readTreeFormat, treeHasNodes, ENGINE_FORMAT_VERSION } from '../../coordination/format.js';
 import { lockEntries, rootLockGuardEntries, busyLabel, sessionBusyLabel } from '../locks-display.js';
-import { readMeta, updateMeta, readConfig, writeConfig, segCount, walkMeta, stamp, runsPath, readRuns, foldFailedBirthCost, assertPolicyFormat } from '../../coordination/meta.js';
+import { readMeta, updateMeta, readConfig, segCount, walkMeta, stamp, runsPath, readRuns, foldFailedBirthCost, assertPolicyFormat } from '../../coordination/meta.js';
+import { classifySettingsTree, applyConfigChanges } from '../../../settings/store.js';
+import { applySettingsMigration } from '../../../settings/migrate.js';
+import { TREE_KTAV_FORMAT } from '../../foundation/state.js';
 import {
   journalEntryTaints, withJournalMutex, journalEntries, warnJournalCorruption, journalCorruption,
   nodeOrphanUnknownCount, rootOrphanUnknownCount, failedBirthKnownCost, replayPendingSettlements,
@@ -26,6 +29,14 @@ import {
   writeTaskBriefLocked, composeBrief, listTaskBriefs, resolveTaskFile, assertNoOpenSlugClash,
 } from '../../work/tasks.js';
 import { sessionNew, sessionClose } from '../../lifecycle/session-lifecycle.js';
+
+// Test seam: the settings/format reads and writes the `config set` path goes
+// through. Defaults are the real implementations; production calls use them
+// unchanged (tests override properties to drive the layout branches).
+export const configViewDeps = {
+  classifySettingsTree, readTreeFormat, treeHasNodes, readConfig, assertPolicyFormat,
+  applyConfigChanges, applySettingsMigration,
+};
 
 export function cmdConfig(subcommand = sub) { // the subcommand: a seam for tests; the dispatcher passes none
   if (subcommand === 'get') {
@@ -58,33 +69,49 @@ export function cmdConfig(subcommand = sub) { // the subcommand: a seam for test
     if (promptRetention !== undefined && legacyJournal !== undefined) die('Use only one of --prompt-retention and legacy --prompt-journal.', 1);
     // Refuse before taking a mutex: refusal must not create local lock files or
     // alter config, including for policy updates that need the existing config.
-    const format = readTreeFormat();
-    if (format < ENGINE_FORMAT_VERSION && treeHasNodes()) {
+    // Layout-aware: a legacy tree (or an old-format tree with nodes) must be
+    // migrated to the Ktav settings layout before `config set` can edit it.
+    const layout = configViewDeps.classifySettingsTree();
+    const format = configViewDeps.readTreeFormat();
+    if (layout === 'legacy' || (format < TREE_KTAV_FORMAT && configViewDeps.treeHasNodes())) {
       die(`Refused: config set requires an existing tree to be migrated to format ${ENGINE_FORMAT_VERSION} first. `
         + 'Run "migrate --check", then "migrate" (after active locks clear).', 1);
     }
-    if (args.policy !== undefined) assertPolicyFormat(readConfig());
+    if (args.policy !== undefined) configViewDeps.assertPolicyFormat(configViewDeps.readConfig());
     // Read-modify-write under one mutex: two concurrent `config set`
     // calls both reading the same starting state used to let the
-    // second writeConfig clobber the first's change (a lost update).
+    // second write clobber the first's change (a lost update).
     // Pure argument-shape validation above and cosmetic output below
     // stay outside the lock on purpose.
+    const portableChanges = {};
+    const localChanges = {};
+    if (args['depth-max'] !== undefined) portableChanges.depth_max = parseLimitFieldValue('depth_max', args['depth-max'], '--depth-max');
+    if (args['fanout-max'] !== undefined) portableChanges.fanout_max = parseLimitFieldValue('fanout_max', args['fanout-max'], '--fanout-max');
+    if (args.budget !== undefined) portableChanges.budget_usd = parseBudgetArg(args.budget);
+    if (args['hand-worker']) portableChanges.hand_worker = String(args['hand-worker']);
+    if (args['cell-commits'] !== undefined) portableChanges.cell_commits = cellCommits;
+    if (promptRetention !== undefined) localChanges.prompt_retention = promptRetention;
+    if (args.policy !== undefined) localChanges.policy = { ...policyChanges };
+    let legacyMapped = null;
+    if (legacyJournal !== undefined && promptRetention === undefined) {
+      localChanges.prompt_retention = legacyJournal === 'on' ? 'local' : 'off';
+      legacyMapped = localChanges.prompt_retention;
+    }
     const cfg = withConfigMutex(() => {
-      const c = readConfig();
-      if (args['depth-max'] !== undefined) c.depth_max = parseLimitFieldValue('depth_max', args['depth-max'], '--depth-max');
-      if (args['fanout-max'] !== undefined) c.fanout_max = parseLimitFieldValue('fanout_max', args['fanout-max'], '--fanout-max');
-      if (args.budget !== undefined) c.budget_usd = parseBudgetArg(args.budget);
-      if (args['hand-worker']) c.hand_worker = String(args['hand-worker']);
-      if (args.policy !== undefined) c.policy = { ...c.policy, ...policyChanges };
-      if (cellCommits !== undefined) c.cell_commits = cellCommits;
-      if (promptRetention !== undefined) c.prompt_retention = promptRetention;
-      if (legacyJournal !== undefined && promptRetention === undefined) {
-        c.prompt_retention = legacyJournal === 'on' ? 'local' : 'off';
-        console.error(`[agent-tree] --prompt-journal is deprecated; mapped ${legacyJournal} to prompt-retention=${c.prompt_retention}.`);
+      const layoutNow = configViewDeps.classifySettingsTree();
+      if (layoutNow === 'empty') {
+        // Bootstrap the Ktav settings layout (fence + config.ktav) first.
+        configViewDeps.applySettingsMigration();
+      } else if (layoutNow !== 'ktav') {
+        die(`Refused: config set requires an existing tree to be migrated to format ${ENGINE_FORMAT_VERSION} first. `
+          + 'Run "migrate --check", then "migrate" (after active locks clear).', 1);
       }
-      writeConfig(c);
-      return c;
+      configViewDeps.applyConfigChanges({ portable: portableChanges, local: localChanges });
+      return configViewDeps.readConfig();
     });
+    if (legacyMapped !== null) {
+      console.error(`[agent-tree] --prompt-journal is deprecated; mapped ${legacyJournal} to prompt-retention=${legacyMapped}.`);
+    }
     console.log(JSON.stringify(cfg, null, 2));
     return;
   }

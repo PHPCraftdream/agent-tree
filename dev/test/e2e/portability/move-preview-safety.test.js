@@ -87,7 +87,7 @@ function setupTree({ depthMax = 4, fanoutMax = 6 } = {}) {
   createNode(OTHER);
 }
 
-test('safeConfig: a symlinked _meta/config.json is a blocker with NO limit findings; a missing config.json keeps the birth defaults (fanout on the default)', () => {
+test('safeConfig: a symlinked _meta/config.json is a blocker with NO limit findings; a symlinked config.ktav or _meta/local.ktav names its own path; a missing settings layout keeps the birth defaults (fanout on the default)', () => {
   setupTree();
   makeJunction(join(agentsRoot, '_meta', 'config.json'), join(agentsRoot, '_meta', ...OTHER.split('/')));
   const linked = moveOnce({});
@@ -95,18 +95,47 @@ test('safeConfig: a symlinked _meta/config.json is a blocker with NO limit findi
   assert.deepEqual(withCode(linked, 'unsafe_path').map((f) => f.path), ['_meta/config.json']);
   // config is null: section 4 (depth AND fanout) is skipped wholesale, not evaluated on defaults.
   assert.deepEqual(codesOf(linked), ['unsafe_path', 'rollback_plan']);
-  // Missing config.json is the valid no-config path: readConfig's defaults (depth_max 4,
-  // fanout_max 6) still drive the checks — 6 counted children under the new parent + the
-  // moved source exceed the DEFAULT fanout, proving the default chain, not silence.
+  // Missing settings layout (no config.ktav, no local.ktav, no fence) is the valid
+  // no-config path: readConfig's defaults (depth_max 4, fanout_max 6) still drive the
+  // checks — 6 counted children under the new parent + the moved source exceed the
+  // DEFAULT fanout, proving the default chain, not silence.
   setupTree();
   rmSync(join(agentsRoot, '_meta', 'config.json'));
+  rmSync(join(agentsRoot, 'config.ktav'), { force: true });
+  rmSync(join(agentsRoot, '_meta', 'local.ktav'), { force: true });
   for (const name of ['c1', 'c2', 'c3', 'c4', 'c5']) createNode(`${TGT}/${name}`);
   writeReservation(TGT, 'in-flight-slot');
   const defaults = moveOnce({});
   dieOf(defaults, 4);
   const limit = withCode(defaults, 'child_limit_exceeded')[0];
   assert.match(limit.detail, /holds 6 child node\(s\)/);
-  assert.match(limit.detail, /fanout_max=6/, 'the CONFIG DEFAULT binds when config.json is absent');
+  assert.match(limit.detail, /fanout_max=6/, 'the CONFIG DEFAULT binds when the settings layout is absent');
+
+  // A Ktav tree whose fence alone is missing is a CORRUPT fence, not defaults:
+  // readConfig fails and the preview stops (exit 1) instead of applying defaults.
+  setupTree();
+  rmSync(join(agentsRoot, '_meta', 'config.json'));
+  const corrupt = moveOnce({});
+  assert.ok(corrupt.error instanceof state.EngineDie && corrupt.error.code === 1,
+    `a corrupt fence (config.ktav without the fence) stops the preview: ${corrupt.error?.message}`);
+  assert.equal(corrupt.result, null);
+
+  // A junctioned portable settings leaf is an unsafe_path blocker naming that leaf,
+  // and the limit checks are skipped, never evaluated on defaults.
+  setupTree({ fanoutMax: 0 }); // any evaluated fanout WOULD fire on this tree
+  makeJunction(join(agentsRoot, 'config.ktav'), join(agentsRoot, '_meta', ...OTHER.split('/')));
+  const ktavLink = moveOnce({});
+  dieOf(ktavLink, 4);
+  assert.ok(withCode(ktavLink, 'unsafe_path').some((f) => f.path === 'config.ktav'),
+    'the blocker names the relative config.ktav path');
+  assert.deepEqual(withCode(ktavLink, 'child_limit_exceeded'), [], 'limit checks are skipped');
+
+  setupTree();
+  makeJunction(join(agentsRoot, '_meta', 'local.ktav'), join(agentsRoot, '_meta', ...OTHER.split('/')));
+  const localLink = moveOnce({});
+  dieOf(localLink, 4);
+  assert.ok(withCode(localLink, 'unsafe_path').some((f) => f.path === '_meta/local.ktav'),
+    'the blocker names the relative _meta/local.ktav path');
 });
 
 test('safeResolveLimit: a symlinked passport at an ANCESTOR of the target blocks BOTH limit checks (skipped, never "no limit" / never "0 children")', () => {

@@ -357,7 +357,7 @@ test('a migrated journal gives the journal figures, still without writing', () =
 }));
 
 // Clean-clone restore regression: no manual _meta/config.json anywhere.
-test('clean _meta clone: check is read-only and plans the config bootstrap; apply creates format 6 and live passports', () => withTempProject((project) => {
+test('clean _meta clone: check is read-only and plans the config bootstrap; apply creates format 7 and live passports', () => withTempProject((project) => {
   const agents = join(project, '.agents');
   restoreProfile(agents, 'entry', { id: '12345678-1234-4234-8234-123456789abc' });
   restoreProfile(agents, 'entry/leaf', { id: '22345678-1234-4234-8234-123456789abc' });
@@ -365,16 +365,22 @@ test('clean _meta clone: check is read-only and plans the config bootstrap; appl
   assert.equal(check.status, 0, check.stderr);
   const checked = JSON.parse(check.stdout);
   assert.deepEqual(checked.nodes.map((n) => n.status), ['would-restore-active', 'would-restore-active']);
-  assert.deepEqual(checked.config_bootstrap, { format_version: 6, prompt_retention: 'local', status: 'planned' });
+  assert.deepEqual(checked.config_bootstrap, { format_version: 7, prompt_retention: 'local', status: 'planned' });
   assert.equal(existsSync(join(agents, '_meta')), false, 'check never writes');
 
   const apply = owner(project, `profile restore --apply --agents-root ${agents} --confirm-root ${agents}`);
   assert.equal(apply.status, 0, apply.stderr);
   const done = JSON.parse(apply.stdout);
   assert.deepEqual(done.nodes.map((n) => n.status), ['restored-active', 'restored-active']);
-  assert.deepEqual(done.config_bootstrap, { format_version: 6, prompt_retention: 'local', status: 'created' });
-  const config = JSON.parse(readFileSync(join(agents, '_meta', 'config.json'), 'utf8'));
-  assert.deepEqual(config, { format_version: 6, prompt_retention: 'local' });
+  assert.deepEqual(done.config_bootstrap, { format_version: 7, prompt_retention: 'local', status: 'created' });
+  const portable = JSON.parse(JSON.stringify(Object.fromEntries(
+    readFileSync(join(agents, 'config.ktav'), 'utf8').split('\n').filter((line) => line.includes(':')).map((line) => {
+      const i = line.indexOf(':'); return [line.slice(0, i).trim(), JSON.parse(line.slice(i + 1).trim())];
+    }),
+  )));
+  assert.equal(portable.format_version, 7, 'config.ktav is stamped format 7');
+  assert.match(readFileSync(join(agents, '_meta', 'local.ktav'), 'utf8'), /prompt_retention: local/);
+  assert.deepEqual(JSON.parse(readFileSync(join(agents, '_meta', 'config.json'), 'utf8')), { format_version: 7 }, 'config.json is only a format fence');
   const parent = JSON.parse(readFileSync(join(agents, '_meta', 'entry', 'passport.json'), 'utf8'));
   assert.equal(parent.state, 'live');
   assert.deepEqual(parent.children, ['leaf']);
@@ -418,7 +424,8 @@ test('clean-clone flow: restore check+apply and configure via real CLI; session 
 
   const configured = cli('profile configure entry --backend claude --model claude-sonnet-4-5 --depth-max 4 --fanout-max 6 --budget 1');
   assert.equal(configured.status, 0, configured.stderr);
-  assert.equal(JSON.parse(readFileSync(join(agents, '_meta', 'config.json'), 'utf8')).format_version, 6, 'still format 6, never migrated by session new');
+  assert.equal(JSON.parse(readFileSync(join(agents, '_meta', 'config.json'), 'utf8')).format_version, 7, 'still format 7, never migrated by session new');
+  assert.match(readFileSync(join(agents, 'config.ktav'), 'utf8'), /format_version: 7/);
 
   // Paid boundary: runDirect invokes sessionNew with a deterministic stubbed
   // backendCall — the real Claude resolver in callBackend is never reached,

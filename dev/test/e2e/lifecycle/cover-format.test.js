@@ -14,16 +14,25 @@ const state = await import('../../../../skills/agent-new/assets/lib/foundation/s
 const format = await import('../../../../skills/agent-new/assets/lib/coordination/format.js');
 const migrate = await import('../../../../skills/agent-new/assets/lib/views/cold/migrate.js');
 const config = await import('../../../../skills/agent-new/assets/lib/views/display/config.js');
+const meta = await import('../../../../skills/agent-new/assets/lib/coordination/meta.js');
 
 const TOP = format.ENGINE_FORMAT_VERSION;
 const metaRoot = join(root, '_meta');
 const configPath = join(metaRoot, 'config.json');
+const ktavPath = join(root, 'config.ktav');
+const localKtavPath = join(metaRoot, 'local.ktav');
 const long = '2000-01-01T00:00:00.000Z';
 
-function reset() { rmSync(metaRoot, { recursive: true, force: true }); }
+function reset() {
+  rmSync(metaRoot, { recursive: true, force: true });
+  rmSync(ktavPath, { force: true });
+}
 function writeFile(path, text) { mkdirSync(join(path, '..'), { recursive: true }); writeFileSync(path, text); }
+// LEGACY seeding: a raw old-layout config.json (format <= 6).
 function writeConfig(value) { writeFile(configPath, JSON.stringify(value, null, 2) + '\n'); }
 function readConfig() { return JSON.parse(readFileSync(configPath, 'utf8')); }
+// The new-format fence carries ONLY the format; effective values come from meta.readConfig().
+function readFence() { return JSON.parse(readFileSync(configPath, 'utf8')); }
 function node(address) {
   writeFile(join(metaRoot, ...address.split('/'), 'passport.json'), JSON.stringify({ address, children: [], sessions: {} }) + '\n');
 }
@@ -86,13 +95,17 @@ test('treeAddresses lists every node and every locks folder once, sorted', () =>
   assert.deepEqual(format.treeAddresses(), ['alpha', 'beta']);
 });
 
-test('stampFirstBirth stamps a fresh tree once; a stamped tree is left alone', () => {
+test('stampFirstBirth bootstraps a fresh format-7 tree (fence + config.ktav); a legacy stamped tree is left alone', () => {
   reset();
   format.stampFirstBirth('alpha');
-  assert.equal(readConfig().format_version, TOP);
+  assert.deepEqual(readFence(), { format_version: TOP }, 'the fence carries only the format');
+  assert.equal(meta.readConfig().format_version, TOP);
+  assert.equal(existsSync(ktavPath), true);
+  reset();
   writeConfig({ format_version: 3, depth_max: 2 });
   format.stampFirstBirth('alpha');
-  assert.deepEqual(readConfig(), { format_version: 3, depth_max: 2 });
+  assert.deepEqual(readConfig(), { format_version: 3, depth_max: 2 }, 'legacy tree untouched');
+  assert.equal(existsSync(ktavPath), false, 'no Ktav bootstrap on an already-stamped legacy tree');
 });
 
 test('stampFirstBirth does not fail the birth when the stamp cannot be written', () => {
@@ -101,6 +114,7 @@ test('stampFirstBirth does not fail the birth when the stamp cannot be written',
   const { err } = capture(() => format.stampFirstBirth('alpha'));
   assert.equal(err.length, 1);
   assert.match(err[0], /could not stamp the tree format after the first birth on alpha/);
+  assert.equal(existsSync(ktavPath), false, 'a failed stamp leaves no partial Ktav bootstrap');
   rmSync(configPath, { recursive: true, force: true });
 });
 
@@ -158,14 +172,16 @@ test('newerTreeMessage names both formats and says what to do', () => {
 
 test('cmdMigrate --check: a current tree is up to date; an older one names the steps; a newer one is refused', () => {
   reset();
-  writeConfig({ format_version: TOP });
+  meta.writeConfig({}); // a current tree is the full Ktav layout, not a bare fence
   state.args.check = true;
   try {
     const current = capture(() => migrate.cmdMigrate());
     assert.deepEqual(current.out, [`tree format: ${TOP}`, `engine format: ${TOP}`, 'up to date: no migration needed']);
 
+    reset();
     writeConfig({ format_version: TOP - 1 });
     assert.throws(() => migrate.cmdMigrate(), (e) => codeOf(1)(e) && /migration needed: run "migrate"/.test(e.message));
+    reset();
     writeConfig({ format_version: TOP + 1 });
     assert.throws(() => migrate.cmdMigrate(), (e) => codeOf(1)(e) && /newer than this engine/.test(e.message));
   } finally {
@@ -175,7 +191,7 @@ test('cmdMigrate --check: a current tree is up to date; an older one names the s
 
 test('cmdMigrate --check diagnoses pre-existing child-name collisions read-only and leaves nodes readable', () => {
   reset();
-  writeConfig({ format_version: TOP });
+  meta.writeConfig({});
   node('backend');
   node('backend/notes');
   node('backend/worker');
@@ -202,7 +218,7 @@ test('cmdMigrate --check diagnoses pre-existing child-name collisions read-only 
 
 test('cmdMigrate --check diagnoses nested collisions read-only and leaves legacy nodes readable', () => {
   reset();
-  writeConfig({ format_version: TOP });
+  meta.writeConfig({});
   node('alpha');
   node('alpha/notes');
   node('alpha/worker');
@@ -231,19 +247,22 @@ test('cmdMigrate --check diagnoses nested collisions read-only and leaves legacy
   assert.equal(readFileSync(join(metaRoot, 'alpha', 'worker', 'passport.json'), 'utf8'), JSON.stringify({ address: 'alpha/worker', children: [], sessions: {} }) + '\n', 'unaffected node still readable');
 });
 
-test('cmdMigrate: a tree already at the engine format says so; an old tree with a node is migrated and reports the steps', () => {
+test('cmdMigrate: a Ktav tree says so; an old tree with a node is migrated to 7 with the fence-only layout', () => {
   reset();
-  writeConfig({ format_version: TOP });
+  meta.writeConfig({});
   assert.deepEqual(capture(() => migrate.cmdMigrate()).out, [`tree format is ${TOP} (engine ${TOP}): nothing to migrate`]);
 
   reset();
   node('alpha');
-  writeConfig({ depth_max: 3 });
+  writeConfig({ depth_max: 3 }); // legacy layout, implicit format 0
   const { out } = capture(() => migrate.cmdMigrate());
   assert.equal(out.length, 1);
   assert.match(out[0], new RegExp(`^migrated tree format 0 -> ${TOP}: `));
-  assert.equal(readConfig().format_version, TOP);
-  assert.equal(readConfig().depth_max, 3);
+  assert.deepEqual(readFence(), { format_version: TOP }, 'the fence carries only the format');
+  assert.equal(meta.readConfig().format_version, TOP);
+  assert.equal(meta.readConfig().depth_max, 3, 'legacy settings stay private in local.ktav');
+  assert.equal(existsSync(ktavPath), true);
+  assert.equal(existsSync(localKtavPath), true, 'legacy settings stay in the private local.ktav');
 });
 
 test('cmdMigrate refuses with exit 7 while a node lock is live', () => {
@@ -277,27 +296,32 @@ test('config set refuses every setting on format 5 with nodes without changing c
     node('alpha');
     const before = readFileSync(configPath);
     state.args['prompt-journal'] = value;
-    assert.throws(() => config.cmdConfig(), (e) => codeOf(1)(e) && /requires an existing tree to be migrated to format 6 first/.test(e.message));
+    assert.throws(() => config.cmdConfig(), (e) => codeOf(1)(e)
+      && new RegExp(`requires an existing tree to be migrated to format ${TOP} first`).test(e.message));
     delete state.args['prompt-journal'];
     assert.deepEqual(readFileSync(configPath), before, `legacy --prompt-journal ${value} leaves config byte-for-byte unchanged`);
     assert.equal(existsSync(join(metaRoot, 'locks')), false, 'refusal does not persist a config mutex lock');
   }
 });
 
-test('config set allows an empty tree, and its first birth stamps the current format', () => {
+test('config set allows an empty tree and bootstraps the format-7 layout immediately; its first birth is then a no-op', () => {
   reset();
   state.args['depth-max'] = '4';
   capture(() => config.cmdConfig());
   delete state.args['depth-max'];
-  assert.equal(readConfig().depth_max, 4);
+  assert.deepEqual(readFence(), { format_version: TOP }, 'the empty tree bootstrap writes the fence right away');
+  assert.equal(meta.readConfig().depth_max, 4);
+  assert.equal(meta.readConfig().format_version, TOP);
+  assert.equal(existsSync(ktavPath), true);
   assert.equal(format.treeHasNodes(), false);
   format.stampFirstBirth('alpha');
-  assert.equal(readConfig().format_version, TOP);
+  assert.deepEqual(readFence(), { format_version: TOP }, 'the first birth finds the tree already stamped');
+  assert.equal(meta.readConfig().depth_max, 4);
 });
 
 test('config set: a valid set writes the settings and prints the resulting config', () => {
   reset();
-  writeConfig({ depth_max: 3 });
+  meta.writeConfig({ depth_max: 3 }); // seed a current format-7 tree
   state.args['cell-commits'] = 'off';
   state.args['prompt-journal'] = 'off';
   state.args['depth-max'] = '5';
@@ -310,7 +334,9 @@ test('config set: a valid set writes the settings and prints the resulting confi
   assert.equal(printed.cell_commits, 'off');
   assert.equal(printed.prompt_retention, 'off');
   assert.equal(Object.hasOwn(printed, 'prompt_journal'), false);
-  assert.deepEqual(readConfig(), printed);
+  assert.deepEqual(meta.readConfig(), printed, 'the printed JSON is the effective merged config');
+  assert.deepEqual(readFence(), { format_version: TOP }, 'the fence still carries only the format');
+  assert.equal(existsSync(localKtavPath), true, 'prompt retention is a private local-layer setting');
 });
 
 test('request-limit: refusals for missing values, an unknown field and an unknown agent; a valid request is recorded and exits 5', () => {
@@ -341,9 +367,10 @@ test('request-limit: refusals for missing values, an unknown field and an unknow
 // cmdConfig and cmdLimits with the subcommand passed explicitly (a seam; the dispatcher passes none).
 test('config: get prints the config; an unknown subcommand is a usage error', () => {
   reset();
-  writeConfig({ depth_max: 3, format_version: TOP });
+  meta.writeConfig({ depth_max: 3 });
   const { out } = capture(() => config.cmdConfig('get'));
   assert.equal(JSON.parse(out.join('\n')).depth_max, 3);
+  assert.equal(JSON.parse(out.join('\n')).format_version, TOP);
   assert.throws(() => config.cmdConfig('bogus'), (e) => codeOf(1)(e) && /Usage: config get/.test(e.message));
 });
 
