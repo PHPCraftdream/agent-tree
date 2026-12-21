@@ -25,6 +25,39 @@ export const processDeps = {
   sleep: sleepMs,
 };
 
+let probeSeq = 0;
+
+// Windows only, evidence-gated: CREATE_NEW can report a permission-class code
+// (EPERM/EACCES/EBUSY) while the previous lock/guard name is pending deletion
+// (its last reader has not closed). That transient state is NOT assumed from
+// the error code: a unique probe file must be exclusively created and removed
+// in the same directory (so the directory itself accepts creates) AND one
+// immediate retry of the SAME exclusive create must succeed. Returns true when
+// the retry created the file, false when the retry lost to EEXIST (ordinary
+// contention — the caller handles it exactly like EEXIST). Every other case
+// rethrows the ORIGINAL error unchanged: no waiting, no corpse/reclaim
+// analysis, no section entry. Never starts a reclaim and never touches the
+// lock path on a permission verdict alone.
+export function retryExclusiveCreate(deps, path, body, error) {
+  if (processDeps.platform !== 'win32') throw error;
+  const code = error && error.code;
+  if (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY') throw error;
+  const probe = `${path}.probe-${process.pid}-${++probeSeq}`;
+  try {
+    deps.writeFileSync(probe, '', { flag: 'wx' });
+  } catch {
+    throw error; // the directory refuses creates: a persistent access failure
+  }
+  try { deps.unlinkSync(probe); } catch { /* best-effort cleanup; a probe name is never a lock */ }
+  try {
+    deps.writeFileSync(path, body, { flag: 'wx' });
+    return true;
+  } catch (e2) {
+    if (e2 && e2.code === 'EEXIST') return false;
+    throw error; // still refusing the same name: report the original error
+  }
+}
+
 // PER SESSION, not per address: two sessions of one agent may legally run in
 // parallel, and an address-wide lock would serialize away that concurrency.
 // Engine-written only — a liveness signal for cold reads ("a call is in
@@ -258,8 +291,9 @@ export function tokenOwnerAlive(token) {
 //
 // Returns true when THIS caller claimed the path (`body` is now its
 // content), false on any loss (guard lost, fresh read no longer the judged
-// corpse, final create hit EEXIST) — caller must busy-refuse (or, for
-// withMutexAt, retry its acquire loop).
+// corpse, final create hit EEXIST — including a Windows transient name
+// conflict whose evidence-gated retry still lost) — caller must busy-refuse
+// (or, for withMutexAt, retry its acquire loop).
 export function claimReclaimedPath(p, corpseToken, body, corpseParsed) {
   const guardPath = p + '.reclaim';
   const guardBody = JSON.stringify({ pid: process.pid, token: newLockToken(), target: p }) + '\n';
@@ -269,21 +303,30 @@ export function claimReclaimedPath(p, corpseToken, body, corpseParsed) {
       processDeps.writeFileSync(guardPath, guardBody, { flag: 'wx' });
       held = true;
     } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
-      // Round 16: guard already exists. Before refusing, judge it — a HARD
-      // kill inside the guarded section (the residual risk documented above)
-      // strands the guard FOREVER, since its owner never runs the finally,
-      // and every future reclaim then busy-refuses at this EEXIST. A guard
-      // whose recorded owner is PROVABLY dead is that remnant — steal it and
-      // retry the create once. Losing the steal (live/undeterminable owner,
-      // or a sibling thief) or the retry is the same busy outcome as before.
-      if (!stealStaleGuard(guardPath, p)) return false;
-      try {
-        processDeps.writeFileSync(guardPath, guardBody, { flag: 'wx' });
-        held = true;
-      } catch (e2) {
-        if (e2.code === 'EEXIST') return false; // another claimant created its guard first — it won
-        throw e2;
+      if (e.code !== 'EEXIST') {
+        // Evidence-gated Windows transient name conflict: retried once after a
+        // successful directory probe; false means the retry lost to EEXIST and
+        // the guard is therefore occupied (handled identically below). Any
+        // persistent failure rethrows the original error immediately.
+        if (retryExclusiveCreate(processDeps, guardPath, guardBody, e)) held = true;
+      }
+      if (!held) {
+        // Round 16: guard already exists. Before refusing, judge it — a HARD
+        // kill inside the guarded section (the residual risk documented above)
+        // strands the guard FOREVER, since its owner never runs the finally,
+        // and every future reclaim then busy-refuses at this EEXIST. A guard
+        // whose recorded owner is PROVABLY dead is that remnant — steal it and
+        // retry the create once. Losing the steal (live/undeterminable owner,
+        // or a sibling thief) or the retry is the same busy outcome as before.
+        if (!stealStaleGuard(guardPath, p)) return false;
+        try {
+          processDeps.writeFileSync(guardPath, guardBody, { flag: 'wx' });
+          held = true;
+        } catch (e2) {
+          if (e2.code === 'EEXIST') return false; // another claimant created its guard first — it won
+          if (retryExclusiveCreate(processDeps, guardPath, guardBody, e2)) held = true;
+          else return false; // the evidence-gated retry lost to EEXIST — another claimant won
+        }
       }
     }
     // Fresh re-read UNDER the guard: the earlier read is stale by definition
@@ -309,8 +352,8 @@ export function claimReclaimedPath(p, corpseToken, body, corpseParsed) {
     try {
       processDeps.writeFileSync(p, body, { flag: 'wx' });
     } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
-      return false; // lost the create race — not the holder
+      if (e.code === 'EEXIST') return false; // lost the create race — not the holder
+      if (!retryExclusiveCreate(processDeps, p, body, e)) return false; // the evidence-gated retry lost to EEXIST — not the holder
     }
     return true;
   } finally {

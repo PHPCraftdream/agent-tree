@@ -112,8 +112,14 @@ describe('agent-tree runtime locks: legacy pin-token compatibility and native pr
       const run = runEngineAsync(sb.dir, ['send', 'a'], { stdin: 'SLOWCALL:8000' });
       tracker.track(run.child);
       const path = lockPath(sb, 'a', 'main');
-      await waitFor(() => existsSync(path), { cap: 20000, desc: 'session lock' });
-      const lock = JSON.parse(readFileSync(path, 'utf8'));
+      // При wx имя видно раньше завершающего перевода строки.
+      let snapshot = '';
+      await waitFor(() => {
+        try { snapshot = readFileSync(path, 'utf8'); }
+        catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+        return snapshot.endsWith('\n');
+      }, { cap: 20000, desc: 'complete session lock record' });
+      const lock = JSON.parse(snapshot);
       assert.equal(String(lock.token).split('-')[0], String(run.child.pid), 'token PID must be the engine child PID');
       if (process.platform === 'linux') {
         assert.match(lock.token, /^\d+-\d+-\d+$/, 'Linux v2 token: ' + lock.token);

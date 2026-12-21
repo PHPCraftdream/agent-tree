@@ -200,3 +200,71 @@ test('mutex timeout honors fail-closed and typed deadline behavior', () => {
   assert.throws(() => locks.withMutexAt(p, 'write', () => 'no'), (e) => e instanceof state.MutexTimeoutError && e.code === 7);
   rmSync(p, { force: true });
 });
+
+test('withMutexAt retries a Windows transient name conflict once after a probe, and fails fast with the original error on a persistent refusal', () => {
+  const p = join(root, 'win-conflict.mutex');
+  mkdirSync(root, { recursive: true });
+  const oldMutex = { ...locks.mutexDeps };
+  const oldDeps = { ...locks.processDeps };
+  try {
+    locks.processDeps.platform = 'win32';
+    let lockWrites = 0;
+    let probeWrites = 0;
+    let bodyRuns = 0;
+    locks.mutexDeps.writeFileSync = (path, ...rest) => {
+      if (path === p) {
+        lockWrites++;
+        if (lockWrites === 1) throw Object.assign(new Error('name pending deletion'), { code: 'EPERM' });
+        return writeFileSync(path, ...rest);
+      }
+      probeWrites++;
+      return writeFileSync(path, ...rest);
+    };
+    assert.equal(locks.withMutexAt(p, 'win-transient', () => { bodyRuns++; return 'acquired'; }), 'acquired');
+    assert.equal(bodyRuns, 1);
+    assert.equal(lockWrites, 2);
+    assert.equal(probeWrites, 1);
+    assert.equal(existsSync(p), false);
+
+    const persistent = Object.assign(new Error('persistent denied'), { code: 'EACCES' });
+    const p2 = join(root, 'win-persist.mutex');
+    lockWrites = 0;
+    probeWrites = 0;
+    locks.mutexDeps.writeFileSync = (path) => {
+      if (path === p2) { lockWrites++; throw persistent; }
+      probeWrites++;
+    };
+    const t0 = Date.now();
+    assert.throws(() => locks.withMutexAt(p2, 'win-persist', () => { bodyRuns++; return 'no'; }), (e) => e === persistent);
+    assert.ok(Date.now() - t0 < 1000, 'a persistent permission failure must fail fast, not wait for the mutex deadline');
+    assert.equal(lockWrites, 2);
+    assert.equal(probeWrites, 1);
+    assert.equal(bodyRuns, 1, 'the section body must not run on a persistent refusal');
+
+    const unreachable = Object.assign(new Error('access denied'), { code: 'EPERM' });
+    const p3 = join(root, 'win-probe-fails.mutex');
+    lockWrites = 0;
+    probeWrites = 0;
+    locks.mutexDeps.writeFileSync = (path) => {
+      if (path === p3) { lockWrites++; throw unreachable; }
+      probeWrites++;
+      throw Object.assign(new Error('dir denied'), { code: 'EACCES' });
+    };
+    assert.throws(() => locks.withMutexAt(p3, 'win-probe-fails', () => { bodyRuns++; return 'no'; }), (e) => e === unreachable);
+    assert.equal(lockWrites, 1);
+    assert.equal(probeWrites, 1);
+    assert.equal(bodyRuns, 1);
+
+    locks.mutexDeps.writeFileSync = () => { throw Object.assign(new Error('disk gone'), { code: 'EIO' }); };
+    assert.throws(() => locks.withMutexAt(join(root, 'eio.mutex'), 'eio', () => 'no'), { code: 'EIO' });
+    assert.equal(probeWrites, 1, 'a non-permission error is never probed');
+    locks.processDeps.platform = 'linux';
+    locks.mutexDeps.writeFileSync = () => { throw Object.assign(new Error('denied'), { code: 'EPERM' }); };
+    assert.throws(() => locks.withMutexAt(join(root, 'posix.mutex'), 'posix', () => 'no'), { code: 'EPERM' });
+    assert.equal(probeWrites, 1, 'a POSIX permission error is never probed');
+  } finally {
+    Object.assign(locks.mutexDeps, oldMutex);
+    Object.assign(locks.processDeps, oldDeps);
+    rmSync(p, { force: true });
+  }
+});
