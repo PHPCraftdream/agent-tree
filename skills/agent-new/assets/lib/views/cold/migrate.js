@@ -9,8 +9,8 @@ import {
 import { lockEntriesReadOnly } from '../locks-display.js';
 import {
   previewSettingsMigration, applySettingsMigration, rollbackSettingsMigration, settingsMigrationPending,
-} from '../../settings/migrate.js';
-import { parsePortableFields } from '../../settings/schema.js';
+} from '../../../settings/migrate.js';
+import { parsePortableFields } from '../../../settings/schema.js';
 import { refreshProjectGitignore } from '../../foundation/git/repository.js';
 
 // Read-only diagnosis of node addresses that already collide with a reserved

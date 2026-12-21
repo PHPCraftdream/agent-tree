@@ -14,8 +14,8 @@ import { withConfigMutex, tokenPid, withCellMutex } from '../../coordination/loc
 import { readTreeFormat, treeHasNodes, ENGINE_FORMAT_VERSION } from '../../coordination/format.js';
 import { lockEntries, rootLockGuardEntries, busyLabel, sessionBusyLabel } from '../locks-display.js';
 import { readMeta, updateMeta, readConfig, segCount, walkMeta, stamp, runsPath, readRuns, foldFailedBirthCost, assertPolicyFormat } from '../../coordination/meta.js';
-import { classifySettingsTree, applyConfigChanges } from '../../settings/store.js';
-import { applySettingsMigration } from '../../settings/migrate.js';
+import { classifySettingsTree, applyConfigChanges } from '../../../settings/store.js';
+import { applySettingsMigration } from '../../../settings/migrate.js';
 import { TREE_KTAV_FORMAT } from '../../foundation/state.js';
 import {
   journalEntryTaints, withJournalMutex, journalEntries, warnJournalCorruption, journalCorruption,

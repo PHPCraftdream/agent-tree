@@ -6,7 +6,7 @@ import { projectDir, AGENTS_ROOT, cellDir, META_ROOT, CONFIG_PATH, toGlobPath, w
 import { withCellMutex, withGitMutex } from '../../coordination/locks-core.js';
 import { gitCell } from './runner.js';
 import { refuseIfCellGitOrphanSuspected, haltIfKillUnconfirmed, GitTreeKillUnconfirmedError } from './orphan.js';
-import { isKtavTreeLayout, readTreeConfigSettings } from '../../settings/store.js';
+import { isKtavTreeLayout, readTreeConfigSettings } from '../../../settings/store.js';
 
 // Injectable seams: gitCell (the supervised runner), the locks, the project
 // dir, plus fs seams (realpath; lstat/readFile for the task snapshot builder

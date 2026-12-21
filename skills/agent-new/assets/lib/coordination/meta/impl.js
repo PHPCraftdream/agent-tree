@@ -16,7 +16,7 @@ import {
   CONFIG_PATH, META_ROOT, metaDir, passportPath, dialogPath, writeJsonAtomic,
   POLICY_KEYS, POLICY_DEFAULTS, POLICY_FORMAT, assertPolicyObject, parsePolicyArgv, assertPolicyHonored,
 } from '../../foundation/state.js';
-import { readTreeConfigSettings, writeNewTreeConfig } from '../../settings/store.js';
+import { readTreeConfigSettings, writeNewTreeConfig } from '../../../settings/store.js';
 import { withCellMutex, withRootMutex } from '../locks-core.js';
 import { appendEvent } from '../../events/capture.js';
 
