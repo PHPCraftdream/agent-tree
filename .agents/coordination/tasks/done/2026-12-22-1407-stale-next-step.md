@@ -26,7 +26,7 @@ counted; nothing is printed for zero, an uncommitted checkpoint, no next step or
 Where memory helped or misled in this task:
 1. Misled: all three checkpoints were out of date. Two named finished steps. For `backend` half was
    done, and only the old conversation showed that the live Codex run had not been repeated.
-2. Misled: 5 of 13 notes with metadata and 11 of 12 without it held outdated or unclear statements.
+2. Misled: 4 of 13 documents with metadata and 11 of 12 notes without it held outdated or unclear statements.
    The prompt journal note said that prompts go to Git by default, which stopped with format 6.
 3. Helped: the notes named the modules and rules to check, so checking them took little searching.
 
