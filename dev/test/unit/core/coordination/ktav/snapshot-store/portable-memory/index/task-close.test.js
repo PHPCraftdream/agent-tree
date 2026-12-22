@@ -159,6 +159,22 @@ test('cell_commits=task: the owner close commits brief, pinned documents and con
   refused('a.md', close, /already-closed brief/, 'another report');
 });
 
+test('tracked files and close documents join one commit; a tracked document is taken once', () => {
+  open('t.md');
+  writeFileSync(join(cell, 'data.txt'), 'before\n');
+  const old = note('older fact\n');
+  engineGit.bindTaskFiles(ADDR, 't.md', [`data.txt@${sha('before\n')}`, `notes/n.md@${old}`]);
+  writeFileSync(join(cell, 'data.txt'), 'after\n');
+  const pin = `${NOTE_ID}@${note('newer fact\n')}`;
+  const revision = writeCheckpoint(agents, ADDR, 'stage t');
+  const before = count();
+  const { result } = done('t.md', [...flags(revision, { knowledge: [pin] }), '--confirm', `data.txt@${sha('after\n')}`]);
+  assert.equal(result.commit, 'committed');
+  assert.equal(count(), before + 1);
+  assert.deepEqual(headFiles(), ['checkpoint.md', 'data.txt', 'notes/n.md', 'tasks/done/t.md'].map((p) => `.agents/${ADDR}/${p}`));
+  assert.equal(engineGit.readTrackingStore(ADDR)['t.md'], undefined, 'nothing is retained after a clean close');
+});
+
 test('a retry after a failed close commit publishes it once, without a second report', () => {
   open('b.md');
   const close = flags(writeCheckpoint(agents, ADDR, 'stage b'), { ci: 'passed' });
