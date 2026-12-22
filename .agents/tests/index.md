@@ -1,6 +1,7 @@
 <!-- agent-tree-navigation:start -->
 - [charter.md](charter.md) (legacy)
 - [ci-first-job-then-matrix](decisions/ci-first-job-then-matrix.md) — decision
+- [memory-comparison-needs-hidden-fact](decisions/memory-comparison-needs-hidden-fact.md) — decision
 - [notes/check-artifacts.md](notes/check-artifacts.md) (legacy)
 - [notes/ci-host-independence.md](notes/ci-host-independence.md) (legacy)
 - [notes/process-tests-cpu-cap.md](notes/process-tests-cpu-cap.md) (legacy)
