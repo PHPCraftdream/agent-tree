@@ -1,10 +1,29 @@
+```ktav agent-tree-metadata
+format: 1
+id: doc-53975ebc-064e-410d-8997-7d9034326f8f
+key: area-requests
+owner: owner
+kind: note
+links: []
+sources: [
+    skills/agent-new/assets/lib/lifecycle/area/request.js
+    skills/agent-new/assets/lib/lifecycle/area/decide.js
+    skills/agent-new/assets/lib/lifecycle/area/list.js
+]
+superseded_by: null
+verified: {
+    at: 2026-12-22
+    revision: git-f7cdfe7e005bb3fe470ca1c9a20624728ceff827
+    by: owner
+}
+```
 # Area requests: protocol
 
-An agent asks for a NEW node directly below itself. The node is created only after a senior decides. No waiting: the request exits 5, a later command decides, and the requester learns the outcome afterwards (charter decision 21).
+An agent asks for a NEW node directly below itself. The node is created only after a senior decides. No waiting: the request exits 5, a later command decides, and the requester learns the outcome afterwards (charter decision 20).
 
 ## Request (`delegate area`, agent caller only)
 
-- Form: `delegate area <address> --role "<responsibility>" [--model <name>] [--effort <level>] [--from <source-address>] [--reason "..."] [--json]`.
+- Form: `delegate area <address> --role "<responsibility>" [--model <name>] [--effort <level>] [--from <source-address>] [--backend <name>] [--backend-opt key=value ...] [--reason "..."] [--json]`. The backend defaults to that of the requester's `main` session. With `--handoff` it is a transfer of notes with its own operation id: see `area handoff`.
 - `<address>` must be a direct child of the caller.
 - Preflight is the same as `new` (shared `preflightBirth`): address validity, duplicate, retired parent, `depth_max` of the new node, `fanout_max` of the caller, backend/model/effort options. A request that would fail is refused with the exit code and message `new` would give; nothing is recorded.
 - `--from` is limited to the requester's own subtree.
@@ -22,7 +41,7 @@ An agent asks for a NEW node directly below itself. The node is created only aft
 - Agent: its own requests and those of its direct children.
 - Owner: all, or those of the given address and its direct children.
 
-## Approve (`area approve <new-address> [--model] [--effort]`)
+## Approve (`area approve <new-address> [--model] [--effort] [--backend] [--backend-opt]`)
 
 - Re-checks every limit at approval time (limits may have changed).
 - Births the node through `birthNode` as the requester's child, with the birth message and cost accounting of `new`, under the usual budget admission.
@@ -42,7 +61,7 @@ An agent asks for a NEW node directly below itself. The node is created only aft
 
 ## Format
 
-- Pending entries with `kind: "area"` bump the tree to format 4: an older engine would show them as limit requests (charter decision 13).
+- Pending entries with `kind: "area"` bump the tree to format 4: an older engine would show them as limit requests (charter decision 13). The backend fields on an entry came with format 5.
 
 ## Verification
 

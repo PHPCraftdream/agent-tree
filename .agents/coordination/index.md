@@ -6,7 +6,7 @@
 - [format-7-rollback](decisions/format-7-rollback.md) — decision
 - [mcp-owner-is-explicit](decisions/mcp-owner-is-explicit.md) — decision
 - [refusal-before-work](decisions/refusal-before-work.md) — decision
-- [notes/area-requests.md](notes/area-requests.md) (legacy)
+- [area-requests](notes/area-requests.md) — note
 - [notes/lessons.md](notes/lessons.md) (legacy)
 - [list-json-shapes](notes/list-json-shapes.md) — note
 - [locks-and-stamp-rules](notes/locks-and-stamp-rules.md) — note
