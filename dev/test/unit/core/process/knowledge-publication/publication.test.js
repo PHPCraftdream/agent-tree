@@ -253,11 +253,11 @@ test('parent creation tolerates EEXIST races but fails on real mkdir errors', (t
       throw Object.assign(new Error('denied'), { code: 'EACCES' });
     },
   }, () => {
-    const thrown = expectPubError(() => publishTextFile(root, ['coord', 'notes', 'denied.md'], 'body', {
+    const thrown = expectPubError(() => publishTextFile(root, ['coord', 'decisions', 'denied.md'], 'body', {
       expectedRevision: null, createParent: true,
     }), 'publication_failed', { cause: true });
     assert.ok(!thrown.message.includes(root));
-    assert.equal(existsSync(join(root, 'coord', 'notes', 'denied.md')), false);
+    assert.equal(existsSync(join(root, 'coord', 'decisions', 'denied.md')), false);
   });
 });
 

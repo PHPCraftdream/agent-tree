@@ -360,12 +360,13 @@ test('all document kinds map to their area paths and invalid shapes are refused'
     assert.equal(result.document.path, path, kind);
     assert.equal(existsSync(join(root, diskOf(path))), true, kind);
   }
+  const unusedId = 'doc-66666666-6666-4666-8666-666666666666';
   expectPubError(
-    () => withGit({}, () => publishKnowledgeSave(root, { owner: 'editor' }, { area: 'coord', id: ID_A, key: 'x', kind: 'bogus', body: '# X\n' })),
+    () => withGit({}, () => publishKnowledgeSave(root, { owner: 'editor' }, { area: 'coord', id: unusedId, key: 'x', kind: 'bogus', body: '# X\n' })),
     'invalid_request',
   );
   expectPubError(
-    () => withGit({}, () => publishKnowledgeSave(root, { owner: 'editor' }, { area: 'coord', id: ID_A, key: '', kind: 'note', body: '# X\n' })),
+    () => withGit({}, () => publishKnowledgeSave(root, { owner: 'editor' }, { area: 'coord', id: unusedId, key: '', kind: 'note', body: '# X\n' })),
     'invalid_request',
   );
 });

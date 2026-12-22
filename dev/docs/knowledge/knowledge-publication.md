@@ -3,7 +3,7 @@
 This page documents the shared physical publication service for §8 of
 [portable-memory.md](../design/portable-memory.md#p08): saving and linking knowledge, archiving and decision records, persisted to disk inside the agents root, with navigation index refresh, derived-snapshot sync and git publication per area.
 It is the physical counterpart of the pure planners of [knowledge-write.md](knowledge-write.md). The CLI that drives it — `knowledge save|link|archive` and `decision record` (#91) — is documented in [knowledge-write-cli.md](knowledge-write-cli.md); MCP wiring remains future work. Regression tests live in `dev/test/unit/core/process/knowledge-publication/` (see Tests and CI verification).
-The #90 change is exactly the service (three new files: `service.js`, `publication.js`, `git.js` under [`skills/agent-new/assets/lib/coordination/meta/knowledge-write/`](../../../skills/agent-new/assets/lib/coordination/meta/knowledge-write/)), its tests and this page.
+The #90 change is exactly the service (three new files: `service.js`, `publication.js`, `git.js` under [`skills/agent-new/assets/lib/coordination/meta/knowledge-write/`](../../../skills/agent-new/assets/lib/coordination/meta/knowledge-write)), its tests and this page.
 
 ## Scope and boundaries
 
