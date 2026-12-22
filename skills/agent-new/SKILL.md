@@ -137,7 +137,8 @@ node "<ENGINE>" send backend/db --task schema --cwd "<PROJECT>"
 Supply the task body on stdin through the host's input facility or a safely
 streamed UTF-8 file, then close stdin. This is another potentially billed call;
 do it when the user's request includes the assignment. Follow `agent` for
-waiting, verification and `task done` with the final report.
+waiting, verification and `task done` with the final report, the current checkpoint
+revision, the verification and CI result, and the changed knowledge (or why none).
 
 The node's cell is `.agents/<address>/`: `charter.md` and `notes/` hold its memory,
 and `tasks/` holds router-authored briefs. Sessions, dialog, locks and journals
@@ -147,7 +148,8 @@ on the checked-out branch (`config set --cell-commits off` stops those commits).
 `cell_commits=task` the per-turn commits are skipped and birth makes no commit: `task open`
 accepts repeatable `--track <cell-relative-file>[@<sha256>]` (its sha256 is recorded at open;
 a dirty-at-open file needs the explicit `@` pin of its current sha256), commits
-nothing, and `task done` commits the brief plus tracked files that changed since open, are
+nothing, and `task done` commits the brief (with, for the owner, the changed checkpoint and
+listed knowledge documents) plus tracked files that changed since open, are
 unambiguously attributable, and whose exact final bytes the close CONFIRMS with repeatable
 `--confirm <path>@<sha256>` (task mode only, OWNER-ONLY — an agent caller is refused with exit
 1 before any write; agents close plain and never confirm bytes; a manual owner edit after a clean-at-open bind and

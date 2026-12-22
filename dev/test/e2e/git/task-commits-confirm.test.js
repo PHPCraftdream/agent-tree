@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process'; import { createHash } from 'node
 import { join } from 'node:path'; import { tmpdir } from 'node:os';
 import { createScriptedGit, captureIo, PUB } from '../../fixtures/task-commits-helpers.js';
 import { writeKtavTreeConfig } from '../../helpers/lifecycle/fixture.js';
-
+import { closeFlags } from '../../helpers/lifecycle/task-close.js';
 const base = mkdtempSync(join(tmpdir(), 'agent-tree-task-confirm-'));
 const proj = join(base, 'project');
 const agents = join(proj, '.agents');
@@ -46,7 +46,7 @@ function setCmd(positional, argvExtra = []) {
   }
   state.args._ = positional;
   process.argv = [process.execPath, 'agent-tree.js', 'task', positional[0], ...positional.slice(1),
-    ...argvExtra, '--agents-root', agents, '--cwd', proj];
+    ...argvExtra, ...(positional[0] === 'done' ? closeFlags(agents, positional[1]) : []), '--agents-root', agents, '--cwd', proj];
 }
 const capture = (fn) => captureIo(fn).err;
 function dies(fn, pattern, code = 1) {
@@ -264,7 +264,7 @@ test('staged-brief pre-check: a staged OPEN brief is excluded as ambiguous (scri
 });
 
 test('COMMAND_FLAGS names --confirm on task done', () => {
-  assert.deepEqual(state.COMMAND_FLAGS.task.done, ['confirm']);
+  assert.deepEqual(state.COMMAND_FLAGS.task.done, ['confirm', 'checkpoint', 'verification', 'ci', 'knowledge', 'no-knowledge']);
 });
 
 test('--confirm parsing: missing value, bad syntax, and differing duplicates die', () => {

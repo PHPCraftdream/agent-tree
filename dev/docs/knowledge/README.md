@@ -20,6 +20,7 @@ protects them, traps, why decisions were made, how to check a change, and what i
 | [knowledge-write-cli.md](knowledge-write-cli.md) | The `knowledge save`, `link` and `archive` / `decision record` CLI (#91): flags, stdin body, trusted context and the json-v2 projection |
 | [task-memory.md](task-memory.md) | §11 `task update` and `checkpoint save`: managed Markdown regions, private attempts, checkpoint rules |
 | [mcp.md](mcp.md) | §14 `mcp`: the optional stdio MCP server over the write commands, its tools, identity, protocol and how to add a tool (#96) |
+| [task-close.md](task-close.md) | §12 `task done`: required verification and knowledge statement, claim vs acceptance, close commits and retries |
 
 ## Rules for a page
 
