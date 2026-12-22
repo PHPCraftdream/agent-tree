@@ -1,33 +1,13 @@
 // CLI and MCP on two identical trees give the same documents, refusals and files
 // (§14, #96). Real processes of the source engine; no git and no model.
 import test from 'node:test';
-import assert from 'node:assert/strict';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import {
-  BRIEF, ID_A, ID_B, ID_D, mcpCall, portableFiles, runEngine, tempProject,
+  BRIEF, ID_A, ID_B, ID_D, parityPair,
 } from '../../../../helpers/interface/mcp.js';
 
-function pair(t) {
-  const cliProject = tempProject(t);
-  const mcpProject = tempProject(t);
-  // One request both ways; `code` is the reason_code both must report.
-  return function same(code, [args, input = ''], [tool, toolArgs], env = {}) {
-    const cli = runEngine([...args, '--cwd', cliProject, '--output-format', 'json-v2'], { cwd: cliProject, input, env });
-    const mcp = mcpCall(mcpProject, tool, toolArgs, { env });
-    const document = JSON.parse(cli.stdout);
-    assert.equal(document.reason_code, code, cli.stdout);
-    assert.deepEqual(mcp.structuredContent, document, code);
-    assert.equal(mcp.isError, cli.status !== 0, code);
-    assert.equal(cli.status, document.exit_code, code);
-    assert.deepEqual(portableFiles(mcpProject), portableFiles(cliProject), code);
-    const answer = JSON.stringify(mcp);
-    for (const secret of [basename(mcpProject), 'secret-BODY', 'secret-BRIEF']) {
-      assert.ok(!answer.includes(secret), `${code} leaked ${secret}`);
-    }
-    return { revision: document.result?.document.revision, projects: [cliProject, mcpProject] };
-  };
-}
+const revisionOf = (answer) => answer.document.result.document.revision;
 
 const NOTE = '# Alpha\r\nsecret-BODY\n';
 const saveA = [
@@ -42,16 +22,16 @@ const saveB = [['knowledge', 'save', '--area', 'coord', '--id', ID_B, '--key', '
 const toolSaveB = ['knowledge_save', { area: 'coord', id: ID_B, key: 'beta', kind: 'note', body: '# Beta\n' }];
 
 test('every operation and its retry give the same document and the same files', (t) => {
-  const same = pair(t);
-  const note = same('knowledge_save_published', saveA, toolSaveA);
+  const { same } = parityPair(t);
+  const note = revisionOf(same('knowledge_save_published', saveA, toolSaveA));
   same('knowledge_save_unchanged', saveA, toolSaveA);
   same('knowledge_save_published', saveB, toolSaveB);
-  const linked = same('knowledge_link_published',
-    [['knowledge', 'link', '--area', 'coord', '--source', ID_A, '--target', ID_B, '--expected-revision', note.revision]],
-    ['knowledge_link', { area: 'coord', source: ID_A, target: ID_B, expected_revision: note.revision }]);
+  const linked = revisionOf(same('knowledge_link_published',
+    [['knowledge', 'link', '--area', 'coord', '--source', ID_A, '--target', ID_B, '--expected-revision', note]],
+    ['knowledge_link', { area: 'coord', source: ID_A, target: ID_B, expected_revision: note }]));
   same('knowledge_archive_published',
-    [['knowledge', 'archive', '--area', 'coord', '--id', ID_A, '--superseded-by', ID_B, '--expected-revision', linked.revision]],
-    ['knowledge_archive', { area: 'coord', id: ID_A, superseded_by: ID_B, expected_revision: linked.revision }]);
+    [['knowledge', 'archive', '--area', 'coord', '--id', ID_A, '--superseded-by', ID_B, '--expected-revision', linked]],
+    ['knowledge_archive', { area: 'coord', id: ID_A, superseded_by: ID_B, expected_revision: linked }]);
 
   const decision = [['decision', 'record', '--area', 'coord', '--id', ID_D, '--key', 'stdio', '--superseded-by', 'null', '--verified', 'null'], '# Stdio\n'];
   const toolDecision = ['decision_record', { area: 'coord', id: ID_D, key: 'stdio', superseded_by: null, verified: null, body: '# Stdio\n' }];
@@ -78,8 +58,8 @@ test('every operation and its retry give the same document and the same files', 
 });
 
 test('a concurrent edit and a held publication lock are refused the same way', (t) => {
-  const same = pair(t);
-  const { revision, projects } = same('knowledge_save_published', saveB, toolSaveB);
+  const { same, projects } = parityPair(t);
+  const revision = revisionOf(same('knowledge_save_published', saveB, toolSaveB));
   for (const project of projects) appendFileSync(join(project, '.agents', 'coord', 'notes', 'beta.md'), 'by hand\n');
   same('knowledge_revision_conflict',
     [['knowledge', 'save', '--area', 'coord', '--id', ID_B, '--expected-revision', revision], '# Beta 2\n'],
@@ -96,7 +76,7 @@ test('a concurrent edit and a held publication lock are refused the same way', (
 });
 
 test('writes outside the caller\'s scope are refused the same way', (t) => {
-  const same = pair(t);
+  const { same } = parityPair(t);
   const child = { AGENT_TREE_CALLER: 'coord/child' };
   same('knowledge_forbidden', saveA, toolSaveA, child);
   same('checkpoint_save_forbidden', [['checkpoint', 'save', '--area', 'other', '--goal', 'g']],
@@ -106,7 +86,7 @@ test('writes outside the caller\'s scope are refused the same way', (t) => {
 });
 
 test('wrong parameters are refused the same way', (t) => {
-  const same = pair(t);
+  const { same } = parityPair(t);
   same('knowledge_invalid_request', [['knowledge', 'save', '--area', 'coord']], ['knowledge_save', { area: 'coord' }]);
   same('decision_invalid_request', [['decision', 'record', '--area', 'coord', '--id', ID_D]],
     ['decision_record', { area: 'coord', id: ID_D }]);

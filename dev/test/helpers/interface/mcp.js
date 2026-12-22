@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeKtavTreeConfig } from '../lifecycle/fixture.js';
 
@@ -63,19 +63,19 @@ export function mcpSession(project, calls, { env = {}, engine = ENGINE } = {}) {
   const out = runEngine(['mcp', '--cwd', project], { cwd: project, input, env, engine });
   assert.equal(out.status, 0, out.stderr);
   const responses = out.stdout.split('\n').filter(Boolean).map((line) => JSON.parse(line));
-  return new Map(responses.map((response) => [response.id, response]));
+  return Object.assign(new Map(responses.map((response) => [response.id, response])), { stderr: out.stderr });
 }
 
 export function mcpCall(project, name, args, options) {
   return mcpSession(project, [toolCall(1, name, args)], options).get(1).result;
 }
 
-// Every published file of the tree (private _meta excluded), by relative path.
-export function portableFiles(project) {
+// Every file under `.agents` by relative path, private _meta included only on request.
+function treeFiles(project, { withPrivate }) {
   const files = {};
   const walk = (directory, prefix) => {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      if (prefix === '' && entry.name === '_meta') continue;
+      if (!withPrivate && prefix === '' && entry.name === '_meta') continue;
       const path = join(directory, entry.name);
       if (entry.isDirectory()) walk(path, `${prefix}${entry.name}/`);
       else files[`${prefix}${entry.name}`] = readFileSync(path, 'utf8');
@@ -83,4 +83,40 @@ export function portableFiles(project) {
   };
   walk(join(project, '.agents'), '');
   return files;
+}
+
+export const portableFiles = (project) => treeFiles(project, { withPrivate: false });
+export const allFiles = (project) => treeFiles(project, { withPrivate: true });
+
+// A claim token as `recovery claim` prints it.
+export const CLAIM_TOKEN = /[1-9][0-9]*\.[0-9a-f]{48}/g;
+
+// The close time of a report and a move operation id differ between two trees by design.
+const sameClock = (files) => Object.fromEntries(Object.entries(files)
+  .map(([path, content]) => [path, content.replace(/^## Report \([^)\n]*\)$/gm, '## Report')]));
+const sameIds = (document) => (document.result?.operationId
+  ? { ...document, result: { ...document.result, operationId: 'masked' } } : document);
+
+// Two identical trees; `same` sends one request both ways. `code` is the reason_code
+// both must report; the answer carries no tree path, body, report or claim token.
+export function parityPair(t) {
+  const projects = [tempProject(t), tempProject(t)];
+  const [cliProject, mcpProject] = projects;
+  const same = (code, [args, input = ''], [tool, toolArgs], env = {}) => {
+    const cli = runEngine([...args, '--cwd', cliProject, '--output-format', 'json-v2'], { cwd: cliProject, input, env });
+    const mcp = mcpCall(mcpProject, tool, toolArgs, { env });
+    const document = JSON.parse(cli.stdout);
+    assert.equal(document.reason_code, code, cli.stdout);
+    assert.deepEqual(sameIds(mcp.structuredContent), sameIds(document), code);
+    assert.equal(mcp.isError, cli.status !== 0, code);
+    assert.equal(cli.status, document.exit_code, code);
+    assert.deepEqual(sameClock(portableFiles(mcpProject)), sameClock(portableFiles(cliProject)), code);
+    const answer = JSON.stringify(mcp);
+    for (const secret of [basename(mcpProject), 'secret-BODY', 'secret-BRIEF', 'secret-REPORT']) {
+      assert.ok(!answer.includes(secret), `${code} leaked ${secret}`);
+    }
+    assert.equal(answer.match(CLAIM_TOKEN), null, `${code} leaked a claim token`);
+    return { document, mirrored: mcp.structuredContent };
+  };
+  return { same, projects };
 }

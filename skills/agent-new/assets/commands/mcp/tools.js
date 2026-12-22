@@ -1,9 +1,11 @@
 // MCP tool table: each entry maps one tool onto an existing CLI command, so a new
 // tool is a new entry. Argument names are the CLI flag names with "_" for "-".
 import { MARKDOWN_KINDS } from '../../markdown/index.js';
-import { cmdDecisionRecord, cmdKnowledgeWrite } from '../../lib/coordination/meta/knowledge-write/index.js';
+import { cmdDecisionRecord, cmdKnowledgeMove, cmdKnowledgeWrite } from '../../lib/coordination/meta/knowledge-write/index.js';
+import { cmdTask } from '../../lib/views/display/tasks.js';
 import { cmdCheckpointSave, cmdTaskUpdate } from '../../lib/work/tasks/command.js';
 import { TASK_STATUSES } from '../../lib/work/tasks/record.js';
+import { cmdRecovery } from '../../lib/work/tasks/recovery/command.js';
 
 function isStrings(value) {
   return Array.isArray(value) && value.every((item) => typeof item === 'string');
@@ -29,6 +31,11 @@ const object = (description) => ({
   schema: { type: ['object', 'null'], description },
   accepts: (value) => typeof value === 'object' && !Array.isArray(value),
   encode: (value) => JSON.stringify(value),
+});
+const integer = (description) => ({
+  schema: { type: 'integer', description },
+  accepts: Number.isInteger,
+  encode: String,
 });
 
 export const FIELDS = Object.freeze({
@@ -56,20 +63,37 @@ export const FIELDS = Object.freeze({
   source: text('Document id that gets the link.'),
   target: text('Document id to link to.'),
   body: text('Markdown body without a metadata block.'),
+  to: text('Destination area address.'),
+  plan: text('Plan id returned by knowledge_move_preview.'),
+  operation: text('Operation id of an unfinished move.'),
+  report: text('Verification report of the closer.'),
+  checkpoint: text('Current revision (SHA-256) of the area checkpoint.md.'),
+  ci: text('CI result; "failed" is refused.', { enum: ['passed', 'failed', 'absent'] }),
+  knowledge: list('Changed knowledge documents as <doc-id>@<sha256>.'),
+  no_knowledge: text('Why no knowledge changed, instead of knowledge.'),
+  confirm: list('Tree owner only, under cell_commits=task: <cell-relative path>@<sha256> of files to commit.'),
+  claim: text('Claim token from recovery_claim; required once the target has been claimed.'),
+  take_over: integer('Epoch of the held claim to take over, as observed.'),
 });
 
+const MOVE = { command: 'knowledge', verb: 'move', dep: 'cmdKnowledgeMove', run: cmdKnowledgeMove };
+const RECOVERY = { command: 'recovery', dep: 'cmdRecovery', run: cmdRecovery };
+
+// `operands` follow the verb (and `action`); `stdin` names the argument that takes the
+// place of stdin; `argv`: the command reads its flags from argv, where a flag repeats;
+// `claimText`: the command's claim text is returned as a text block.
 export const TOOLS = Object.freeze([
   {
     name: 'checkpoint_save', command: 'checkpoint', verb: 'save', prefix: 'checkpoint_save',
     dep: 'cmdCheckpointSave', run: cmdCheckpointSave,
     description: 'Save the checkpoint of an area (CLI: checkpoint save).',
-    fields: ['area', 'goal', 'done', 'decisions', 'blockers', 'verification', 'next_step', 'links', 'attempt'],
+    fields: ['area', 'goal', 'done', 'decisions', 'blockers', 'verification', 'next_step', 'links', 'attempt', 'claim'],
   },
   {
     name: 'task_update', command: 'task', verb: 'update', prefix: 'task_update',
     dep: 'cmdTaskUpdate', run: cmdTaskUpdate,
     description: 'Update an open task brief (CLI: task update).',
-    fields: ['address', 'brief', 'goal', 'criteria', 'depends_on', 'status', 'next_step', 'links', 'attempt'],
+    fields: ['address', 'brief', 'goal', 'criteria', 'depends_on', 'status', 'next_step', 'links', 'attempt', 'claim'],
     operands: ['address', 'brief'], required: ['address', 'brief'],
   },
   {
@@ -77,7 +101,7 @@ export const TOOLS = Object.freeze([
     dep: 'cmdKnowledgeWrite', run: cmdKnowledgeWrite,
     description: 'Create or update a knowledge document by stable id (CLI: knowledge save).',
     fields: ['area', 'id', 'key', 'kind', 'expected_revision', 'links', 'sources', 'superseded_by', 'verified', 'body'],
-    required: ['id'],
+    required: ['id'], stdin: 'body',
   },
   {
     name: 'knowledge_link', command: 'knowledge', verb: 'link', prefix: 'knowledge',
@@ -98,7 +122,50 @@ export const TOOLS = Object.freeze([
     dep: 'cmdDecisionRecord', run: cmdDecisionRecord,
     description: 'Record a new decision (CLI: decision record).',
     fields: ['area', 'id', 'key', 'links', 'sources', 'superseded_by', 'verified', 'body'],
-    required: ['id', 'key'],
+    required: ['id', 'key'], stdin: 'body',
+  },
+  {
+    ...MOVE, name: 'knowledge_move_preview', action: 'preview',
+    description: 'Plan the move of one note to another area without writing (CLI: knowledge move preview).',
+    fields: ['area', 'id', 'to'], required: ['id', 'to'],
+  },
+  {
+    ...MOVE, name: 'knowledge_move_apply', action: 'apply',
+    description: 'Apply a previewed move by its plan id (CLI: knowledge move apply).',
+    fields: ['area', 'id', 'to', 'plan'], required: ['id', 'to', 'plan'],
+  },
+  {
+    ...MOVE, name: 'knowledge_move_resume', action: 'resume',
+    description: 'Continue an unfinished move (CLI: knowledge move resume).',
+    fields: ['operation'], required: ['operation'],
+  },
+  {
+    ...MOVE, name: 'knowledge_move_rollback', action: 'rollback',
+    description: 'Roll back an unfinished move (CLI: knowledge move rollback).',
+    fields: ['operation'], required: ['operation'],
+  },
+  {
+    name: 'task_done', command: 'task', verb: 'done', dep: 'cmdTask', run: cmdTask,
+    description: 'Accept and close a task; needs knowledge or no_knowledge (CLI: task done, report on stdin).',
+    fields: ['address', 'brief', 'report', 'checkpoint', 'verification', 'ci', 'knowledge', 'no_knowledge', 'claim', 'confirm'],
+    operands: ['address', 'brief'], required: ['address', 'brief', 'report', 'checkpoint', 'verification', 'ci'],
+    stdin: 'report', argv: true,
+  },
+  {
+    ...RECOVERY, name: 'recovery_show', verb: 'show',
+    description: 'Summarize a node for a new leader without taking control (CLI: recovery show).',
+    fields: ['address'], operands: ['address'], required: ['address'],
+  },
+  {
+    ...RECOVERY, name: 'recovery_claim', verb: 'claim',
+    description: 'Take control of a task brief, or of the area checkpoint without brief. The claim token is returned once, in a text block (CLI: recovery claim).',
+    fields: ['address', 'brief', 'attempt', 'take_over'], operands: ['address', 'brief'], required: ['address'],
+    claimText: true,
+  },
+  {
+    ...RECOVERY, name: 'recovery_release', verb: 'release',
+    description: 'Hand control back (CLI: recovery release).',
+    fields: ['address', 'brief', 'claim'], operands: ['address', 'brief'], required: ['address', 'claim'],
   },
 ]);
 

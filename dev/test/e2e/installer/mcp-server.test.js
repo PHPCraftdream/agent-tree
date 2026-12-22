@@ -87,7 +87,7 @@ test('one server process over stdio: lifecycle, broken input, writes and a manua
   assert.match((await server.next()).error.message, /exceeds/);
   assert.equal((await server.ask({ jsonrpc: '2.0', id: 3, method: 'no/such' })).error.code, -32601);
   assert.equal((await server.ask(toolCall(4, 'Read', {}))).error.code, -32602);
-  assert.equal((await server.ask({ jsonrpc: '2.0', id: 5, method: 'tools/list' })).result.tools.length, 6);
+  assert.equal((await server.ask({ jsonrpc: '2.0', id: 5, method: 'tools/list' })).result.tools.length, 14);
 
   const note = { area: 'coord', id: ID_A, key: 'alpha', kind: 'note', body: '# A\n' };
   const first = (await server.ask(toolCall(6, 'knowledge_save', note))).result;

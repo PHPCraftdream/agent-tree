@@ -4,12 +4,13 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  BRIEF, ID_A, ID_B, ID_D, INITIALIZE, portableFiles, toolCall, writeTree,
+  BRIEF, ID_A, ID_B, ID_D, INITIALIZE, allFiles, portableFiles, toolCall, writeTree,
 } from '../../../../helpers/interface/mcp.js';
+import { sha } from '../../../../helpers/lifecycle/task-close.js';
 
 const project = mkdtempSync(join(tmpdir(), 'agent-tree-mcp-unit-'));
 after(() => rmSync(project, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
@@ -48,6 +49,8 @@ function ready(options) {
   return session;
 }
 
+const HEX = 'a'.repeat(64);
+const OP = '22222222-2222-4222-8222-222222222222';
 const VALID = {
   checkpoint_save: { area: 'coord', goal: 'g' },
   task_update: { address: 'coord', brief: 'alpha', goal: 'g' },
@@ -55,11 +58,34 @@ const VALID = {
   knowledge_link: { area: 'coord', source: ID_A, target: ID_B },
   knowledge_archive: { area: 'coord', id: ID_A, superseded_by: ID_B },
   decision_record: { area: 'coord', id: ID_D, key: 'choice' },
+  knowledge_move_preview: { area: 'coord', id: ID_A, to: 'other' },
+  knowledge_move_apply: { area: 'coord', id: ID_A, to: 'other', plan: HEX },
+  knowledge_move_resume: { operation: OP },
+  knowledge_move_rollback: { operation: OP },
+  task_done: {
+    address: 'coord', brief: 'alpha', report: 'r', checkpoint: HEX, verification: 'v', ci: 'absent', no_knowledge: 'none',
+  },
+  recovery_show: { address: 'coord' },
+  recovery_claim: { address: 'coord' },
+  recovery_release: { address: 'coord', claim: `1.${'a'.repeat(48)}` },
 };
 const PREFIX = {
   checkpoint_save: 'checkpoint_save', task_update: 'task_update', knowledge_save: 'knowledge',
   knowledge_link: 'knowledge', knowledge_archive: 'knowledge', decision_record: 'decision',
+  knowledge_move_preview: 'knowledge_move', knowledge_move_apply: 'knowledge_move',
+  knowledge_move_resume: 'knowledge_move', knowledge_move_rollback: 'knowledge_move',
+  task_done: 'task_done', recovery_show: 'recovery_show', recovery_claim: 'recovery_claim',
+  recovery_release: 'recovery_release',
 };
+// The CLI's refusal of one wrongly typed argument, where it is not `<prefix>_invalid_request`.
+function refusalOf(tool, name) {
+  if (['address', 'brief'].includes(name) && tool !== 'task_update') {
+    return tool === 'task_done' ? 'command_failure_outcome_unknown' : 'recovery_invalid_request';
+  }
+  if (tool === 'task_done' && name === 'report') return 'task_done_report_required';
+  if (tool === 'task_done' && name === 'confirm') return 'command_failure_outcome_unknown';
+  return `${PREFIX[tool]}_invalid_request`;
+}
 
 test('tools/list offers exactly the write operations, with closed schemas', () => {
   const { send } = ready();
@@ -118,12 +144,14 @@ test('a value of the wrong type is refused like a CLI flag without a value', () 
   const before = portableFiles(project);
   for (const tool of tools) {
     for (const [name, schema] of Object.entries(tool.inputSchema.properties)) {
-      const wrong = schema.type === 'array' ? [5] : 5;
+      const wrong = { array: [5], integer: 'x' }[schema.type] ?? 5;
       const result = call(tool.name, { ...VALID[tool.name], [name]: wrong });
       const label = `${tool.name}.${name}`;
+      const reason = refusalOf(tool.name, name);
       assert.equal(result.isError, true, label);
-      assert.equal(result.structuredContent.reason_code, `${PREFIX[tool.name]}_invalid_request`, label);
-      assert.equal(result.structuredContent.outcome, 'pre_call_refusal', label);
+      assert.equal(result.structuredContent.reason_code, reason, label);
+      assert.equal(result.structuredContent.outcome,
+        reason === 'command_failure_outcome_unknown' ? 'unknown' : 'pre_call_refusal', label);
       assert.ok(result.content[1].text.startsWith(`${tool.name} accepts only: `), label);
     }
   }
@@ -153,6 +181,53 @@ test('a missing task operand is the CLI usage refusal', () => {
   for (const args of [{}, { address: 'coord' }, { brief: 'alpha' }]) {
     assert.equal(call('task_update', args).structuredContent.reason_code, 'task_update_invalid_request');
   }
+});
+
+test('move, handoff and close run in one server; a claim token is in one answer only', () => {
+  const { call, written, noted } = ready();
+  const argv = [...process.argv];
+  const ok = (name, args) => {
+    const result = call(name, args);
+    assert.equal(result.isError, false, JSON.stringify(result.structuredContent));
+    return result;
+  };
+  const move = { area: 'coord', id: ID_B, to: 'other' };
+  const { planId: plan } = ok('knowledge_move_preview', move).structuredContent.result;
+  const { operationId: operation } = ok('knowledge_move_apply', { ...move, plan }).structuredContent.result;
+  ok('knowledge_move_resume', { operation });
+  assert.equal(call('knowledge_move_rollback', { operation }).structuredContent.reason_code,
+    'knowledge_move_completed_refused');
+
+  const second = '2026-12-22-0901-second.md';
+  writeFileSync(join(project, '.agents', 'coord', 'tasks', second), 'brief\n');
+  const task = { address: 'coord', brief: 'second' };
+  const claim = (extra) => {
+    const result = ok('recovery_claim', { ...task, ...extra });
+    assert.equal(result.content.length, 2);
+    assert.ok(!('result' in result.structuredContent));
+    return /^ {2}claim: (\S+)$/m.exec(result.content[1].text)[1];
+  };
+  const former = claim();
+  const current = claim({ take_over: 1 });
+  const answers = [ok('recovery_show', { address: 'coord' })];
+  const stale = call('task_update', { ...task, goal: 'g', claim: former });
+  assert.equal(stale.structuredContent.reason_code, 'task_update_claim_superseded');
+  answers.push(stale, ok('task_update', { ...task, goal: 'g', claim: current }));
+  const saved = ok('checkpoint_save', { area: 'coord', goal: 'closing' });
+  const note = readFileSync(join(project, '.agents', 'coord', 'notes', 'alpha.md'), 'utf8');
+  const closed = ok('task_done', {
+    ...task, report: 'done', checkpoint: saved.structuredContent.result.document.revision,
+    verification: 'v', ci: 'passed', knowledge: [`${ID_A}@${sha(note)}`], claim: current,
+  });
+  assert.equal(closed.structuredContent.result.knowledge_updates, 1);
+  answers.push(saved, closed, ok('recovery_release', { address: 'coord', brief: second, claim: current }));
+
+  for (const token of [former, current]) {
+    assert.equal(written.join('').split(token).length, 2, 'the claim answer is the only one with the token');
+    assert.ok(![JSON.stringify(answers), noted.join(''), JSON.stringify(allFiles(project))]
+      .some((text) => text.includes(token)));
+  }
+  assert.deepEqual(process.argv, argv);
 });
 
 test('the caller comes from the process, on every call', (t) => {

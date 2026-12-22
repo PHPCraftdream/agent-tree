@@ -105,7 +105,8 @@ failure is stated in the message.
 Text carries the whole report. `--output-format json-v2` for `show` / `release` carries facts
 only: ids, relative document paths, statuses, epochs, counts, Git and executor states; no prose,
 holder, executor, worktree path or token. `claim` is text only and refuses json-v2 (`text_only`)
-before writing, so a token is never issued into a suppressed output.
+before writing, so a token is never issued into a suppressed output. The MCP tool `recovery_claim`
+returns that text to its caller beside a document without the token ([mcp.md](mcp.md)).
 
 Exit codes: 7 `claim_held`, `claim_conflict`, `mutex_busy`; 3 `agent_not_found`; 2
 `task_not_found`; 1 the rest. `task update` and `checkpoint save` refuse claim codes with exit 1.
