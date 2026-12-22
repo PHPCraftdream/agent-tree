@@ -9,7 +9,11 @@ sources: [
     dev/docs/design/portable-memory.md
 ]
 superseded_by: null
-verified: null
+verified: {
+    at: 2026-12-22
+    revision: git-f7cdfe7e005bb3fe470ca1c9a20624728ceff827
+    by: owner
+}
 ```
 # Files are the memory; the index is derived
 
