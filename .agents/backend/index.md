@@ -5,7 +5,7 @@
 - [detached-runs](notes/detached-runs.md) — note
 - [policy-caller-env](notes/policy-caller-env.md) — note
 - [shared-git](notes/shared-git.md) — note
-- [notes/test-lessons.md](notes/test-lessons.md) (legacy)
+- [test-lessons](notes/test-lessons.md) — note
 - [tasks/done/2026-12-09-1224-tree-policy.md](tasks/done/2026-12-09-1224-tree-policy.md) (legacy)
 - [tasks/done/2026-12-09-1303-caller-identity.md](tasks/done/2026-12-09-1303-caller-identity.md) (legacy)
 - [tasks/done/2026-12-09-1416-shared-git.md](tasks/done/2026-12-09-1416-shared-git.md) (legacy)
