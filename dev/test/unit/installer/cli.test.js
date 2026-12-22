@@ -25,7 +25,7 @@ test('help subcommands print usage', (t) => {
 test('version prints package version and skill count', (t) => {
   const writes = captureWrites(t);
   assert.equal(run(['version']), 0);
-  assert.match(output(writes), /subagent-tree 0\.1\.0 skills=2/);
+  assert.match(output(writes), /subagent-tree 0\.1\.0 skills=3/);
 });
 
 test('unknown subcommand exits 2', (t) => {
@@ -81,13 +81,14 @@ test('resolveScope resolves global, local, and cwd scopes and rejects conflicts'
   assert.throws(() => resolveScope({ global: true, cwd: 'x' }), /--global and --cwd/);
 });
 
-test('install writes both bundled skills into a local cwd', (t) => {
+test('install writes the bundled skills into a local cwd', (t) => {
   const cwd = tempRoot(t);
   const writes = captureWrites(t);
   assert.equal(run(['install', '--cwd', cwd]), 0);
   assert.ok(output(writes).includes('installing into'));
-  assert.ok(output(writes).includes('skills: wrote 2'));
+  assert.ok(output(writes).includes('skills: wrote 3'));
   assert.ok(existsSync(join(cwd, '.claude', 'skills', 'agent', 'SKILL.md')));
+  assert.ok(existsSync(join(cwd, '.claude', 'skills', 'agent-memory', 'SKILL.md')));
   assert.ok(existsSync(join(cwd, '.claude', 'skills', 'agent-new', 'assets', 'agent-tree.js')));
 });
 
@@ -157,14 +158,15 @@ test('doctor reports legacy manifests and the migration hint', (t) => {
   assert.ok(report.includes("hint: run 'subagent-tree install' to migrate legacy files to new sentinels"));
 });
 
-test('uninstall removes both installed skill directories', (t) => {
+test('uninstall removes the installed skill directories', (t) => {
   const cwd = tempRoot(t);
   const writes = captureWrites(t);
   assert.equal(run(['install', '--cwd', cwd]), 0);
   assert.equal(run(['uninstall', '--cwd', cwd]), 0);
-  assert.ok(output(writes).includes('skills: removed 2'));
+  assert.ok(output(writes).includes('skills: removed 3'));
   assert.equal(existsSync(join(cwd, '.claude', 'skills', 'agent')), false);
   assert.equal(existsSync(join(cwd, '.claude', 'skills', 'agent-new')), false);
+  assert.equal(existsSync(join(cwd, '.claude', 'skills', 'agent-memory')), false);
 });
 
 test('uninstall succeeds when no skills are installed', (t) => {

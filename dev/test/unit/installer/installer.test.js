@@ -12,6 +12,7 @@ const sentineledSource = () => fakeSource({
     'SKILL.md': `Agent\n${SentinelAgentTree}\n`,
     'nested/data.bin': Buffer.from([0, 1, 127, 255]),
   },
+  'agent-memory': { 'SKILL.md': `Agent Memory\n${SentinelAgentTree}\n` },
   'agent-new': {
     'SKILL.md': `Agent New\n${SentinelAgentTree}\n`,
     'assets/agent-tree.js': 'export default true;\n',
@@ -21,6 +22,7 @@ const sentineledSource = () => fakeSource({
 
 const plainSource = () => fakeSource({
   agent: { 'SKILL.md': 'Agent manifest', 'nested/data.bin': Buffer.from([4, 5, 6]) },
+  'agent-memory': { 'SKILL.md': 'Agent Memory manifest' },
   'agent-new': { 'SKILL.md': 'Agent New manifest', 'assets/agent-tree.js': 'asset bytes' },
 });
 
@@ -38,11 +40,11 @@ test('install validates its source and writes owned bytes with manifest sentinel
   const cwd = tempRoot(t, 'installer-install-');
   const scope = scopeFor(cwd);
   assert.throws(() => install(null, scope), /nil source/);
-  assert.throws(() => install(fakeSource({ agent: {}, 'agent-new': {} }), scope), /empty source tree/);
+  assert.throws(() => install(fakeSource({ agent: {}, 'agent-memory': {}, 'agent-new': {} }), scope), /empty source tree/);
 
   const source = plainSource();
   const result = install(source, scope);
-  assert.deepEqual(result, { written: 2, skipped: [], pruned: 0, preserved: [] });
+  assert.deepEqual(result, { written: 3, skipped: [], pruned: 0, preserved: [] });
   assert.deepEqual(readFileSync(join(skillsDir(scope), 'agent', 'nested/data.bin')), Buffer.from([4, 5, 6]));
   assert.equal(readFileSync(join(skillsDir(scope), 'agent-new', 'assets/agent-tree.js'), 'utf8'), 'asset bytes');
   const manifest = readFileSync(join(skillsDir(scope), 'agent', 'SKILL.md'));
@@ -67,7 +69,7 @@ test('install migrates legacy manifests, skips foreign skills, and preserves use
   const foreignBytes = readFileSync(foreignPath);
   const foreignResult = install(source, foreignScope);
   assert.deepEqual(foreignResult.skipped, ['agent']);
-  assert.equal(foreignResult.written, 1);
+  assert.equal(foreignResult.written, 2);
   assert.deepEqual(readFileSync(foreignPath), foreignBytes);
   assert.ok(existsSync(join(skillsDir(foreignScope), 'agent-new', 'assets/agent-tree.js')));
 
@@ -108,7 +110,7 @@ test('uninstall distinguishes absent, foreign, clean, and user-extended installs
   const cleanScope = scopeFor(tempRoot(t, 'installer-uninstall-clean-'));
   install(source, cleanScope);
   const cleanResult = uninstall(source, cleanScope);
-  assert.equal(cleanResult.removed, 2);
+  assert.equal(cleanResult.removed, 3);
   assert.ok(!existsSync(join(skillsDir(cleanScope), 'agent')));
   assert.ok(!existsSync(join(skillsDir(cleanScope), 'agent-new')));
 
@@ -116,7 +118,7 @@ test('uninstall distinguishes absent, foreign, clean, and user-extended installs
   install(source, extraScope);
   const userPath = plant(extraScope, 'agent', 'notes.md', 'user data');
   const extraResult = uninstall(source, extraScope);
-  assert.equal(extraResult.removed, 1);
+  assert.equal(extraResult.removed, 2);
   assert.deepEqual(extraResult.preserved, ['agent']);
   assert.ok(!existsSync(join(skillsDir(extraScope), 'agent', 'SKILL.md')));
   assert.ok(existsSync(userPath));

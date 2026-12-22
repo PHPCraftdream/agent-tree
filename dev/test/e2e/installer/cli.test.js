@@ -19,7 +19,7 @@ test('CLI command surface and scope guards', (t) => {
   assert.equal(runInstaller(['help', '--cwd', root], root).status, 0);
   const version = runInstaller(['version', '--cwd', root], root);
   assert.equal(version.status, 0);
-  assert.match(version.stdout, /subagent-tree 0\.1\.0 skills=2/);
+  assert.match(version.stdout, /subagent-tree 0\.1\.0 skills=3/);
 
   const unknown = runInstaller(['frobnicate', '--cwd', root], root);
   assert.equal(unknown.status, 2);
@@ -45,7 +45,7 @@ test('install ships bundled trees, healthy state, and byte-identical engine', (t
   const root = tempRoot(t);
   const installed = runInstaller(['install', '--cwd', root], root);
   assert.equal(installed.status, 0);
-  assert.match(installed.stdout, /skills: wrote 2/);
+  assert.match(installed.stdout, /skills: wrote 3/);
 
   const skills = join(root, '.claude', 'skills');
   const agent = join(skills, 'agent');
@@ -116,7 +116,7 @@ test('uninstall removes installed skills and fresh uninstall is a no-op', (t) =>
   assert.equal(runInstaller(['install', '--cwd', root], root).status, 0);
   const removed = runInstaller(['uninstall', '--cwd', root], root);
   assert.equal(removed.status, 0);
-  assert.match(removed.stdout, /skills: removed 2/);
+  assert.match(removed.stdout, /skills: removed 3/);
   assert.equal(existsSync(join(root, '.claude', 'skills', 'agent')), false);
   assert.equal(existsSync(join(root, '.claude', 'skills', 'agent-new')), false);
 
@@ -145,7 +145,7 @@ test('local install succeeds when .claude already exists', (t) => {
   assert.equal(runInstaller(['doctor', '--local', '--cwd', root], root).status, 0);
   const removed = runInstaller(['uninstall', '--local', '--cwd', root], root);
   assert.equal(removed.status, 0);
-  assert.match(removed.stdout, /skills: removed 2/);
+  assert.match(removed.stdout, /skills: removed 3/);
   assert.equal(existsSync(join(root, '.claude', 'skills', 'agent')), false);
   assert.equal(existsSync(join(root, '.claude', 'skills', 'agent-new')), false);
 });
@@ -163,7 +163,7 @@ test('global scope operates inside a redirected HOME', (t) => {
   assert.equal(runInstaller(['doctor', '--global'], ROOT, env).status, 0);
   const removed = runInstaller(['uninstall', '--global'], ROOT, env);
   assert.equal(removed.status, 0);
-  assert.match(removed.stdout, /skills: removed 2/);
+  assert.match(removed.stdout, /skills: removed 3/);
   assert.equal(existsSync(join(home, '.claude', 'skills', 'agent')), false);
   assert.equal(runInstaller(['doctor', '--global'], ROOT, env).status, 1);
 });

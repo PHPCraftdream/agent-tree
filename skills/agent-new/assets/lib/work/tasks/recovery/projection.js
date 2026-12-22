@@ -5,6 +5,7 @@ import { DOCUMENT_ID_PATTERN } from '../../../../markdown/index.js';
 
 const BRIEF = /^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/;
 const oneOf = (value, allowed) => (allowed.includes(value) ? value : 'unknown');
+const LIST_LIMIT = 40;
 const count = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : null);
 const token = (value) => (typeof value === 'string' && /^[A-Za-z0-9._/-]{1,128}$/.test(value) ? value : null);
 const target = (value) => value === 'checkpoint' || BRIEF.test(value ?? '');
@@ -17,6 +18,11 @@ function document(value) {
     links: value.links.filter((link) => DOCUMENT_ID_PATTERN.test(link)),
     error: token(value.error),
   };
+}
+// Paths relative to the area; `total` shows what the limit or an unsafe name left out.
+function listing(folder, files = [], cut = false) {
+  const paths = files.map((file) => `${folder}/${file}`).filter(documentPath).slice(0, LIST_LIMIT);
+  return { total: files.length, paths, more_in_subfolders: cut };
 }
 function git(value) {
   if (value?.available !== true) return { available: false };
@@ -67,6 +73,8 @@ export function projectRecoveryResult(command, result) {
       status: typeof task.fields.status === 'string' ? token(task.fields.status) : null,
     })),
     tasks_total: count(published.tasksTotal),
+    decisions: listing('decisions', published.decisions, published.decisionsCut),
+    notes: listing('notes', published.notes, published.notesCut),
     claims: result.claims.filter((row) => target(row.target))
       .map((row) => ({ target: row.target, epoch: count(row.epoch), active: row.active === true })),
     attempts: result.attempts.filter((row) => target(row.target))

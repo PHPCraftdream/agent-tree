@@ -14,7 +14,8 @@ import { migrateNestedCellRepos } from '../foundation/git/legacy.js';
 import { readKtavTreeAt } from '../../settings/store.js';
 import { applySettingsMigration } from '../../settings/migrate.js';
 
-export const ENGINE_FORMAT_VERSION = TREE_KTAV_FORMAT;
+// A literal: `promote` reads it from the text of any commit.
+export const ENGINE_FORMAT_VERSION = 7;
 
 // The raw file as stored. CONFIG_DEFAULTS is NOT merged here: a missing
 // format_version must stay missing, or every old tree would read as current.

@@ -9,7 +9,7 @@ import {
 import { lockEntriesReadOnly } from '../locks-display.js';
 import {
   previewSettingsMigration, applySettingsMigration, rollbackSettingsMigration, settingsMigrationPending,
-  readMigrationRecord,
+  readMigrationRecord, assertSettingsRollbackAllowed,
 } from '../../../settings/migrate.js';
 import {
   previewProfileMigration, applyProfileMigration, rollbackProfileMigration,
@@ -135,6 +135,7 @@ export function cmdMigrate() {
         die(`Refused: node lock(s) are live — rolling back now could change state under a running session: ${live.join('; ')}. `
           + 'Wait for them to finish (`locks list` shows them), then run migrate --rollback again.', 7);
       }
+      assertSettingsRollbackAllowed();
       let profileRolledBack = false;
       if (hasProfileMigrationRecord()) {
         const profileResult = rollbackProfileMigration();

@@ -1,7 +1,7 @@
 // Which node `subtree` starts from, and who may ask for it. An agent is confined to
 // its own subtree; the owner may ask for any address. The refusal is shared with the
 // read commands (state/caller.js refuseOutsideSubtree).
-import { assertValidAddress, inSubtree, refuseOutsideSubtree } from '../../foundation/state.js';
+import { assertValidAddress, inSubtree, preWork, refuseOutsideSubtree } from '../../foundation/state.js';
 
 export { inSubtree };
 
@@ -11,6 +11,6 @@ export function resolveSubtreeStart(requested, caller) {
   if (requested) assertValidAddress(requested);
   if (!caller || !caller.agent) return { start: requested ?? null, owner: true };
   const start = requested || caller.agent;
-  refuseOutsideSubtree(caller, start);
+  preWork('outside_reach', () => refuseOutsideSubtree(caller, start));
   return { start, owner: false };
 }

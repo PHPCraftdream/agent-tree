@@ -123,6 +123,7 @@ const FULL = {
       { brief: 'b.md', path: '/abs/b.md', id: 'bad', links: [], fields: {}, error: 'ambiguous_markup' },
     ],
     tasksTotal: 2,
+    decisions: ['why.md'], notes: ['git/shared.md', '../x.md', ...Array.from({ length: 45 }, (_, i) => `n${i}.md`)], notesCut: true,
   },
   claims: [{ target: 'checkpoint', epoch: 2, active: true, agent: 'secret-holder' }, { target: '../x', epoch: 1 }],
   attempts: [{ target: BRIEF, count: 1, executor: 'PRIVATE', worktree: { relation: 'current' } }, { target: 'no' }],
@@ -141,12 +142,17 @@ const FULL = {
 test('json-v2 projection keeps facts and drops prose, holders, attempts detail and unsafe values', () => {
   const projected = projectRecoveryResult('recovery show', FULL);
   const text = JSON.stringify(projected);
-  for (const secret of ['PROSE', 'secret-holder', 'PRIVATE', '/private/x', '/abs']) assert.ok(!text.includes(secret), secret);
+  for (const secret of ['PROSE', 'secret-holder', 'PRIVATE', '/private/x', '/abs', '../x.md']) assert.ok(!text.includes(secret), secret);
   assert.deepEqual(projected.claims, [{ target: 'checkpoint', epoch: 2, active: true }]);
   assert.deepEqual(projected.attempts, [{ target: BRIEF, count: 1 }]);
   assert.deepEqual(projected.checkpoint, { path: 'coord/checkpoint.md', id: ID, links: [ID], error: null });
   assert.equal(projected.tasks[0].status, 'blocked');
   assert.equal(projected.tasks[1].path, null);
+  assert.deepEqual(projected.decisions, { total: 1, paths: ['decisions/why.md'], more_in_subfolders: false });
+  assert.equal(projected.notes.total, 47);
+  assert.equal(projected.notes.paths.length, 40);
+  assert.equal(projected.notes.paths[0], 'notes/git/shared.md');
+  assert.equal(projected.notes.more_in_subfolders, true);
   assert.equal(projected.git.documents.length, 1);
   assert.equal(projected.executors.sessions.length, 1);
   assert.equal(projected.executors.runs.length, 1);
@@ -157,6 +163,7 @@ test('json-v2 projection keeps facts and drops prose, holders, attempts detail a
   assert.equal(bare.local_state, 'unknown');
   assert.equal(bare.checkpoint, null);
   assert.equal(bare.tasks_total, null);
+  assert.deepEqual(bare.notes, { total: 0, paths: [], more_in_subfolders: false });
   assert.deepEqual(bare.git, { available: false });
   const release = { version: 1, operation: 'recovery release', address: 'coord', target: BRIEF, epoch: 3 };
   assert.deepEqual(projectRecoveryResult('recovery release', release), release);

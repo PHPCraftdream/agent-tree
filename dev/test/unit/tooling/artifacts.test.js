@@ -9,7 +9,7 @@ import {
   checkCommandTable, checkDeadLinks, checkDispatcherDocumented, checkKtavVendor, checkNpmScripts,
   checkPrivatePaths,
   checkProse, checkSkillRegistry, checkTreeFormat, checkUsageMessage, directoriesOf, formatFinding, isBrief,
-  readTracked, reportArtifacts, runArtifactChecks,
+  SKILL_MAX_BYTES, readTracked, reportArtifacts, runArtifactChecks,
 } from '../../../scripts/artifacts.js';
 
 const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
@@ -130,7 +130,7 @@ test('the unknown-command usage message lists exactly the switch commands, once 
     ['no "Commands: ..." usage message found']);
 });
 
-test('every dispatcher command must be documented in a SKILL.md', () => {
+test('every dispatcher command must be documented in the reference or a SKILL.md', () => {
   const skills = [{ file: 's.md', text: 'node "<ENGINE>" tree --cwd "<PROJECT>"' }];
   const dispatcher = "switch (c) {\n  case 'tree': return 1;\n  case 'new': return 2;\n}";
   const findings = checkDispatcherDocumented(['tree', 'new'], skills, 'dispatch.js', dispatcher);
@@ -173,11 +173,12 @@ test('prose rules: a brief is exempt, the same text in a note is a finding', () 
 test('installer skill list matches the skill folders and their ownership marker', () => {
   const marker = '<!-- agent-tree:v1 -->';
   const sourceText = 'export const ALL_SKILLS = [];';
-  const skills = [{ file: 'skills/a/SKILL.md', text: `body\n${marker}` }, { file: 'skills/c/SKILL.md', text: 'no marker' }];
+  const skills = [{ file: 'skills/a/SKILL.md', text: `body\n${marker}` }, { file: 'skills/c/SKILL.md', text: 'n'.repeat(SKILL_MAX_BYTES + 1) }];
   const messages = checkSkillRegistry({ skills, allSkills: ['a', 'b'], marker, sourceText }).map((item) => item.message);
   assert.deepEqual(messages, [
     'ALL_SKILLS [a, b] does not match the skills/ folders [a, c]',
     'missing the installer ownership marker from installer/lib/sentinel.js',
+    'SKILL.md is 8193 bytes (limit 8192): move details to references/',
   ]);
 });
 

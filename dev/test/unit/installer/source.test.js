@@ -6,7 +6,7 @@ import { ALL_SKILLS, bundledSource } from '../../../../installer/lib/source.js';
 import { tempRoot } from '../../helpers/installer/fixtures.js';
 
 test('declares the bundled skill names', () => {
-  assert.deepEqual(ALL_SKILLS, ['agent', 'agent-new']);
+  assert.deepEqual(ALL_SKILLS, ['agent', 'agent-memory', 'agent-new']);
 });
 
 test('bundled skills include expected files as portable byte buffers', () => {

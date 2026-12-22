@@ -5,7 +5,7 @@
 // The backend is the requester's main session's unless --backend / --backend-opt name another.
 import { format } from 'node:util';
 import {
-  args, die, EngineDie, requireFlagValue, assertValidAddress, engineHint, EFFORT_DEFAULT,
+  args, die, dieBeforeWork, preWork, EngineDie, requireFlagValue, assertValidAddress, engineHint, EFFORT_DEFAULT,
 } from '../../foundation/state.js';
 import { parentAddress, updateMeta } from '../../coordination/meta.js';
 import { jsonRequested, emitJson } from '../../views/json.js';
@@ -66,7 +66,7 @@ function recordRequest(caller, agent) {
   if (!address) die('Usage: delegate area <address> --role "..." [--model M] [--effort E] [--from <address>] [--backend <name>] [--backend-opt key=value] [--reason "..."]', 1);
   assertValidAddress(address);
   if (parentAddress(address) !== agent) {
-    die(`Refused: "${address}" is not directly below you. "${agent}" may ask only for a direct child ("${agent}/<name>"); a deeper node is asked for by the node it will sit under.`, 1);
+    dieBeforeWork('outside_reach', `Refused: "${address}" is not directly below you. "${agent}" may ask only for a direct child ("${agent}/<name>"); a deeper node is asked for by the node it will sit under.`, 1);
   }
   const role = requireFlagValue('role', '--role requires the responsibility: --role "<text>"');
   if (!role) die('delegate area needs --role "<responsibility>": what the new node is for.', 1);
@@ -77,7 +77,7 @@ function recordRequest(caller, agent) {
   const effort = requireFlagValue('effort', '--effort requires a level: --effort <level>') || EFFORT_DEFAULT;
   const source = requireFlagValue('from', '--from requires an address: --from <address>') || null;
   const reason = requireFlagValue('reason', '--reason requires text: --reason "<text>"') || '(no reason given)';
-  assertForkSourceInReach(caller, source);
+  preWork('outside_reach', () => assertForkSourceInReach(caller, source));
   // The refusals `new` gives for this backend, before anything is recorded. The owner's
   // acknowledgement is decided at approval, so it is the one check deferred here.
   preflightBirth({ address, backendName, backendOpts, forkFrom: source, deferEnforcement: true });

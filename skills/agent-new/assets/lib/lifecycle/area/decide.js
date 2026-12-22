@@ -1,7 +1,7 @@
 // `area approve <address>` / `area refuse <address>`: the senior decides a pending area request.
 // Handoff reservations must use their operation-bound approval path; ordinary approvals birth
 // through birthNode, which re-checks every refusal `new` makes at this moment.
-import { args, die, requireFlagValue, EFFORT_DEFAULT } from '../../foundation/state.js';
+import { args, die, preWork, requireFlagValue, EFFORT_DEFAULT } from '../../foundation/state.js';
 import { birthNode } from '../birth/impl.js';
 import { assertMayDecide, pendingAreaFor, dropAreaRequest, journalArea, noteDialog } from './store.js';
 import { appendEvent } from '../../events/capture.js';
@@ -14,7 +14,7 @@ export function cmdArea({ caller } = {}) {
   if ((verb !== 'approve' && verb !== 'refuse') || !address) {
     die('Usage: area list [address] [--json] | area approve <address> [--backend <name>] [--backend-opt key=value] [--model M] [--effort E] [--handoff <operation-id>] | area refuse <address> --reason "..."', 1);
   }
-  const requester = assertMayDecide(caller, address, verb);
+  const requester = preWork('outside_reach', () => assertMayDecide(caller, address, verb));
   const pending = requester ? pendingAreaFor(address) : null;
   const handoffId = requireFlagValue('handoff', '--handoff requires an operation ID.');
   const hasHandoffReservation = pending && Object.prototype.hasOwnProperty.call(pending, 'handoff_operation_id');

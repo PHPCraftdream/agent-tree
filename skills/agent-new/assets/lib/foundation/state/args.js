@@ -3,7 +3,7 @@ import { join, resolve as pathResolve } from 'node:path';
 import { discoverBackends } from './registry.js';
 import { EngineDie, die } from './errors.js';
 import { POLICY_DEFAULTS } from './policy.js';
-export { EngineDie, die } from './errors.js';
+export { EngineDie, die, preWork, dieBeforeWork } from './errors.js';
 
 // command/sub read here, ahead of their COMMAND_FLAGS-adjacent home below,
 // so the import gate right after can use them instead of re-slicing

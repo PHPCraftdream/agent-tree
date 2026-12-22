@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeAgent, runCli, withTempProject, writeJson, writeLock } from '../../helpers/interface/cli.js';
@@ -77,6 +78,24 @@ test('a live node lock refuses a legacy-tree migrate with exit 7 and writes noth
   assert.equal(result.status, 7);
   assert.match(result.stderr, /node lock\(s\) are live/);
   assert.equal(readFileSync(configOf(project), 'utf8'), before, 'the legacy config is untouched');
+}));
+
+test('migrate --rollback refuses for Git reasons before it changes profiles or settings', () => withTempProject((project) => {
+  makeAgent(project, 'root');
+  const passport = join(project, '.agents', '_meta', 'root', 'passport.json');
+  writeLegacyTreeConfig(project, { format_version: ENGINE_FORMAT_VERSION - 1 });
+  writeJson(passport, { ...JSON.parse(readFileSync(passport, 'utf8')), model: 'm1', effort: 'low' });
+  assert.equal(spawnSync('git', ['init', '-q'], { cwd: project }).status, 0);
+  const migrated = runCli(project, 'migrate');
+  assert.equal(migrated.status, 0, migrated.stderr);
+  assert.match(migrated.stdout, /migrated portable profiles and local activation/);
+
+  const bytes = () => [passport, localKtavOf(project), ktavOf(project), configOf(project)].map((path) => readFileSync(path, 'utf8'));
+  const before = bytes();
+  const refused = runCli(project, 'migrate --rollback');
+  assert.equal(refused.status, 1, refused.stdout);
+  assert.match(refused.stderr, /is not ignored by the project git/);
+  assert.deepEqual(bytes(), before);
 }));
 
 test('migrate --rollback restores the legacy config bytes; a second rollback is a no-op; config set refuses the rolled-back legacy tree', () => withTempProject((project) => {

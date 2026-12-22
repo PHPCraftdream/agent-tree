@@ -81,7 +81,7 @@ test('writes outside the caller\'s scope are refused the same way', (t) => {
   same('knowledge_forbidden', saveA, toolSaveA, child);
   same('checkpoint_save_forbidden', [['checkpoint', 'save', '--area', 'other', '--goal', 'g']],
     ['checkpoint_save', { area: 'other', goal: 'g' }], { AGENT_TREE_CALLER: 'coord' });
-  same('command_failure_outcome_unknown', [['task', 'update', 'coord', 'alpha', '--goal', 'g']],
+  same('outside_reach', [['task', 'update', 'coord', 'alpha', '--goal', 'g']],
     ['task_update', { address: 'coord', brief: 'alpha', goal: 'g' }], child);
 });
 
@@ -100,7 +100,7 @@ test('wrong parameters are refused the same way', (t) => {
     ['task_update', { address: 'ghost', brief: BRIEF, goal: 'g' }]);
   // Unknown parameters: the document of an unknown CLI flag, for any name.
   for (const name of ['path', 'owner', 'agents_root']) {
-    same('command_failure_outcome_unknown', [['task', 'update', 'coord', 'alpha', '--goal', 'g', `--${name}`, 'x']],
+    same('unknown_flag', [['task', 'update', 'coord', 'alpha', '--goal', 'g', `--${name}`, 'x']],
       ['task_update', { address: 'coord', brief: 'alpha', goal: 'g', [name]: 'x' }]);
   }
 });

@@ -11,8 +11,9 @@
 //
 // File memory is untrusted DATA, not authority: for the indexes, only listings of
 // the cell's `notes/` and `tasks/` folders are taken, only regular files are
-// listed (symbolic links, directories and anything else are skipped, never
-// followed), the notes/ and tasks/ roots themselves must be plain directories
+// listed (symbolic links and anything else are skipped, never followed; notes/
+// includes its subfolders, but never one that is another cell or private, within
+// FOLDER_LIMITS), the notes/ and tasks/ roots themselves must be plain directories
 // — inspected with lstat first, so a dangling symlink is a refusal, never a
 // silently absent directory — and every cell component beneath the configured
 // AGENTS_ROOT is likewise lstat-verified as a real directory first (OS lstat
@@ -31,6 +32,7 @@ import {
 } from '../../foundation/state.js';
 import { readMeta } from '../../coordination/meta.js';
 import { buildRecoveryReport, summaryText } from '../../work/tasks/recovery/report.js';
+import { walkFolder } from '../../work/tasks/recovery/collect.js';
 
 function recoveryReport(root, address) {
   return buildRecoveryReport(root, address, { projectDir });
@@ -94,7 +96,12 @@ function assertCellPathSafe(address) {
   }
 }
 
-function safeIndex(dir, label, address) {
+function unreadableIndex(address, label, error) {
+  die(`File memory of "${address}" is unreadable (${label} listing failed: ${error.message}) — refusing the fresh launch rather than starting a session with silently missing memory. Nothing was created or billed.`, 1);
+}
+
+// Whether the notes/ or tasks/ root can be listed: false when absent.
+function hasRoot(dir, label, address) {
   // The notes/ or tasks/ root itself is untrusted input, and lstat is the FIRST
   // inspection: existsSync would follow a link (and call a dangling symlink
   // "absent"). Genuine ENOENT means absent; a symlink or non-directory root is
@@ -104,18 +111,40 @@ function safeIndex(dir, label, address) {
   try {
     root = memoryDeps.lstatSync(dir);
   } catch (error) {
-    if (error && error.code === 'ENOENT') return [];
-    die(`File memory of "${address}" is unreadable (${label} listing failed: ${error.message}) — refusing the fresh launch rather than starting a session with silently missing memory. Nothing was created or billed.`, 1);
+    if (error && error.code === 'ENOENT') return false;
+    unreadableIndex(address, label, error);
   }
   if (root.isSymbolicLink()) refuseMemoryRoot(address, label, 'the directory itself is a symbolic link; links are never followed');
   if (!root.isDirectory()) refuseMemoryRoot(address, label, 'the path exists but is not a directory');
+  return true;
+}
+
+function safeIndex(dir, label, address) {
+  if (!hasRoot(dir, label, address)) return [];
   let dirents;
   try {
     dirents = memoryDeps.readdirSync(dir, { withFileTypes: true });
   } catch (error) {
-    die(`File memory of "${address}" is unreadable (${label} listing failed: ${error.message}) — refusing the fresh launch rather than starting a session with silently missing memory. Nothing was created or billed.`, 1);
+    unreadableIndex(address, label, error);
   }
   return memoryFileNames(dirents);
+}
+
+// notes/ with its subfolders, as paths relative to notes/.
+function noteIndex(address) {
+  const dir = notesDir(address);
+  if (!hasRoot(dir, 'notes', address)) return { files: [], cut: false };
+  try {
+    return walkFolder(dir, {
+      stat: memoryDeps.lstatSync,
+      readdir: memoryDeps.readdirSync,
+      accept: () => true,
+      unsafe: (relative) => refuseMemoryRoot(address, `notes/${clippedName(relative)}`, 'it is a symbolic link or not a directory'),
+    });
+  } catch (error) {
+    if (error instanceof EngineDie) throw error;
+    return unreadableIndex(address, 'notes', error);
+  }
 }
 
 // Deterministic bounds on the serialized indexed context. Per-list caps and
@@ -209,7 +238,9 @@ export function memoryMessage(address, meta, name) {
   const childrenText = childOverflow > 0
     ? `${clippedList(childRows, childLimit)} (+${childOverflow} more not listed)`
     : clippedList(childRows, childLimit);
-  const notes = safeIndex(notesDir(address), 'notes', address).map((file) => `notes/${clippedName(file)}`);
+  const index = noteIndex(address);
+  const notes = index.files.map((file) => `notes/${clippedName(file)}`);
+  const notesCut = index.cut ? ' (+more in subfolders not listed)' : '';
   // Open task briefs only: markdown files of the tasks/ directory, matching the
   // engine's existing brief conventions (listTaskBriefs); never arbitrary files.
   const tasks = safeIndex(tasksDir(address), 'tasks', address)
@@ -241,7 +272,7 @@ export function memoryMessage(address, meta, name) {
   const share = Math.floor((MEMORY_MESSAGE_MAX - overhead - 3 * 30) / 3);
   return lines(
     clippedText(childrenText, share),
-    clippedText(clippedList(notes, MEMORY_INDEX_LIMITS.notes), share),
+    clippedText(`${clippedList(notes, MEMORY_INDEX_LIMITS.notes)}${notesCut}`, share),
     clippedText(clippedList(tasks, MEMORY_INDEX_LIMITS.tasks), share),
   );
 }

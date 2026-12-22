@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { listFilesRel } from './fsutil.js';
 
-export const ALL_SKILLS = ['agent', 'agent-new'];
+export const ALL_SKILLS = ['agent', 'agent-memory', 'agent-new'];
 
 // Repo/package root holds skills/; installer/lib is two levels below it.
 const BUNDLED_SKILLS = join(fileURLToPath(new URL('../..', import.meta.url)), 'skills');
