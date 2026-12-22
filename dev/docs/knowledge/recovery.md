@@ -33,11 +33,21 @@ the json-v2 result carries `decisions` and `notes` as `{ total, paths, more_in_s
 most 40 paths, so an MCP client can read the files.
 
 The text names one file per line, each with its own title: the first `# ` heading of the body
-(after the metadata block, outside code fences). The title is data: control and invisible
-characters are dropped, it is cut at 100 characters, only the first 8 KiB of a plain file are
-read (never through a link) and only for the first 40 files of each list. No heading, no title.
-In the `session new --memory` message paths come first and titles take only the room left, so
-they never push a path or a summary line out.
+(after the metadata block, outside code fences). A heading that only repeats the file name (case,
+spaces, punctuation and a brief's date stamp aside) says nothing, so the first prose line after it
+is used instead: not a heading, rule, code, comment, managed record or front matter; none, then the
+path alone. The title is data: control and invisible characters are dropped, it is cut at 100
+characters, only the first 8 KiB of a plain file are read (never through a link) and only for the
+first 40 files of each list. A note or decision with no `# ` heading has no title.
+
+An open task that records neither `next_step` nor `goal` shows its topic instead of
+`next: …; goal: …`: `<path> [status] — <topic>`. The topic follows the same rules, except that a
+brief needs no heading: its first `# ` heading or prose line that says more than the file name.
+In the launch message the topic stands in the `Open task briefs` list, and the summary's task line
+is just `<path> [status]`.
+
+In the `session new --memory` message paths come first and titles and topics take only the room
+left, so they never push a path or a summary line out.
 
 json-v2 and `recovery_show` deliberately carry no titles: their projection holds facts and no
 document prose. A client that needs a title reads the file it is given.

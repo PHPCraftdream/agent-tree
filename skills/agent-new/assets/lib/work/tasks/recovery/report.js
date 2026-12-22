@@ -151,12 +151,17 @@ function checkpointLines(checkpoint, at) {
     `  links: ${listText(checkpoint.links)}`,
   ];
 }
-function taskLines(published, at) {
+// A task without next step and goal shows its topic instead (`recovery show`; the launch
+// message has its own brief list).
+function taskLines({ taskTopics = {}, ...published }, at, showTopics) {
   const rows = published.tasks.map((task) => {
     const path = at(`tasks/${task.brief}`);
     if (task.error) return `  ${path}: unreadable (${task.error})`;
-    return `  ${path} [${task.fields.status ?? 'no status'}] next: ${task.fields.next_step ?? 'none'}`
-      + `; goal: ${task.fields.goal ?? 'none'}`;
+    const { status, next_step: next, goal } = task.fields;
+    const head = `  ${path} [${status ?? 'no status'}]`;
+    if (next || goal) return `${head} next: ${next ?? 'none'}; goal: ${goal ?? 'none'}`;
+    const topic = showTopics ? taskTopics[task.brief] : undefined;
+    return topic ? `${head}${TITLE_SEPARATOR}${topic}` : head;
   });
   const hidden = published.tasksTotal - published.tasks.length;
   return [
@@ -210,7 +215,7 @@ function reportLines(report, at, { listNotes = false, max = Infinity, titleRoom 
     ...checkpointLines(published.checkpoint, at),
     ...controlLines(report.claims, at),
     ...gitLines(report.git, at, report.address),
-    ...taskLines(published, at),
+    ...taskLines(published, at, listNotes),
     ...attemptLines(report.attempts, at),
   ];
 }
