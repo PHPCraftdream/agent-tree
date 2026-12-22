@@ -5,9 +5,13 @@ key: list-json-shapes
 owner: owner
 kind: note
 links: []
-sources: []
+sources: [skills/agent-new/assets/lib/views/display/locks.js, dev/scripts/promote.js]
 superseded_by: null
-verified: null
+verified: {
+    at: 2026-12-22
+    revision: git-f7cdfe7e005bb3fe470ca1c9a20624728ceff827
+    by: owner
+}
 ```
 # List commands: --json shapes (task #60)
 

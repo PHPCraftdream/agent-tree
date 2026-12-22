@@ -17,11 +17,12 @@ done: [
     coverage gate at 100 percent
     shared git
     detached runs and cancel
-    Codex sandbox handled (PR #28)
+    Codex sandbox fix merged and promoted
+    all notes checked against the code
 ]
 decisions: [
     codex-works-inside-agents
 ]
-verification: CI run 51013730428 on main: 8 of 8 jobs passed
-next_step: After PR #28 is merged, promote the engine and repeat the Codex run on the promoted copy
+verification: Codex fix: checked in the real Codex sandbox without a model call; CI run 51062317573 on main: 8 of 8 jobs passed
+next_step: Repeat the live Codex run on the promoted engine up to a closed task (paid: ask the owner first)
 <!-- agent-tree-checkpoint:end -->

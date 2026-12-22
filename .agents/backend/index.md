@@ -2,10 +2,10 @@
 - [charter.md](charter.md) (legacy)
 - [checkpoint](checkpoint.md) — checkpoint
 - [codex-works-inside-agents](decisions/codex-works-inside-agents.md) — decision
-- [notes/detached-runs.md](notes/detached-runs.md) (legacy)
-- [notes/policy-caller-env.md](notes/policy-caller-env.md) (legacy)
-- [notes/shared-git.md](notes/shared-git.md) (legacy)
-- [notes/test-lessons.md](notes/test-lessons.md) (legacy)
+- [detached-runs](notes/detached-runs.md) — note
+- [policy-caller-env](notes/policy-caller-env.md) — note
+- [shared-git](notes/shared-git.md) — note
+- [test-lessons](notes/test-lessons.md) — note
 - [tasks/done/2026-12-09-1224-tree-policy.md](tasks/done/2026-12-09-1224-tree-policy.md) (legacy)
 - [tasks/done/2026-12-09-1303-caller-identity.md](tasks/done/2026-12-09-1303-caller-identity.md) (legacy)
 - [tasks/done/2026-12-09-1416-shared-git.md](tasks/done/2026-12-09-1416-shared-git.md) (legacy)

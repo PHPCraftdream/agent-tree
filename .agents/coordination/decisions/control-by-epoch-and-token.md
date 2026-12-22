@@ -9,7 +9,11 @@ sources: [
     skills/agent-new/assets/lib/work/tasks/recovery/claim.js
 ]
 superseded_by: null
-verified: null
+verified: {
+    at: 2026-12-22
+    revision: git-f7cdfe7e005bb3fe470ca1c9a20624728ceff827
+    by: owner
+}
 ```
 # Control moves by epoch and one-time token
 

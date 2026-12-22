@@ -132,6 +132,14 @@ test('git reconciliation reads branch, dirt, document history and worktrees with
   assert.match(facts.documents[0].committed.at, /^\d{4}-/);
   assert.equal(facts.documents[1].committed, null);
   assert.equal(facts.documents[1].commitsSince, null);
+  assert.equal(facts.documents[0].outsideSince, 0, 'an empty commit changes no project file');
+  assert.ok(!('outsideSince' in facts.documents[1]), 'counted for the checkpoint only');
+  gitRun(project, 'commit', '-m', 'project file');
+  gitRun(project, 'add', '.agents/coord/tasks/a.md');
+  gitRun(project, 'commit', '-m', 'memory only');
+  const [later] = observeGit(project, agents, ['coord/checkpoint.md']).documents;
+  assert.deepEqual([later.commitsSince, later.outsideSince], [3, 1], 'memory commits are not project work');
+  assert.equal(observeGit(project, agents, ['none/checkpoint.md']).documents[0].outsideSince, null);
 
   const side = join(base, 'side');
   gitRun(project, 'worktree', 'add', side, '-b', 'side');
@@ -263,6 +271,27 @@ test('claims, attempts, git and executors are reconciled into one report', (t) =
   assert.equal(invalid.history, 'invalid');
   assert.equal(invalid.safe_next_action, 'inspect_state_no_retry');
   assert.match(textOf(invalid), /history is damaged/);
+});
+
+test('a next step older than later project commits says so beside it', (t) => {
+  const root = published(t);
+  const seen = (facts, git = { available: true }) => report(root, {
+    observeGit: () => ({
+      branch: 'main', head: 'def5678', dirty: 0, ...git,
+      documents: [{ path: 'coord/checkpoint.md', committed: { commit: 'abc1234', at: '2026-12-21' }, modified: false, commitsSince: 9, ...facts }],
+    }),
+  });
+  const line = /next step: write the report\n *may be done already: 4 later commit\(s\) changed project files; compare with git log abc1234\.\.HEAD first\n/;
+  assert.match(textOf(seen({ outsideSince: 4 })), line);
+  assert.match(summaryText(seen({ outsideSince: 4 })), line, 'the launch message carries it');
+  for (const quiet of [seen({ outsideSince: 0 }), seen({ outsideSince: null }), seen({ outsideSince: 4, modified: true }),
+    seen({ outsideSince: 4 }, { available: false }), seen({ outsideSince: 4, path: 'coord/tasks/x.md' }), report(root)]) {
+    assert.doesNotMatch(textOf(quiet), /may be done already/);
+  }
+  writeFile(root, 'coord/checkpoint.md', managed('checkpoint', { goal: 'ship it' }));
+  const without = textOf(seen({ outsideSince: 4 }));
+  assert.match(without, /next step: none/);
+  assert.doesNotMatch(without, /may be done already/);
 });
 
 test('the summary is bounded and keeps the safety rules first', (t) => {

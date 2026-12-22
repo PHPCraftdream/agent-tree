@@ -1,3 +1,23 @@
+```ktav agent-tree-metadata
+format: 1
+id: doc-80da9e8c-174c-461e-b82f-7e1b94d9a96a
+key: detached-runs
+owner: owner
+kind: note
+links: []
+sources: [
+    skills/agent-new/assets/lib/lifecycle/wake/detach.js
+    skills/agent-new/assets/lib/lifecycle/wake/runs-wait.js
+    skills/agent-new/assets/lib/lifecycle/wake/runs-cancel.js
+    skills/agent-new/assets/lib/foundation/state/runs.js
+]
+superseded_by: null
+verified: {
+    at: 2026-12-22
+    revision: git-f7cdfe7e005bb3fe470ca1c9a20624728ceff827
+    by: owner
+}
+```
 # Detached runs (`send --detach`, `delegate task --detach`): protocol
 
 Conclusion: a detached call is a second engine process. The starter does every read-only refusal and writes the descriptor; the child does admission (session lock, budget intent) and the backend call; the descriptor `_meta/runs/<run-id>.json` is the only hand-off. `runs cancel <run-id>` stops a run (task #59, section 6): the one way to end a detached run before it finishes.
@@ -17,7 +37,7 @@ Read-only refusals (`preflightSend`, `admitCallPolicy`, `refuseIfCellGitOrphanSu
 
 1. Starter waits 30 s for `starting` to change. None: exit 4 "Not confirmed", descriptor left behind. It may still start; it then reads as running or lost.
 2. Child waits 60 s for `go` or `abort`. Neither, or the descriptor is gone: refuses with exit 1, nothing sent.
-3. Test seam: `AT_DETACH_WAIT_MS` shortens both waits (code only; no test uses it yet).
+3. Test seam: `AT_DETACH_WAIT_MS` shortens both waits.
 
 ## 3. The lost rule (`state/runs.js` `effectiveRunState`)
 
@@ -66,7 +86,7 @@ Lock and git: the child never reaches its own cleanup, so the cancel releases it
 
 ## 7. Owner decisions and open points (cancel)
 
-Decided in #63 (branch feature/cancel-followups):
+Decided in #63:
 1. Windows pid reuse: accepted, as the lock layer accepts it on Windows. `runs cancel` signals a reused pid there only if the run's pid is alive; no `tasklist` check. The window is the run's own lifetime. Residual risk, stated here and in backend.md.
 2. Ledger end record: done. A stopped run gets one end line in `<address>/runs.jsonl`, outcome `cancelled`, no `cost_usd`, written by the cancel before it releases the lock. Written only when the start line exists and no end line does, so a child that wrote its own end first is not written twice.
 3. Cancel before `go`: rule kept as written. The run id is handed out only after `go`, so the window is tiny; a reserved budget intent of a run killed there stays unknown cost.

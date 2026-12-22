@@ -16,13 +16,15 @@ goal: CI proves every change on Node 18.17-24 on Ubuntu and Windows
 done: [
     coverage gate at 100 percent
     one job first and then seven
-    second memory pilot
+    second memory pilot and its repeat recorded
     live runs on four harnesses recorded
+    all notes checked against the code
+    parity check of CLI and MCP no longer fails on a minute boundary
 ]
 decisions: [
     ci-first-job-then-matrix
     memory-comparison-needs-hidden-fact
 ]
-verification: CI run 51017543301: 8 of 8 jobs passed
-next_step: Repeat the pilot pair for tests with a prompt that does not mention AGENT_TREE_CALLER
+verification: operations.test.js 6 of 6 locally, the new case failed before the fix; the matrix of PR 32 failed once on this flake (run 51079160076)
+next_step: No open work: start from a new brief; judge the use of memory on real tasks and not on more artificial runs
 <!-- agent-tree-checkpoint:end -->

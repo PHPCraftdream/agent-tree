@@ -10,7 +10,11 @@ sources: [
     skills/agent-new/assets/settings/migrate.js
 ]
 superseded_by: null
-verified: null
+verified: {
+    at: 2026-12-22
+    revision: git-f7cdfe7e005bb3fe470ca1c9a20624728ceff827
+    by: owner
+}
 ```
 # Undoing the move to format 7 is restoring a copy
 

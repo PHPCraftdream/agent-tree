@@ -8,9 +8,14 @@ links: []
 sources: [
     skills/agent-new/assets/lib/coordination/format.js
     skills/agent-new/assets/lib/views/cold/migrate.js
+    skills/agent-new/assets/settings/migrate.js
 ]
 superseded_by: null
-verified: null
+verified: {
+    at: 2026-12-22
+    revision: git-f7cdfe7e005bb3fe470ca1c9a20624728ceff827
+    by: owner
+}
 ```
 # Tree-format migrations
 
@@ -36,15 +41,15 @@ Conclusions from the code as of format 7 (checked 2026-12-22). Paths are relativ
 | 5→6 | `prompt_retention` replaces `prompt_journal`. Stamp only: an older engine would resume tracked prompt writes. |
 | 6→7 | Settings move to Ktav: tracked `config.ktav`, private `_meta/local.ktav`, and a tracked `_meta/config.json` that holds only the format. Has its own record in `_meta/settings-migration/` and stamps itself (`stamp: false`). |
 
-A tree below the engine's format refuses `new`, `send`, `up`, `relay`, `compact` and `session new` once it has a node (see the gate in `dispatch()`).
+A tree below the engine's format refuses `new`, `send`, `up`, `relay`, `delegate`, `compact`, `session new` and `area approve` once it has a node (see the gate in `dispatch()`).
 
 ## Steps to add format N to N+1
 
 1. Bump `ENGINE_FORMAT_VERSION` to N+1.
 2. Append `{ from: N, to: N+1, name, run }` to `MIGRATION_STEPS`. `run(addresses)` must be idempotent: a crash mid-step leaves the old stamp, and a re-run finishes the step.
-3. Do not stamp inside `run`. `runMigrationStep()` writes `format_version = to` after `run` returns, so a stamped format always means its step finished.
+3. Do not stamp inside `run`. `runMigrationStep()` writes `format_version = to` after `run` returns, so a stamped format always means its step finished. A step that writes its own layout says `stamp: false` (6→7) and must write the fence last.
 4. A stamp-only step (no data change) is valid.
-5. In the same change: the `migrate` rows in `skills/agent/SKILL.md`, `dev/docs/CHANGELOG.md` (must mention `format_version`), `dev/docs/knowledge/coordination.md`, and the promises in `charter.md`.
+5. In the same change: the `migrate` rows in `skills/agent/references/commands.md`, `dev/docs/CHANGELOG.md` (must mention `format_version`), `dev/docs/knowledge/coordination.md`, and the promises in `charter.md`.
 6. Tests: `dev/test/unit/interface/migrate.test.js`, `dev/test/unit/entry/format-gate.test.js`, `dev/test/unit/lifecycle/birth.test.js`, `dev/test/unit/tooling/artifacts.test.js`, `dev/test/e2e/interface/migrate-cli.test.js`. Derive "newer tree" from `ENGINE_FORMAT_VERSION + 1`.
 
 ## What the artifact check verifies
@@ -58,7 +63,7 @@ It does not run the steps or read any tree.
 
 ## Consequences
 
-- A new engine's first node stamps `ENGINE_FORMAT_VERSION` directly (`stampFirstBirth`). A new step never applies to a tree created after the bump.
+- A new engine's first node starts the tree at the engine format directly (`stampFirstBirth`). A new step never applies to a tree created after the bump.
 - The frozen engine (`worktrees/engine-stable`) refuses any tree newer than its own format.
 - Undoing 5→7 is restoring a full copy, not `migrate --rollback`: see `decisions/format-7-rollback.md`.
 - A format bump is not needed for a new folder that an older engine ignores, or for a config key with a default. The prompt journal (format 3 unchanged) is the example.

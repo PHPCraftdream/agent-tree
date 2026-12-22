@@ -72,6 +72,4 @@ Read from the code while the check was written.
 - The recovery summary in the launch message is cut at 2200 characters. The next step and the
   `decisions/` line come first; with many open tasks the end of the task list can be cut,
   while `recovery show` is not.
-- `task done` moves the brief without updating the derived index; run `index sync` before an
-  `integrity check`.
 - A claim fences one working copy only.

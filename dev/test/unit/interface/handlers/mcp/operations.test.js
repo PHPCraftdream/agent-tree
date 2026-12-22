@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  BRIEF, CLAIM_TOKEN, ID_A, ID_B, allFiles, mcpCall, mcpSession, parityPair, runEngine,
-  tempProject, toolCall,
+  BRIEF, CLAIM_TOKEN, ID_A, ID_B, LATER_MINUTE, allFiles, mcpCall, mcpSession, parityPair, portableFiles,
+  runEngine, tempProject, toolCall,
 } from '../../../../helpers/interface/mcp.js';
 import { sha } from '../../../../helpers/lifecycle/task-close.js';
 import { writeKtavTreeConfig } from '../../../../helpers/lifecycle/fixture.js';
@@ -163,6 +163,17 @@ test('task done: every close condition, a concurrent edit, the retry and agent r
   const child = revisionOf(saveCheckpoint(same, 'coord/child', 'g'));
   done('command_succeeded', { address: 'coord/child', checkpoint: child }, AS_COORD);
   assert.match(readFileSync(join(projects[1], '.agents', 'coord', 'child', 'tasks', 'done', BRIEF), 'utf8'), /by: coord\n/);
+});
+
+// The report records the close minute, so two closes a minute apart give different trees.
+test('task done: parity holds when the two closes fall into different minutes', (t) => {
+  const { same, projects } = parityPair(t, { mcpEnv: LATER_MINUTE });
+  const checkpoint = revisionOf(saveCheckpoint(same, 'coord', 'g'));
+  closer(same, {
+    address: 'coord', brief: 'alpha', report: REPORT, checkpoint, verification: 'v', ci: 'absent', no_knowledge: 'none',
+  })('command_succeeded');
+  assert.notDeepEqual(portableFiles(projects[1]), portableFiles(projects[0]), 'the report times differ');
+  saveCheckpoint(same, 'coord', 'g2');
 });
 
 test('task_done repeats --confirm into a real commit; an agent never confirms', (t) => {

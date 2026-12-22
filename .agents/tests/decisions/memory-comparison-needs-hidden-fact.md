@@ -7,9 +7,14 @@ kind: decision
 links: []
 sources: [
     dev/docs/knowledge/session-loss-live-run.md
+    dev/docs/knowledge/session-loss-live-results.md
 ]
 superseded_by: null
-verified: null
+verified: {
+    at: 2026-12-22
+    revision: git-f7cdfe7e005bb3fe470ca1c9a20624728ceff827
+    by: owner
+}
 ```
 # A memory comparison needs a fact that only the notes hold
 
