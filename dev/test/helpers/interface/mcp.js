@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { writeKtavTreeConfig } from '../lifecycle/fixture.js';
 
@@ -98,21 +99,33 @@ const sameClock = (files) => Object.fromEntries(Object.entries(files)
   .map(([path, content]) => [path, content.replace(/^## Report \([^)\n]*\)$/gm, '## Report')]));
 const sameIds = (document) => (document.result?.operationId
   ? { ...document, result: { ...document.result, operationId: 'masked' } } : document);
+// Index hashes cover every document, so trees whose report times differ cannot share them.
+const sameHashes = (document) => (document.result?.index?.revision
+  ? { ...document, result: { ...document.result, index: { ...document.result.index, revision: 'masked', snapshotRevision: 'masked' } } }
+  : document);
+
+// Env of an engine process whose clock is one minute ahead.
+export const LATER_MINUTE = {
+  NODE_OPTIONS: [process.env.NODE_OPTIONS, `--require ${JSON.stringify(fileURLToPath(new URL('./later-minute.cjs', import.meta.url)))}`]
+    .filter(Boolean).join(' '),
+};
 
 // Two identical trees; `same` sends one request both ways. `code` is the reason_code
 // both must report; the answer carries no tree path, body, report or claim token.
-export function parityPair(t) {
+export function parityPair(t, { mcpEnv = {} } = {}) {
   const projects = [tempProject(t), tempProject(t)];
   const [cliProject, mcpProject] = projects;
   const same = (code, [args, input = ''], [tool, toolArgs], env = {}) => {
     const cli = runEngine([...args, '--cwd', cliProject, '--output-format', 'json-v2'], { cwd: cliProject, input, env });
-    const mcp = mcpCall(mcpProject, tool, toolArgs, { env });
+    const mcp = mcpCall(mcpProject, tool, toolArgs, { env: { ...env, ...mcpEnv } });
     const document = JSON.parse(cli.stdout);
     assert.equal(document.reason_code, code, cli.stdout);
-    assert.deepEqual(sameIds(mcp.structuredContent), sameIds(document), code);
+    const [cliFiles, mcpFiles] = projects.map(portableFiles);
+    const comparable = isDeepStrictEqual(mcpFiles, cliFiles) ? sameIds : (value) => sameHashes(sameIds(value));
+    assert.deepEqual(comparable(mcp.structuredContent), comparable(document), code);
     assert.equal(mcp.isError, cli.status !== 0, code);
     assert.equal(cli.status, document.exit_code, code);
-    assert.deepEqual(sameClock(portableFiles(mcpProject)), sameClock(portableFiles(cliProject)), code);
+    assert.deepEqual(sameClock(mcpFiles), sameClock(cliFiles), code);
     const answer = JSON.stringify(mcp);
     for (const secret of [basename(mcpProject), 'secret-BODY', 'secret-BRIEF', 'secret-REPORT']) {
       assert.ok(!answer.includes(secret), `${code} leaked ${secret}`);
