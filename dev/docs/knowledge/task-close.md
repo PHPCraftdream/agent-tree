@@ -62,10 +62,16 @@ statement that it was read and belongs to the accepted work.
 
 The close moves the brief, so the same operation refreshes the managed part of the area's
 `index.md` (created if absent, like any knowledge write; author text is not touched) and syncs
-the local index, so `integrity check` is clean right after it. `task open` adds a brief and
-`task resolve` only reads, so neither leaves a dead link. `area handoff` and `area return`
-copy notes and never move a document; `move apply` moves whole cells, whose index links are
-relative and stay valid.
+the local index, so `integrity check` is clean right after it. `task resolve` and `--task-file`
+only read. `area handoff` and `area return` copy notes and never move a document; `move apply`
+moves whole cells, whose index links are relative and stay valid.
+
+Writing a brief does the same (#114): `task open`, `send --task`, `delegate task` and
+`--task-resume` (also with `--detach`) refresh `index.md` and the local index before any backend
+call. Under `current` the commit of `task open`, or of the turn, takes both; `off` changes files
+only; `task` commits at the close. A failed refresh only warns on stderr: the brief stands, the
+paid call runs and the exit code is unchanged. Lock order is cell → publication (`task open`), or
+the publication mutex alone; no backend call runs under either.
 
 A failure here never undoes the close: the result (and json-v2) carries
 `navigation: { status: updated|unchanged|failed, index: synced|failed, error? }`, and repeating
@@ -77,8 +83,8 @@ the identical request finishes the update.
 | --- | --- |
 | `current` | The whole cell, as before. |
 | `off` | Nothing; no git call. |
-| `task`, owner | Brief, confirmed tracked files, and the changed `checkpoint.md` and `--knowledge` documents at exactly the pinned bytes. `index.md` only with `--confirm index.md@<sha256>` (`checkpoint save` and `knowledge save` print that revision; it may name the bytes from before the close's own update). Without it the committed `index.md` gets only the moved link and nothing else; a staged `index.md` is left alone. |
-| `task`, agent | Brief, unchanged-rule tracked files and the moved link in the committed `index.md`. Agents do not confirm file contents (H7), so the documents stay for the owner and are listed as uncommitted. |
+| `task`, owner | Brief, confirmed tracked files, and the changed `checkpoint.md` and `--knowledge` documents at exactly the pinned bytes. `index.md` only with `--confirm index.md@<sha256>` (`checkpoint save` and `knowledge save` print that revision; it may name the bytes from before the close's own update). Without it a tracked `index.md` gets only the closed brief's link (moved or added) and nothing else; a staged or never committed `index.md` is left alone. |
+| `task`, agent | Brief, unchanged-rule tracked files and the brief's link in a tracked `index.md`. Agents do not confirm file contents (H7), so the documents stay for the owner and are listed as uncommitted. |
 
 Close documents go through the same screening as tracked files: staged content
 wins, bytes that changed after validation are not published, another open task
@@ -110,5 +116,5 @@ closes.
 ## Tests
 
 `dev/test/unit/core/coordination/ktav/snapshot-store/portable-memory/index/task-close.test.js`
-(in process over a real repository). The shared fixture for other close tests is
+(in process over a real repository) and `task-open.test.js` beside it (brief writing). The shared fixture for other close tests is
 `dev/test/helpers/lifecycle/task-close.js`. Verification runs in GitHub CI.

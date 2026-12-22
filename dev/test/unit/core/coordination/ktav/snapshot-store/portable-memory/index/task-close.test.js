@@ -176,7 +176,8 @@ test('tracked files and close documents join one commit; a tracked document is t
   const { result } = done('t.md', [...flags(revision, { knowledge: [pin] }), '--confirm', `data.txt@${sha('after\n')}`]);
   assert.equal(result.commit, 'committed');
   assert.equal(count(), before + 1);
-  assert.deepEqual(headFiles(), ['checkpoint.md', 'data.txt', 'notes/n.md', 'tasks/done/t.md'].map((p) => `.agents/${ADDR}/${p}`));
+  // index.md: only the closed brief's link (#114).
+  assert.deepEqual(headFiles(), ['checkpoint.md', 'data.txt', 'index.md', 'notes/n.md', 'tasks/done/t.md'].map((p) => `.agents/${ADDR}/${p}`));
   assert.equal(engineGit.readTrackingStore(ADDR)['t.md'], undefined, 'nothing is retained after a clean close');
 });
 
@@ -202,7 +203,7 @@ test('an agent close accepts with its trusted identity and leaves documents to t
   try {
     assert.match(done('c.md', close).err, /accepted by closer;/);
   } finally { delete process.env.AGENT_TREE_CALLER; }
-  assert.deepEqual(headFiles(), [`.agents/${ADDR}/tasks/done/c.md`]);
+  assert.deepEqual(headFiles(), [`.agents/${ADDR}/index.md`, `.agents/${ADDR}/tasks/done/c.md`]);
   assert.match(closed('c.md'), /by: closer/);
 });
 

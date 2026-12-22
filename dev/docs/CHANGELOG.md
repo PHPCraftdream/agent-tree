@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `task open`, `send --task`, `delegate task` and `--task-resume` (task #114) link the brief in `index.md` and sync the local index before any backend call, so `integrity check` no longer reports `index_mismatch` right after them; a failure only warns. Under `cell_commits=task` the close adds the brief's link to a tracked `index.md` that lacks it, and nothing else of the file.
 - `task done` (task #112) updates the area's `index.md` and the local index in the same operation and commit, so the moved brief leaves no dead link; under `cell_commits=task` an unconfirmed `index.md` gets only that link committed. The result and json-v2 add `navigation`; a failure keeps the close and the repeated request finishes it.
 - Windows: a lock name still pending deletion is now waited for (at most 2 s, 20 ms steps) after the directory probe, instead of one immediate retry; concurrent first use of the event journal could fail with `EPERM`. A persistent refusal still ends with the original error.
 - Sandboxed harness (task #105): when the process that runs git cannot be started at all, the engine says "git was not run" instead of "supervision lost" and leaves no `git-suspected-orphan` marker; saves and task closes name the skipped commit. A lock refused because its directory is not writable names the directory and points to the new Codex section (`integration.md` 6.1); it is reported as refused before any work only where nothing could have been written.

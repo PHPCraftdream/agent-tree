@@ -23,7 +23,7 @@ import {
 } from '../../coordination/journal.js';
 import { commitCell, commitTaskCell, cellCommitsMode, cellGitOrphanSuspected, cellGitOrphanActiveMarkerPaths, clearCellGitOrphanSuspected, bindTaskFiles, taskTrackProblem, splitTrackRef, readTrackingStore, repositoryDeps, TASK_TRACK_LIMITS } from '../../foundation/git.js';
 import {
-  CLOSE_USAGE, assertCloseOwnership, assertCloseReport, closeDigest, closeDocuments, composeClosedBody, findClosed, inspectMemory, parseCloseFlags, refreshNavigation,
+  CLOSE_USAGE, assertCloseOwnership, assertCloseReport, closeDigest, closeDocuments, composeClosedBody, findClosed, inspectMemory, parseCloseFlags, refreshBriefNavigation, refreshNavigation,
 } from '../../work/tasks/closure.js';
 import {
   TaskBriefCollision, TaskMutexBusy, withTaskMutex,
@@ -164,6 +164,8 @@ function taskOpen() {
     rel = withTaskMutex(address, () => {
       assertNoOpenSlugClash(address, slug);
       const written = writeTaskBriefLocked(address, slug, composeBrief(address, body, parseTaskVars(process.argv)));
+      // Before the commit and the binding; cell → publication lock order, as in task done.
+      refreshBriefNavigation('task open', address, written);
       // Bind AFTER the brief write, under the same mutex: the recorded sha256
       // must be taken once, atomically with the brief's birth, or a concurrent
       // edit could slip between hash and open. If the binding itself fails on

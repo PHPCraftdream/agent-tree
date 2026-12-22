@@ -19,8 +19,9 @@ import { cmdProfileUpdate } from '../lib/work/profiles/profile-update.js';
 import { specialistSearch } from '../lib/views/cold/specialist.js';
 import {
   TaskBriefCollision, TaskMutexBusy, withTaskMutex,
-  writeTaskBrief, composeBrief, appendTaskFollowup, resolveTaskFile, assertNoOpenSlugClash,
+  composeBrief, resolveTaskFile, assertNoOpenSlugClash,
 } from '../lib/work/tasks.js';
+import { publishTaskBrief, publishTaskFollowup } from '../lib/work/tasks/closure.js';
 import { setDispatchedBrief, cmdSend, preflightSend, printSendResult, cmdUp, cmdRelay, setOutcomeSink } from '../lib/lifecycle/wake.js';
 import { startDetachedRun, runDetachedChild, detachRequested } from '../lib/lifecycle/wake/detach.js';
 import { cmdRunsWait, cmdRunsResult, timeoutFromFlag } from '../lib/lifecycle/wake/runs-wait.js';
@@ -73,8 +74,8 @@ export const defaultDispatchDeps = Object.freeze({
   writeError: (...parts) => console.error(...parts),
   eventsAppend: appendEvent,
   assertValidName, requireFlagValue, resolveSessionFlag, parseTaskVars,
-  isSafeShortName, tasksDir, tasksDoneDir, withTaskMutex, writeTaskBrief,
-  composeBrief, appendTaskFollowup, resolveTaskFile, assertNoOpenSlugClash,
+  isSafeShortName, tasksDir, tasksDoneDir, withTaskMutex, writeTaskBrief: publishTaskBrief,
+  composeBrief, appendTaskFollowup: publishTaskFollowup, resolveTaskFile, assertNoOpenSlugClash,
 });
 
 // Safe-event capture (#41): a task assignment (which caller, which node, which brief file)

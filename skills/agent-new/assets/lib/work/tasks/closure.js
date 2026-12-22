@@ -13,7 +13,7 @@ import { knowledgePublicationDeps as publication } from '../../coordination/meta
 import { openLockDirectory } from '../../coordination/locks-core.js';
 import { collectMarkdownDocuments } from '../../coordination/meta/portable-memory/collect.js';
 import { applyManagedRegion } from './record.js';
-import { doneTaskFiles } from './impl.js';
+import { appendTaskFollowup, doneTaskFiles, writeTaskBrief } from './impl.js';
 import { assertAttemptOwnership } from './recovery/claim.js';
 
 export const CLOSE_USAGE = '--checkpoint <revision> --verification <text> --ci <passed|failed|absent> '
@@ -209,8 +209,8 @@ function syncIndex(state) {
   state.index = 'synced';
 }
 
-// After a close: index.md follows the moved brief and the local index matches the tree again. Never
-// undoes the close: a failed stage is reported, and repeating the close runs both again.
+// After a brief is written or moved: index.md follows it and the local index matches the tree again.
+// Never undoes the brief: a failed stage is reported. Takes only the publication mutex.
 export function refreshNavigation(address) {
   const state = { status: 'unchanged', index: 'failed', error: null, before: null, after: null };
   const stage = (fn) => {
@@ -227,6 +227,24 @@ export function refreshNavigation(address) {
   });
   if (!locked) state.status = 'failed';
   return state;
+}
+
+// Never fails the caller (it may be a paid dispatch): a failure only warns.
+export function refreshBriefNavigation(label, address, rel) {
+  const { error } = refreshNavigation(address);
+  if (error) console.error(`[${label}: ${address} | ${rel} | index.md or the local index NOT updated (${error}) — the brief stands; the next task open or close of this area retries]`);
+}
+
+export function publishTaskBrief(address, slug, body) {
+  const rel = writeTaskBrief(address, slug, body);
+  refreshBriefNavigation('task brief', address, rel);
+  return rel;
+}
+
+export function publishTaskFollowup(address, name, body, reason) {
+  const written = appendTaskFollowup(address, name, body, reason);
+  refreshBriefNavigation('task follow-up', address, written.rel);
+  return written;
 }
 
 // An already closed brief recorded by this very request (a retry after an interruption).
