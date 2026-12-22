@@ -23,8 +23,8 @@ dispatch wires the commands in
   stable assignment (goal, criteria, dependencies, status, next step, knowledge
   links) from execution attempts (executor/worktree private state).
 - Model-free throughout: no backend call, no model, no paid stage.
-- No MCP wiring, no `move`/`apply` semantics, and none of the #92/#66 or
-  §12–§13 work is touched here.
+- No `move`/`apply` semantics, and none of the #92/#66 or
+  §12–§13 work is touched here. MCP access to both commands is [mcp.md](mcp.md) (#96).
 
 ## Commands and flags (exact)
 
@@ -207,7 +207,7 @@ the resolved document itself.
 - No arbitrary path, ID or expected-revision override via flags.
 - No move/rename/close semantics; briefs are never created, moved or closed by
   `task update`.
-- No background scheduler of any kind; no MCP surface.
+- No background scheduler of any kind.
 - A clean clone lacks the private attempt history (`.agents/_meta/`).
 - Legacy files are adopted only on the first update/save — reads never mutate.
 - The checkpoint is one document per area (`<area>/checkpoint.md`).

@@ -153,8 +153,8 @@ the context, binds the author to `context.owner`, requires the tree owner to
 name `--area`, defaults a specialist's area to its own address and refuses a
 different area (`forbidden`), and validates every target path against its
 real discovered area (nested areas are separate) before any write.
-`metadata.owner` never grants scope. A future MCP host would call the same
-handler with its own authenticated caller.
+`metadata.owner` never grants scope. The optional MCP server (`mcp`) runs these
+same commands, with the caller resolved from the server process.
 
 Commands that print a schema-1 document: `tree`, `subtree`, `specialist search`, `status`, `log`, `cost`, `send`, `up`, `relay`, `delegate task`, `delegate area`, `area list`, `locks list`, `contacts list`, `task list`, `session list`, `runs` (listing), `cost unresolved`, and the `runs wait|result` results. The list commands put their rows under one plural key (`locks`, `contacts`, `briefs`, `sessions`, `runs`, `entries`) next to `scope`; see [json-output.md](json-output.md#list-commands).
 

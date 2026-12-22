@@ -436,3 +436,8 @@ export function releaseTokenChecked(p, token) {
   if (cur.token !== token) return;
   try { processDeps.unlinkSync(p); } catch { /* raced away */ }
 }
+
+// A long-lived process (the MCP server) drops the memo between calls: pids are reused.
+export function forgetProcessStartTimes() {
+  PROC_START_TIME_CACHE.clear();
+}

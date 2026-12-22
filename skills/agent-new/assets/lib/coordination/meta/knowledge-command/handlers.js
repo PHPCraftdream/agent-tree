@@ -1,5 +1,5 @@
 // knowledge-command/handlers.js — shared command handlers for the knowledge
-// publication CLI and future MCP hosts (§8, #91). A handler receives a trusted
+// publication CLI, which the MCP server runs too (§8, #91). A handler receives a trusted
 // host-provided caller ({ agent }) plus an already-structured request: no argv,
 // stdin or raw environment ever reaches this layer. Dispatch goes straight to
 // the unchanged #90 publication service.

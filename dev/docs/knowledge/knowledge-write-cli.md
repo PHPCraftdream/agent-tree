@@ -80,8 +80,8 @@ Dispatch resolves the caller once (`resolveCaller`): `AGENT_TREE_CALLER` naming
 an existing passport, else a working directory inside an existing cell, else
 the tree owner. The dispatcher passes that caller to
 `handleKnowledgeWrite(operation, agentsRoot, caller, request, options)` in
-`handlers.js` — the same entry point a future MCP host would call with its own
-authenticated caller. The handler derives context **only from `caller.agent`**:
+`handlers.js` — also reached by the [MCP server](mcp.md), which runs this command
+in process. The handler derives context **only from `caller.agent`**:
 
 - tree owner (`agent` null) → `{ owner: 'owner' }`;
 - specialist → `{ owner: agent, agent }`.
@@ -178,7 +178,7 @@ the 500-lines-per-JS-file limit and the 7-entries-per-directory limit.
 ## Limitations
 
 - Empty stdin cannot delete an author body through this CLI (see above).
-- The CLI is the only new surface: MCP wiring remains future work.
+- #91 added the CLI only; MCP tools over it are described in [mcp.md](mcp.md) (#96).
 - Link and archive never take stdin, so they cannot rewrite bodies by design.
 - Specialists cannot act on another area, and the tree owner must always name
   the area explicitly.
