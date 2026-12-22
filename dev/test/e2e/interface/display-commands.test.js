@@ -6,6 +6,7 @@ import {
   makeAgent, runCli, withTempProject, writeCostJournal, writeDialog, writeJson, writeText,
   writeLock, writeRuns,
 } from '../../helpers/interface/cli.js';
+import { writeCheckpoint } from '../../helpers/lifecycle/task-close.js';
 
 const now = '2026-01-01T00:00:00.000Z';
 
@@ -116,14 +117,18 @@ test('config, limits, contacts, and task lifecycle persist their changes', () =>
   const collisionOpen = runCli(project, 'task open root --slug collision', 'Collision brief');
   const collisionRel = collisionOpen.stdout.trim();
   writeText(join(project, '.agents', 'root', 'tasks', 'done', collisionRel.slice('tasks/'.length)), 'already closed');
-  const collisionDone = runCli(project, 'task done root collision', 'Collision report');
+  const revision = writeCheckpoint(join(project, '.agents'), 'root');
+  const close = `--checkpoint ${revision} --verification reviewed --ci absent --no-knowledge unchanged`;
+  const collisionDone = runCli(project, `task done root collision ${close}`, 'Collision report');
   assert.equal(collisionDone.status, 2); assert.match(collisionDone.stderr, /already exists/);
   unlinkSync(join(project, '.agents', 'root', 'tasks', 'done', collisionRel.slice('tasks/'.length)));
   assert.match(runCli(project, 'task list root --json').stdout, /review/);
   assert.match(runCli(project, 'task resolve root review').stdout, /tasks\/.*review/);
-  const done = runCli(project, 'task done root review', 'Review complete');
+  const bare = runCli(project, 'task done root review', 'Review complete');
+  assert.equal(bare.status, 1); assert.match(bare.stderr, /report_required/);
+  const done = runCli(project, `task done root review ${close}`, 'Review complete');
   assert.equal(done.status, 0, done.stderr); assert.match(done.stdout, /tasks\/done/);
-  const duplicateDone = runCli(project, 'task done root review', 'Duplicate report');
+  const duplicateDone = runCli(project, `task done root review ${close}`, 'Duplicate report');
   assert.equal(duplicateDone.status, 2);
 }));
 

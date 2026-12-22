@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { sandbox, assetsRoot } from '../../helpers/lifecycle/fixture.js';
+import { closeFlags } from '../../helpers/lifecycle/task-close.js';
 import { readLocalSection } from '../../../../skills/agent-new/assets/lib/work/profiles/local-settings.js';
 
 function setup() {
@@ -68,7 +69,7 @@ test('lifecycle commands complete in a temp sandbox with a local stub backend', 
   assert.ok(brief, taskOpen.stderr);
   out = run(['send', 'root', '--task-file', brief.slice('tasks/'.length)]);
   assert.equal(out.status, 0, out.stderr);
-  out = run(['task', 'done', 'root', brief.slice('tasks/'.length)], 'completed');
+  out = run(['task', 'done', 'root', brief.slice('tasks/'.length), ...closeFlags(agents, 'root')], 'completed');
   assert.equal(out.status, 0, out.stderr);
   const forked = run(['session', 'new', 'root', 'forked', '--from', 'main', '--backend', 'stub'], '');
   assert.equal(forked.status, 0, forked.stderr);

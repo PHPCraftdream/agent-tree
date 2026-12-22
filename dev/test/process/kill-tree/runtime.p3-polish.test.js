@@ -35,6 +35,7 @@ import {
   runEngine,
   sessionListJson,
 } from '../../helpers/backend-harness.js';
+import { closeFlags } from '../../helpers/lifecycle/task-close.js';
 import { readPidFile, trackPid, probePid, stopTrackedPid, waitUntil } from '../../helpers/process-cleanup.js';
 
 const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
@@ -130,7 +131,7 @@ describe('agent-tree runtime: round 16 P3 polish', { timeout: 900000 }, () => {
       assert.deepEqual(readdirSync(tasksDir).filter((f) => f.endsWith('.md')), [briefName]);
 
       // task done with the same casing closes exactly that brief.
-      const done = runEngine(sb.dir, ['task', 'done', 'a', 'Some-Name'], { stdin: 'the report' });
+      const done = runEngine(sb.dir, ['task', 'done', 'a', 'Some-Name', ...closeFlags(sb.agentsRoot, 'a')], { stdin: 'the report' });
       assert.equal(done.status, 0, done.stderr);
       assert.ok(!existsSync(join(tasksDir, briefName)));
       assert.ok(existsSync(join(tasksDir, 'done', briefName)));
