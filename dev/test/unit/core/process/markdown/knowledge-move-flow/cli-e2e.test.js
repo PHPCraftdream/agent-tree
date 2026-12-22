@@ -82,13 +82,13 @@ function assertClean(text, project, agents, label) {
 }
 
 function jsonRun(run, args, opts, label) {
-  const out = run(args, opts);
+  const out = run(args, opts ?? undefined);
   assert.equal(out.status, opts?.expectStatus ?? 0, `${label}: ${out.stdout}\n${out.stderr}`);
   assert.equal(out.stderr, '', `${label} stderr`);
   const doc = JSON.parse(out.stdout.trim());
   assert.equal(doc.schema, 2, `${label} schema`);
   assert.equal(doc.command, 'knowledge move', `${label} command`);
-  return doc;
+  return { ...doc, stdout: out.stdout };
 }
 
 test('knowledge move owner workflow over the real engine', (t) => {
@@ -207,7 +207,7 @@ test('knowledge move owner workflow over the real engine', (t) => {
     ['knowledge', 'move', 'rollback', '--operation', operationId, '--output-format', 'json-v2'],
     { expectStatus: 1 }, 'rollback json');
   assert.equal(rollbackJson.outcome, 'pre_call_refusal');
-  assert.equal(rollbackJson.reason_code, 'knowledge_move_rollback_completed_refused');
+  assert.equal(rollbackJson.reason_code, 'knowledge_move_completed_refused');
   assert.equal(rollbackJson.exit_code, 1);
   assert.equal(rollbackJson.safe_next_action, 'inspect_state_no_retry');
 

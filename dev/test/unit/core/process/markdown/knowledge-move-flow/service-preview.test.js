@@ -75,7 +75,7 @@ test('request must be a plain object with known keys, a valid id and a valid to 
     { id: 'nope', area: 'alpha', to: 'beta' },
     { id: ID_A, area: 'alpha' },
     { id: ID_A, area: 'alpha', to: 42 },
-    { id: ID_A, area: 'alpha', to: 'a b' },
+    { id: ID_A, area: 'alpha', to: 'a:b' },
     { id: ID_A, area: 'alpha', to: '../x' },
   ]) {
     expectMoveError(() => previewKnowledgeMove(null, OWNER, request), 'invalid_request');

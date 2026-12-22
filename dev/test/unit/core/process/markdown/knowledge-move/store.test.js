@@ -135,7 +135,7 @@ test('validatePlanRecord rejects structural tampering of the record envelope', (
     (r) => { r.areas = 42; },
     (r) => { r.areas = []; },
     (r) => { r.areas = ['alpha', 42]; },
-    (r) => { r.areas = ['bad area!']; },
+    (r) => { r.areas = ['bad:area']; },
     (r) => { r.actor = 42; },
     (r) => { r.actor = ''; },
     (r) => { r.from = 42; },
@@ -256,6 +256,8 @@ test('readJournal rejects corrupt journal files and rows', (t) => {
     '{"step":"begin","status":"nope"}\n',
     '{"step":"begin","status":"done","extra":1}\n',
     '{"step":"begin","status":"done","note":42}\n',
+    '{"step":"git","status":"intent","omitted":42}\n',
+    '{"step":"git","status":"intent","omitted":[42]}\n',
     '42\n',
   ];
   for (const content of bad) {

@@ -115,6 +115,10 @@ pathPrefix, sorted discovered areas, actor (`context.agent` or null), id,
 change tuples `[path, action, role, expectedRevision, contentHash]` and finding
 tuples) — see `computeMovePlanDigest` in `plan.js`. Status is `ready`,
 `blocked` or `unchanged`; any `error`-severity finding blocks preview and apply.
+While a move is unfinished and both ends hold the note, the requested area's copy
+is resolved as the source, so the plan reports `operation_in_progress` instead of
+`ambiguous_target`. Once that move has already removed the source, preview and
+apply refuse `interrupted_operation` instead of `target_not_found`.
 
 | Finding | Severity | Meaning |
 | --- | --- | --- |

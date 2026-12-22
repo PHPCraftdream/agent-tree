@@ -143,7 +143,7 @@ test('every action builds its exact handler request', () => {
     const result = previewResult({ action: parsedArgs._[1] });
     const out = capture(() => run(parsedArgs, (...args) => { calls.push(args); return result; }, { output: () => {} }));
     assert.ok(out.error === undefined, String(out.error));
-    assert.deepEqual(calls, [['preview', ROOT, CALLER, request]]);
+    assert.deepEqual(calls, [[parsedArgs._[1], ROOT, CALLER, request]]);
   }
 });
 

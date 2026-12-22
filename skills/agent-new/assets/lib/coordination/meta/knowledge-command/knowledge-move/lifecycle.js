@@ -262,9 +262,9 @@ export function applyMoveLocked({ root, pathPrefix, caller, request, computePlan
     throw new KnowledgeMoveError('blockers_present', 'the knowledge move plan has blocking findings; resolve them and preview again');
   }
   if (!plan.changed) return unchangedResult(plan);
-  verifyPreconditions(root, pathPrefix, plan.changes);
   const operationId = knowledgeMoveDeps.randomUUID();
   const record = toPlanRecord(plan, operationId);
+  verifyPreconditions(root, pathPrefix, record.changes);
   writePlan(root, operationId, record);
   const rows = [];
   appendJournal(root, operationId, { step: 'begin', status: 'done' });

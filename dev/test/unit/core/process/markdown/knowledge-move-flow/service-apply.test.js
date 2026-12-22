@@ -290,6 +290,12 @@ test('an index sync failure yields a partial result with a failed index stage', 
   assert.deepEqual(result.error, result.index.error);
   const rows = journal(root, result.operationId);
   assert.ok(rows.some((r) => r.step === 'index' && r.status === 'failed' && r.note === 'publication_failed'));
+
+  // The source is already gone: both entry points name the unfinished move, not a missing note.
+  assert.equal(exists(root, 'alpha/notes/x.md'), false);
+  const again = { id: ID_A, area: 'alpha', to: 'beta' };
+  expectMoveError(() => previewKnowledgeMove(root, OWNER, again), 'interrupted_operation');
+  expectMoveError(() => applyKnowledgeMove(root, OWNER, { ...again, plan: planId }), 'interrupted_operation');
 });
 
 test('an unsafe snapshot at the index stage fails the index with unsafe_path', (t) => {

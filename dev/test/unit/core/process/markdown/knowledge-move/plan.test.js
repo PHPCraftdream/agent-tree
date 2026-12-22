@@ -84,6 +84,10 @@ test('resolveMoveTarget rejects missing, duplicate, non-note and misplaced targe
     { path: `${PREFIX}/gamma/notes/twin.md`, content: X_CONTENT },
   ];
   expectMoveError(() => resolveMoveTarget({ ...args, documents: duplicated }), 'ambiguous_target');
+  const inFlight = [...baseDocuments(), { path: `${PREFIX}/beta/notes/x.md`, content: X_CONTENT }];
+  expectMoveError(() => resolveMoveTarget({ ...args, documents: inFlight }), 'ambiguous_target');
+  const resumed = resolveMoveTarget({ ...args, documents: inFlight, activeOperation: OP_ID });
+  assert.equal(resumed.from.path, `${PREFIX}/alpha/notes/x.md`);
   const decision = [
     ...baseDocuments(),
     { path: `${PREFIX}/alpha/decisions/d.md`, content: docContent({ id: ID_D, key: 'd', kind: 'decision', body: '' }) },
@@ -416,7 +420,7 @@ test('model helpers normalize options and requests', () => {
 
   assert.deepEqual(isValidArea(42), false);
   assert.equal(isValidArea('alpha'), true);
-  assert.equal(isValidArea('bad area!'), false);
+  assert.equal(isValidArea('bad:area'), false);
   assert.equal(isDocumentId(ID_A), true);
   assert.equal(isDocumentId('nope'), false);
   assert.deepEqual(segmentsForPath(`${PREFIX}/alpha/notes/x.md`, PREFIX), ['alpha', 'notes', 'x.md']);
@@ -445,7 +449,7 @@ test('model context normalization enforces owner and specialist rules', () => {
   expectMoveError(() => normalizeContext({ owner: 'owner', extra: 1 }), 'invalid_context');
   expectMoveError(() => normalizeContext({ owner: 'bad owner!' }), 'invalid_context');
   expectMoveError(() => normalizeContext({ owner: 'owner', agent: 42 }), 'invalid_context');
-  expectMoveError(() => normalizeContext({ owner: 'owner', agent: 'bad area!' }), 'invalid_context');
+  expectMoveError(() => normalizeContext({ owner: 'owner', agent: 'bad:area' }), 'invalid_context');
   expectMoveError(() => normalizeContext({ owner: 'alpha', agent: 'gamma' }), 'invalid_context');
   assert.deepEqual(normalizeContext({ owner: 'owner' }), { owner: 'owner', agent: null });
   assert.deepEqual(normalizeContext({ owner: 'alpha', agent: 'alpha' }), { owner: 'alpha', agent: 'alpha' });
@@ -455,7 +459,7 @@ test('model request area resolution enforces specialist scoping', () => {
   const owner = { owner: 'owner', agent: null };
   const specialist = { owner: 'alpha', agent: 'alpha' };
   expectMoveError(() => resolveRequestArea(owner, { area: 42 }), 'invalid_request');
-  expectMoveError(() => resolveRequestArea(owner, { area: 'bad area!' }), 'invalid_request');
+  expectMoveError(() => resolveRequestArea(owner, { area: 'bad:area' }), 'invalid_request');
   expectMoveError(() => resolveRequestArea(owner, {}), 'invalid_request');
   assert.equal(resolveRequestArea(owner, { area: 'alpha' }), 'alpha');
   expectMoveError(() => resolveRequestArea(specialist, { area: 'gamma' }), 'forbidden');

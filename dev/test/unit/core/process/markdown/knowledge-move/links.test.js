@@ -13,12 +13,21 @@ import { docContent, ID_A, ID_B, ID_C, ID_D } from './fixtures.js';
 const FROM = '.agents/alpha/notes/x.md';
 const TO = '.agents/beta/notes/x.md';
 
+// Asserts the metadata block is intact and returns the result with the body alone.
+function bodyResult(content, body, result) {
+  const prefix = content.slice(0, content.length - body.length);
+  assert.ok(result.content.startsWith(prefix), 'metadata block must stay intact');
+  return { ...result, content: result.content.slice(prefix.length) };
+}
+
 function moved(body, from = FROM, to = TO) {
-  return rewriteMovedDocumentLinks(docContent({ id: ID_A, key: 'x', body }), from, to);
+  const content = docContent({ id: ID_A, key: 'x', body });
+  return bodyResult(content, body, rewriteMovedDocumentLinks(content, from, to));
 }
 
 function incoming(body, docPath, from = FROM, to = TO) {
-  return rewriteIncomingLinks(docContent({ id: ID_B, key: 'g', body }), docPath, from, to);
+  const content = docContent({ id: ID_B, key: 'g', body });
+  return bodyResult(content, body, rewriteIncomingLinks(content, docPath, from, to));
 }
 
 test('splitRelativeDestination rejects empty, fragment, query, absolute, scheme, backslash and control destinations', () => {
@@ -302,14 +311,15 @@ test('rewriteIncomingLinks keeps the trailing slash of directory links to the mo
 
 test('rewriteIncomingLinks reports unrenderable bare destinations and leaves content unchanged', () => {
   const body = '[n](../../alpha/notes/a>b.md)\n';
+  const content = docContent({ id: ID_C, key: 'g', body });
   const result = rewriteIncomingLinks(
-    docContent({ id: ID_C, key: 'g', body }),
+    content,
     '.agents/gamma/notes/g.md',
     '.agents/alpha/notes/a>b.md',
     '.agents/beta/notes/a>b.md',
   );
   assert.equal(result.changed, false);
-  assert.equal(result.content, body);
+  assert.equal(result.content, content);
   assert.deepEqual(result.unsupported, [{ destination: '../../alpha/notes/a>b.md', reason: 'unrenderable_destination' }]);
 });
 
@@ -327,7 +337,7 @@ test('rewriteIncomingLinks reports unrenderable angle destinations', () => {
 test('rewriteIncomingLinks keeps metadata bytes, BOM and CRLF outside the destination intact', () => {
   const body = '# Body\r\n[x](../../alpha/notes/x.md)\r\n';
   const content = `\uFEFF${docContent({ id: ID_A, key: 'g', body, eol: '\r\n', links: [ID_B] })}`;
-  const result = rewriteIncomingLinks(content, '.agents/gamma/notes/g.md');
+  const result = rewriteIncomingLinks(content, '.agents/gamma/notes/g.md', FROM, TO);
   assert.equal(result.changed, true);
   assert.equal(result.content, `\uFEFF${docContent({ id: ID_A, key: 'g', body: '# Body\r\n[x](../../beta/notes/x.md)\r\n', eol: '\r\n', links: [ID_B] })}`);
   const prefix = content.slice(0, content.indexOf('# Body'));
@@ -340,14 +350,14 @@ test('rewrite functions return the identical content string when nothing changed
   assert.equal(movedResult.changed, false);
   assert.equal(movedResult.content, movedContent);
   const incomingContent = docContent({ id: ID_B, key: 'g', body: '[k](keep.md)\n' });
-  const incomingResult = rewriteIncomingLinks(incomingContent, '.agents/gamma/notes/g.md');
+  const incomingResult = rewriteIncomingLinks(incomingContent, '.agents/gamma/notes/g.md', FROM, TO);
   assert.equal(incomingResult.changed, false);
   assert.equal(incomingResult.content, incomingContent);
 });
 
 test('rewriteIncomingLinks handles legacy documents without a metadata block', () => {
   const content = '# Legacy\n[x](../../alpha/notes/x.md)\n';
-  const result = rewriteIncomingLinks(content, '.agents/gamma/notes/legacy.md');
+  const result = rewriteIncomingLinks(content, '.agents/gamma/notes/legacy.md', FROM, TO);
   assert.equal(result.changed, true);
   assert.equal(result.content, '# Legacy\n[x](../../beta/notes/x.md)\n');
 });

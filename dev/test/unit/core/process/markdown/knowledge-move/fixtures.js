@@ -2,7 +2,7 @@
 // no test() calls. Provides document content builders, temp roots and
 // save/restore seam overrides for knowledgeMoveDeps and knowledgeMoveGitDeps.
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -51,12 +51,7 @@ export function readFile(root, relPath) {
 }
 
 export function exists(root, relPath) {
-  try {
-    readFileSync(join(root, ...relPath.split('/')));
-    return true;
-  } catch {
-    return false;
-  }
+  return existsSync(join(root, ...relPath.split('/')));
 }
 
 export function docContent({

@@ -27,7 +27,7 @@ function compareFindings(a, b) {
     || compareText(a.detail, b.detail);
 }
 
-export function resolveMoveTarget({ documents, areas, pathPrefix, id, sourceArea, toArea }) {
+export function resolveMoveTarget({ documents, areas, pathPrefix, id, sourceArea, toArea, activeOperation }) {
   if (!isDocumentId(id)) {
     throw new KnowledgeMoveError('invalid_request', 'request.id must be a document id (doc-<uuid>)');
   }
@@ -38,10 +38,19 @@ export function resolveMoveTarget({ documents, areas, pathPrefix, id, sourceArea
     );
   }
   const index = buildMarkdownIndex(documents);
-  const matches = index.documents.filter((record) => record.id !== null && record.id === id);
-  if (matches.length === 0) {
-    throw new KnowledgeMoveError('target_not_found', 'no knowledge document with this id exists in the discovered areas');
+  const notesPrefix = `${pathPrefix}/${sourceArea}/notes/`;
+  let matches = index.documents.filter((record) => record.id !== null && record.id === id);
+  // An unfinished move can leave a second copy; the requested area's note stays the source.
+  const unfinished = typeof activeOperation === 'string';
+  if (matches.length > 1 && unfinished) {
+    const own = matches.filter((record) => record.path.startsWith(notesPrefix));
+    if (own.length === 1) matches = own;
   }
+  // The unfinished move itself may have taken the note away from its source.
+  const missing = (where) => (unfinished
+    ? new KnowledgeMoveError('interrupted_operation', 'an unfinished knowledge move exists; resume or roll it back first')
+    : new KnowledgeMoveError('target_not_found', `no knowledge document with this id exists in ${where}`));
+  if (matches.length === 0) throw missing('the discovered areas');
   if (matches.length > 1) {
     throw new KnowledgeMoveError('ambiguous_target', 'this document id is declared by more than one path');
   }
@@ -49,9 +58,8 @@ export function resolveMoveTarget({ documents, areas, pathPrefix, id, sourceArea
   const recordArea = areaOfPath(record.path, pathPrefix, areas);
   if (record.status === 'metadata' && record.kind === 'note' && recordArea !== null
     && recordArea !== sourceArea && !record.path.startsWith(`${pathPrefix}/${sourceArea}/`)) {
-    throw new KnowledgeMoveError('target_not_found', 'no knowledge document with this id exists in the source area');
+    throw missing('the source area');
   }
-  const notesPrefix = `${pathPrefix}/${sourceArea}/notes/`;
   if (
     record.status !== 'metadata' || record.kind !== 'note'
     || !record.path.startsWith(notesPrefix) || record.path.length <= notesPrefix.length
@@ -102,7 +110,9 @@ export function planKnowledgeMove({
   documents, areas, pathPrefix, context, sourceArea, toArea,
   id, snapshotRevision, navFiles, activeOperation, destinationPresent,
 }) {
-  const { index, from, to } = resolveMoveTarget({ documents, areas, pathPrefix, id, sourceArea, toArea });
+  const { index, from, to } = resolveMoveTarget({
+    documents, areas, pathPrefix, id, sourceArea, toArea, activeOperation,
+  });
   const findings = [];
   const actor = context.agent ?? null;
   if (to.path === from.path) {
@@ -175,9 +185,10 @@ export function planKnowledgeMove({
     contentHash: sha256(moved.content),
     original: null,
   };
+  // Neither end of the move is a neighbour; an occupied destination is already a blocker.
+  const neighbours = documents.filter((entry) => entry.path !== from.path && entry.path !== to.path);
   const linkChanges = [];
-  for (const entry of documents) {
-    if (entry.path === from.path) continue;
+  for (const entry of neighbours) {
     const record = index.documents.find((candidate) => candidate.path === entry.path);
     if (record.status === 'invalid') continue;
     const rewritten = rewriteIncomingLinks(entry.content, entry.path, from.path, to.path);
@@ -207,11 +218,8 @@ export function planKnowledgeMove({
   }
   linkChanges.sort((a, b) => compareText(a.path, b.path));
   const linkContentByPath = new Map(linkChanges.map((change) => [change.path, change.content]));
-  const postDocuments = [];
-  for (const entry of documents) {
-    if (entry.path === from.path) continue;
-    postDocuments.push({ path: entry.path, content: linkContentByPath.get(entry.path) ?? entry.content });
-  }
+  const postDocuments = neighbours.map((entry) => (
+    { path: entry.path, content: linkContentByPath.get(entry.path) ?? entry.content }));
   postDocuments.push({ path: to.path, content: moved.content });
   const navChanges = [];
   for (const navFile of navFiles) {

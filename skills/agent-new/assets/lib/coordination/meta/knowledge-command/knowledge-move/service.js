@@ -80,7 +80,10 @@ function computeMovePlan(root, pathPrefix, caller, request) {
   const areas = knowledgeMoveDeps.discoverAllowedAreas(root);
   if (!areas.includes(sourceArea)) throw new KnowledgeMoveError('area_not_found', `area ${sourceArea} is not a discovered portable-memory area`);
   const documents = knowledgeMoveDeps.collectMarkdownDocuments(root, areas, { pathPrefix });
-  const target = resolveMoveTarget({ documents, areas, pathPrefix, id: request.id, sourceArea, toArea: request.to });
+  const activeOperation = findActiveOperation(root);
+  const target = resolveMoveTarget({
+    documents, areas, pathPrefix, id: request.id, sourceArea, toArea: request.to, activeOperation,
+  });
   let destinationPresent = false;
   if (target.to.path !== target.from.path) {
     try {
@@ -90,7 +93,6 @@ function computeMovePlan(root, pathPrefix, caller, request) {
       destinationPresent = true;
     }
   }
-  const activeOperation = findActiveOperation(root);
   const navFiles = [];
   const navAreas = [...new Set([sourceArea, request.to])].sort(compareText);
   for (const area of navAreas) {
