@@ -135,4 +135,5 @@ No live run on these four harnesses has been done; the tests use a stub backend.
 
 [`dev/test/unit/core/coordination/ktav/snapshot-store/portable-memory/index/recovery/`](../../test/unit/core/coordination/ktav/snapshot-store/portable-memory/index/recovery):
 `claim.test.js`, `report.test.js`, `command.test.js`, `scenario.test.js` (real processes: the #43
-scenario, two concurrent takers, a clean clone). Verification is GitHub CI only.
+scenario, two concurrent takers, a clean clone), `full-loss.test.js` (the §15 chain, see
+[session-loss.md](session-loss.md)). Verification is GitHub CI only.
