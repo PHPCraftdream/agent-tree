@@ -1,5 +1,6 @@
 <!-- agent-tree-navigation:start -->
 - [charter.md](charter.md) (legacy)
+- [checkpoint](checkpoint.md) — checkpoint
 - [codex-works-inside-agents](decisions/codex-works-inside-agents.md) — decision
 - [notes/detached-runs.md](notes/detached-runs.md) (legacy)
 - [notes/policy-caller-env.md](notes/policy-caller-env.md) (legacy)
