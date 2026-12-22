@@ -84,7 +84,7 @@ function mutationResult(record, action, operationId, status, partial, index, git
     from: { area: record.from.area, path: record.from.path },
     to: { area: record.to.area, path: record.to.path },
     changes: changeRows(record),
-    findings: record.findings.map((f) => ({ ...f })),
+    findings: [...record.findings],
     index,
     git,
     error,
@@ -130,7 +130,7 @@ export function toPlanRecord(plan, operationId) {
     from: { area: plan.from.area, path: plan.from.path, revision: plan.from.revision },
     to: { area: plan.to.area, path: plan.to.path },
     snapshot_revision: plan.snapshotRevision,
-    findings: plan.findings.map((f) => ({ ...f })),
+    findings: [...plan.findings],
     changes: plan.changes.map((c) => ({
       path: c.path,
       area: c.area,
