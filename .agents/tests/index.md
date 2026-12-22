@@ -3,7 +3,7 @@
 - [ci-first-job-then-matrix](decisions/ci-first-job-then-matrix.md) — decision
 - [memory-comparison-needs-hidden-fact](decisions/memory-comparison-needs-hidden-fact.md) — decision
 - [notes/check-artifacts.md](notes/check-artifacts.md) (legacy)
-- [notes/ci-host-independence.md](notes/ci-host-independence.md) (legacy)
+- [ci-host-independence](notes/ci-host-independence.md) — note
 - [notes/process-tests-cpu-cap.md](notes/process-tests-cpu-cap.md) (legacy)
 - [notes/promote.md](notes/promote.md) (legacy)
 - [tasks/2026-12-10-0617-coverage-tests.md](tasks/2026-12-10-0617-coverage-tests.md) (legacy)
