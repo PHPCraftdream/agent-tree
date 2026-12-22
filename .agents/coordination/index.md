@@ -11,7 +11,7 @@
 - [list-json-shapes](notes/list-json-shapes.md) — note
 - [locks-and-stamp-rules](notes/locks-and-stamp-rules.md) — note
 - [pitfalls](notes/pitfalls.md) — note
-- [notes/prompt-journal.md](notes/prompt-journal.md) (legacy)
+- [prompt-journal](notes/prompt-journal.md) — note
 - [notes/reach-table.md](notes/reach-table.md) (legacy)
 - [notes/subtree.md](notes/subtree.md) (legacy)
 - [tree-format-migrations](notes/tree-format-migrations.md) — note
