@@ -15,7 +15,6 @@
 - [reach-table](notes/reach-table.md) — note
 - [subtree](notes/subtree.md) — note
 - [tree-format-migrations](notes/tree-format-migrations.md) — note
-- [tasks/2026-12-22-1407-stale-next-step.md](tasks/2026-12-22-1407-stale-next-step.md) (legacy)
 - [tasks/done/2026-12-09-0954-probe-edit-refs.md](tasks/done/2026-12-09-0954-probe-edit-refs.md) (legacy)
 - [tasks/done/2026-12-09-0959-format-version-migrate.md](tasks/done/2026-12-09-0959-format-version-migrate.md) (legacy)
 - [tasks/done/2026-12-09-1338-json-output.md](tasks/done/2026-12-09-1338-json-output.md) (legacy)
@@ -29,4 +28,5 @@
 - [tasks/done/2026-12-10-0617-coverage-coordination.md](tasks/done/2026-12-10-0617-coverage-coordination.md) (legacy)
 - [tasks/done/2026-12-10-1100-json-lists.md](tasks/done/2026-12-10-1100-json-lists.md) (legacy)
 - [2026-12-22-0959-note-titles-in-recovery](tasks/done/2026-12-22-0959-note-titles-in-recovery.md) — task
+- [tasks/done/2026-12-22-1407-stale-next-step.md](tasks/done/2026-12-22-1407-stale-next-step.md) (legacy)
 <!-- agent-tree-navigation:end -->
