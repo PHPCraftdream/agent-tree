@@ -44,6 +44,9 @@ const { projectTaskMemoryResult } = await import(`${UP}lib/work/tasks/projection
 const { setOutcomeObserver } = await import(`${UP}lib/foundation/backend-call/outcome.js`);
 const { dispatchOutputFormat } = await import(`${UP}lib/foundation/backend-call/json-v2.js`);
 const { dispatchCommand, defaultDispatchDeps } = await import(`${UP}commands/dispatch.js`);
+const { knowledgePublicationDeps: publication } = await import(`${UP}lib/coordination/meta/knowledge-write/service.js`);
+const { relinkNavigation } = await import(`${UP}lib/coordination/meta/knowledge-write/navigation.js`);
+const { checkPortableMemoryIntegrity } = await import(`${UP}lib/coordination/meta/portable-memory-integrity/service.js`);
 
 let stdin = 'report';
 const restore = setTaskDisplayDepsForTests({ readStdin: () => stdin });
@@ -141,7 +144,8 @@ test('cell_commits=task: the owner close commits brief, pinned documents and con
   assert.match(out, /^tasks\/done\/a\.md$/m);
   assert.match(err, /accepted by owner; ci=absent: not verified by CI/);
   assert.match(err, /committed \(cell_commits=task: brief, report and tracked files\)/);
-  assert.deepEqual(result, { operation: 'task done', brief: 'a.md', resumed: false, ci: 'absent', checkpoint: revision, knowledge: 1, commit: 'committed' });
+  assert.deepEqual(result, { operation: 'task done', brief: 'a.md', resumed: false, ci: 'absent', checkpoint: revision, knowledge: 1, commit: 'committed',
+    navigation: { status: 'updated', index: 'synced' } });
   assert.equal(count(), before + 1);
   assert.deepEqual(headFiles(), ['checkpoint.md', 'index.md', 'notes/n.md', 'tasks/done/a.md'].map((p) => `.agents/${ADDR}/${p}`));
   assert.deepEqual(git(['diff', '--cached', '--name-only']).stdout.trim().split('\n'), ['staged.txt'], 'foreign staged content is left alone');
@@ -305,11 +309,129 @@ test('json-v2 carries the close facts and the typed refusal, never prose', () =>
   assert.equal(ok.failure, null);
   assert.deepEqual(ok.doc.result, {
     operation: 'task done', brief: 'j.md', resumed: false, ci: 'absent', verified_by_ci: false,
-    checkpoint: revision, knowledge_updates: 0, commit: 'committed',
+    checkpoint: revision, knowledge_updates: 0, commit: 'committed', navigation: { status: 'updated', index: 'synced' },
   });
   assert.ok(!JSON.stringify(ok.doc).includes('secret-report'));
   assert.ok(existsSync(join(cell, 'tasks', 'done', 'j.md')));
   assert.equal(projectTaskMemoryResult('task done', { operation: 'task done', brief: '../x.md' }), undefined);
   assert.deepEqual(projectTaskMemoryResult('task done', { operation: 'task done', brief: 'x.md', ci: 'passed', resumed: true }),
     { operation: 'task done', brief: 'x.md', resumed: true, ci: 'passed', verified_by_ci: true });
+});
+
+// #112: the close moves the brief, so the same commit moves its link in index.md.
+const START = '<!-- agent-tree-navigation:start -->';
+const END = '<!-- agent-tree-navigation:end -->';
+const navFile = () => join(cell, 'index.md');
+const nav = () => readFileSync(navFile(), 'utf8');
+const atHead = () => git(['cat-file', 'blob', `HEAD:.agents/${ADDR}/index.md`]).stdout;
+const linked = (name, done = false) => `](tasks/${done ? 'done/' : ''}${name})`;
+// A brief listed in a committed index.md, as after an owner's commit.
+function listedAndCommitted(name, mode) {
+  setMode('off');
+  open(name);
+  writeFileSync(navFile(), `Author text.\n\n${START}\n- [tasks/${name}](tasks/${name}) (legacy)\n${END}\n`);
+  assert.equal(git(['add', '-A', '--', '.agents']).status, 0);
+  git(['commit', '-q', '-m', `list ${name}`]);
+  setMode(mode);
+}
+const integrity = () => checkPortableMemoryIntegrity(agents).findings.filter((item) => item.severity === 'error');
+
+test('current and off: index.md follows the brief, author text stays, integrity is clean at once', () => {
+  for (const [mode, name] of [['current', 'k1.md'], ['off', 'k2.md']]) {
+    listedAndCommitted(name, mode);
+    const before = count();
+    const { result } = done(name, flags(writeCheckpoint(agents, ADDR, `stage ${name}`)));
+    assert.deepEqual(result.navigation, { status: 'updated', index: 'synced' });
+    assert.ok(nav().startsWith('Author text.\n'), mode);
+    assert.ok(nav().includes(linked(name, true)) && !nav().includes(linked(name)), nav());
+    assert.deepEqual(integrity(), [], mode);
+    assert.equal(count(), before + (mode === 'off' ? 0 : 1));
+    if (mode === 'current') assert.equal(atHead(), nav());
+  }
+  setMode('task');
+});
+
+test('cell_commits=task: only the moved link of an unconfirmed index.md is committed', () => {
+  listedAndCommitted('k3.md', 'task');
+  writeFileSync(navFile(), `${nav()}\nUncommitted author note.\n`);
+  const { result, err } = done('k3.md', flags(writeCheckpoint(agents, ADDR, 'stage k3')));
+  assert.equal(result.commit, 'committed');
+  assert.ok(headFiles().includes(`.agents/${ADDR}/index.md`));
+  assert.ok(atHead().includes(linked('k3.md', true)) && !atHead().includes(linked('k3.md')), atHead());
+  assert.ok(!atHead().includes('Uncommitted author note') && nav().includes('Uncommitted author note'), err);
+  assert.equal(git(['diff', '--cached', '--name-only', '--', `.agents/${ADDR}/index.md`]).stdout, '', 'nothing is left staged');
+});
+
+test('cell_commits=task: a staged index.md is the owner\'s; a confirmed one is committed whole', () => {
+  listedAndCommitted('k4.md', 'task');
+  writeFileSync(navFile(), `${nav()}\nStaged by the owner.\n`);
+  assert.equal(git(['add', `.agents/${ADDR}/index.md`]).status, 0);
+  done('k4.md', flags(writeCheckpoint(agents, ADDR, 'stage k4')));
+  assert.ok(!headFiles().includes(`.agents/${ADDR}/index.md`));
+  assert.match(git(['diff', '--cached', '--name-only']).stdout, /index\.md/);
+  git(['commit', '-q', '-m', 'owner takes it']);
+
+  listedAndCommitted('k5.md', 'task');
+  writeFileSync(navFile(), `${nav()}\nConfirmed by the owner.\n`);
+  done('k5.md', [...flags(writeCheckpoint(agents, ADDR, 'stage k5')), '--confirm', `index.md@${sha(nav())}`]);
+  assert.equal(atHead(), nav());
+  assert.ok(atHead().includes('Confirmed by the owner.') && atHead().includes(linked('k5.md', true)));
+});
+
+test('a failed index update keeps the close, is reported, and the repeated request finishes it', () => {
+  listedAndCommitted('k6.md', 'current');
+  const good = nav();
+  writeFileSync(navFile(), `${good}${START}\n`);
+  const close = flags(writeCheckpoint(agents, ADDR, 'stage k6'));
+  const first = done('k6.md', close);
+  assert.deepEqual(first.result.navigation, { status: 'failed', index: 'synced', error: 'ambiguous_navigation_markup' });
+  assert.match(first.err, /index\.md or the local index NOT updated \(ambiguous_navigation_markup\)/);
+  assert.ok(existsSync(join(cell, 'tasks', 'done', 'k6.md')));
+  writeFileSync(navFile(), good);
+  const before = count();
+  const again = done('k6.md', close);
+  assert.deepEqual([again.result.resumed, again.result.navigation.status], [true, 'updated']);
+  assert.equal(count(), before + 1);
+  assert.ok(atHead().includes(linked('k6.md', true)));
+
+  const saved = { ...publication };
+  const broken = (override) => {
+    Object.assign(publication, override);
+    try { return done('k6.md', close).result.navigation; } finally { Object.assign(publication, saved); }
+  };
+  assert.deepEqual(broken({ syncMarkdownMemory: () => { throw new Error('no code'); } }),
+    { status: 'unchanged', index: 'failed', error: 'publication_failed' });
+  assert.deepEqual(broken({ withMutexAt: () => { throw new state.MutexTimeoutError('publication'); } }),
+    { status: 'failed', index: 'failed', error: 'publication_locked' });
+  assert.deepEqual(projectTaskMemoryResult('task done', {
+    operation: 'task done', brief: 'x.md', navigation: { status: 'odd', index: 'odd', error: 'PRIVATE /path' },
+  }).navigation, { status: 'failed', index: 'failed' });
+  assert.deepEqual(projectTaskMemoryResult('task done', {
+    operation: 'task done', brief: 'x.md', navigation: { status: 'failed', index: 'synced', error: 'stale_write' },
+  }).navigation, { status: 'failed', index: 'synced', error: 'stale_write' });
+  setMode('task');
+});
+
+test('relinkNavigation moves one link inside the managed region and keeps the rendered order', () => {
+  const region = (lines) => `by hand: [a](tasks/a.md)\n${START}\n${lines.join('\n')}\n${END}\n`;
+  assert.equal(
+    relinkNavigation(region(['- [tasks/a\\_b.md](tasks/a_b.md) (legacy)', '- [n](notes/n.md) — note']), 'tasks/a_b.md', 'tasks/done/a_b.md'),
+    region(['- [n](notes/n.md) — note', '- [tasks/done/a\\_b.md](tasks/done/a_b.md) (legacy)']),
+  );
+  assert.equal(relinkNavigation(region(['- [a](tasks/a.md) — task']), 'tasks/a.md', 'tasks/done/a.md'),
+    region(['- [a](tasks/done/a.md) — task']));
+  for (const none of ['no region, [a](tasks/a.md)\n', `${START}\n`, region(['- [n](notes/n.md) — note'])]) {
+    assert.equal(relinkNavigation(none, 'tasks/a.md', 'tasks/done/a.md'), null, none);
+  }
+});
+
+test('an area without index.md gets one from the close, like from any knowledge write', () => {
+  setMode('off');
+  rmSync(navFile());
+  open('k7.md');
+  const { result } = done('k7.md', flags(writeCheckpoint(agents, ADDR, 'stage k7')));
+  assert.equal(result.navigation.status, 'updated');
+  assert.ok(nav().includes(linked('k7.md', true)), nav());
+  assert.deepEqual(integrity(), []);
+  setMode('task');
 });

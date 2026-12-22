@@ -282,6 +282,19 @@ function refusalEnvelope(message, reason, coverage) {
   return error;
 }
 
+// `--help` under json-v2: the same envelope, the text in `result.help`; `text` null = unknown command.
+export function helpDocument(command, text) {
+  const known = text !== null;
+  return {
+    schema: 2, command, outcome: known ? 'success' : 'pre_call_refusal', exit_code: known ? 0 : 1,
+    work_started: false, partial: false, paid_stage: 'not_started',
+    reason_code: known ? 'help_shown' : 'unknown_command', ids: {},
+    safe_next_action: known ? 'none' : 'correct_request',
+    ...(known ? { result: { help: text } } : {}),
+    coverage: coverageFor('help', undefined, { _: [] }),
+  };
+}
+
 // --- dispatcher -------------------------------------------------------------
 export function dispatchOutputFormat({
   format, commandName, subName, parsedArgs, argv, deps, dispatchCommand, checkTreeFormat, refuseWakeOnOldTree,

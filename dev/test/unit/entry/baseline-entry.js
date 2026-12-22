@@ -42,7 +42,8 @@ export function runBaseline(b) {
             ? `Unknown flag "${subName}"`
             : `Unknown subcommand "${subName ?? '(missing)'}"`;
           die(`${subject} for "${command}".`
-            + ` Allowed: ${Object.keys(flagSpec).map((s) => (s ? `${command} ${s}` : command)).join(', ')}.`, 1);
+            + ` Allowed: ${Object.keys(flagSpec).map((s) => (s ? `${command} ${s}` : command)).join(', ')}.`
+            + ` Syntax: ${command} --help`, 1);
         }
         ownFlags = flagSpec[subName];
         scope = subName ? `${command} ${subName}` : command;
@@ -51,7 +52,7 @@ export function runBaseline(b) {
       const unknown = Object.keys(args).filter((k) => k !== '_' && !allowed.includes(k));
       if (unknown.length) {
         die(`Unknown flag${unknown.length > 1 ? 's' : ''} ${unknown.map((f) => `--${f}`).join(', ')} for "${scope}".`
-          + ` Allowed: ${allowed.map((f) => `--${f}`).join(', ')}.`, 1);
+          + ` Allowed: ${allowed.map((f) => `--${f}`).join(', ')}. Syntax: ${scope} --help`, 1);
       }
     }
     switch (command) {
@@ -186,7 +187,7 @@ export function runBaseline(b) {
       case 'task': cmdTask(); break;
       case 'runs': cmdRuns(); break;
       default:
-        die('Commands: new, send, up, relay, delegate, area, specialist, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, events, migrate, move, index, integrity, doctor, knowledge, decision, profile, checkpoint, recovery, mcp', 1);
+        die('Commands: new, send, up, relay, delegate, area, specialist, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, events, migrate, move, index, integrity, doctor, knowledge, decision, profile, checkpoint, recovery, mcp. Syntax: --help', 1);
     }
   } catch (e) {
     if (e instanceof EngineDie) {

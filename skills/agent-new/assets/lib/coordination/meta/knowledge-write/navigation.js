@@ -130,13 +130,13 @@ function managedRegion(content) {
   return scanNavigationLines(content, hasBom ? 1 : 0);
 }
 
-function renderDestination(target) {
+export function renderDestination(target) {
   if (SAFE_DESTINATION_PATTERN.test(target)) return target;
   const encoded = target.replace(/[%<>#?&]/g, (char) => DESTINATION_ESCAPES[char]);
   return `<${encoded}>`;
 }
 
-function escapeLabel(value) {
+export function escapeLabel(value) {
   return value.replace(ESCAPE_PATTERN, '\\$1');
 }
 
@@ -197,6 +197,24 @@ function buildNavigationChange(path, existing, expectedRevision, content) {
     expectedRevision: existing.contentHash,
     contentHash: hashContent(content),
   };
+}
+
+// The managed region of `content` with one link moved (`from` -> `to`, index-relative), keeping the
+// rendered order; null when the region has no such link or cannot be read. Author text is untouched.
+export function relinkNavigation(content, from, to) {
+  let region;
+  try { region = managedRegion(content); } catch { return null; }
+  if (region === null) return null;
+  const inside = content.slice(region.startLine.next, region.endLine.start);
+  const old = `](${renderDestination(from)})`;
+  if (!inside.includes(old)) return null;
+  const target = (line) => line.match(/\]\(<?([^)>]*)/)?.[1] ?? '';
+  const lines = inside.split(/(?<=\n)/)
+    .map((line) => (line.includes(old)
+      ? line.replace(old, `](${renderDestination(to)})`).replace(`[${escapeLabel(from)}]`, `[${escapeLabel(to)}]`)
+      : line))
+    .sort((left, right) => (target(left) < target(right) ? -1 : 1));
+  return content.slice(0, region.startLine.next) + lines.join('') + content.slice(region.endLine.start);
 }
 
 export function planKnowledgeNavigation(documents, context, request) {

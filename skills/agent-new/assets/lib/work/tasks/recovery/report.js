@@ -4,7 +4,7 @@ import { isAbsolute, relative, sep } from 'node:path';
 import { readMeta } from '../../../coordination/meta.js';
 import { readTaskMemoryState } from './private-state.js';
 import { claimKey, findClaim, holderName } from './claim.js';
-import { collectPublished } from './collect.js';
+import { clipTitle, collectPublished } from './collect.js';
 import { observeExecutors, observeGit, relateWorktree } from './observe.js';
 
 export const reportDeps = { readMeta, collectPublished, observeExecutors, observeGit, relateWorktree };
@@ -109,21 +109,31 @@ function listText(values) {
 }
 const cutText = (cut) => (cut ? ' (+more in subfolders not listed)' : '');
 // `at` turns a path inside the node's cell into the path the reader can open.
+const TITLE_SEPARATOR = ' — ';
+// One file per line; `room` is what a line may spend on its title, path first.
+function fileLine(path, title, room) {
+  const space = room - TITLE_SEPARATOR.length;
+  return title && space >= 8 ? `  ${path}${TITLE_SEPARATOR}${clipTitle(title, space)}` : `  ${path}`;
+}
 // `recovery show` only: the launch message has its own note index.
-function noteLines({ notes, notesCut }, at) {
+function noteLines({ notes, notesCut, noteTitles = {} }, at) {
   if (!notes.length) return [];
-  const paths = notes.slice(0, NOTE_LIST_LIMIT).map((file) => at(`notes/${file}`));
-  const hidden = notes.length - paths.length;
-  return [`Notes: ${paths.join('; ')}${hidden ? ` (+${hidden} more not listed)` : ''}${cutText(notesCut)}`];
+  const shown = notes.slice(0, NOTE_LIST_LIMIT);
+  const hidden = notes.length - shown.length;
+  const tail = `${hidden ? ` (+${hidden} more not listed)` : ''}${cutText(notesCut)}`;
+  return ['Notes:', ...shown.map((file) => fileLine(at(`notes/${file}`), noteTitles[file], Infinity)),
+    ...(tail ? [` ${tail}`] : [])];
 }
 // Whole paths only: what does not fit is counted, never cut in half.
-function decisionLine({ decisions, decisionsCut }, at, max) {
+function decisionLines({ decisions, decisionsCut, decisionTitles = {} }, at, max, room) {
   const paths = decisions.map((file) => at(`decisions/${file}`));
-  const line = (shown) => `Decision files: ${listText(paths.slice(0, shown))}`
-    + `${shown < paths.length ? ` (+${paths.length - shown} more not listed)` : ''}${cutText(decisionsCut)}`;
+  const tail = (shown) => `${shown < paths.length ? ` (+${paths.length - shown} more not listed)` : ''}${cutText(decisionsCut)}`;
   let shown = paths.length;
-  while (shown > 0 && line(shown).length > max) shown -= 1;
-  return line(shown);
+  while (shown > 0 && paths.slice(0, shown).join('; ').length + tail(shown).length + 16 > max) shown -= 1;
+  const rest = tail(shown);
+  return [`Decision files:${paths.length ? '' : ' none'}`,
+    ...paths.slice(0, shown).map((path, i) => fileLine(path, decisionTitles[decisions[i]], room)),
+    ...(rest ? [` ${rest}`] : [])];
 }
 function checkpointLines(checkpoint, at) {
   if (checkpoint === null) return ['Checkpoint: none recorded'];
@@ -186,7 +196,7 @@ function executorLines(executors) {
 }
 
 // Safety facts first: a clipped summary keeps them.
-function reportLines(report, at, { listNotes = false, max = Infinity } = {}) {
+function reportLines(report, at, { listNotes = false, max = Infinity, titleRoom = Infinity } = {}) {
   const { published } = report;
   return [
     ...(report.safe_next_action === 'none' ? [] : ['Do NOT repeat a launch or external action whose outcome is unknown; inspect it first.']),
@@ -195,7 +205,7 @@ function reportLines(report, at, { listNotes = false, max = Infinity } = {}) {
     ...(report.history === 'invalid' ? ['Private attempt history is damaged: claims cannot be checked and guarded writes refuse.'] : []),
     ...executorLines(report.executors),
     `Indexes: ${published.navigation ? `${at('index.md')} present` : 'no index file'}; notes: ${published.notes.length}${cutText(published.notesCut)}`,
-    decisionLine(published, at, max),
+    ...decisionLines(published, at, max, titleRoom),
     ...(listNotes ? noteLines(published, at) : []),
     ...checkpointLines(published.checkpoint, at),
     ...controlLines(report.claims, at),
@@ -221,10 +231,14 @@ export function renderReport(report) {
 }
 
 // Paths are relative to the node's cell, where the launched executor starts.
+// Titles only take what is left under `max`, so they never push a line out.
 export function summaryText(report, max = RECOVERY_SUMMARY_MAX) {
-  const text = reportLines(report, (path) => path, { max: LINE_MAX }).map((line) => {
+  const render = (titleRoom) => reportLines(report, (path) => path, { max: LINE_MAX, titleRoom }).map((line) => {
     const clean = sanitized(line);
     return `  ${clean.length <= LINE_MAX ? clean : `${clean.slice(0, LINE_MAX - 1)}…`}`;
   }).join('\n');
-  return text.length <= max ? text : `${text.slice(0, max - 24)} … (+more not listed)`;
+  const bare = render(0);
+  if (bare.length > max) return `${bare.slice(0, max - 24)} … (+more not listed)`;
+  const titled = Object.keys(report.published.decisionTitles ?? {}).length;
+  return titled ? render(Math.floor((max - bare.length) / titled)) : bare;
 }

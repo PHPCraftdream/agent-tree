@@ -58,14 +58,27 @@ checkpoint's ID, revision and fields, copied as they were) and `## Acceptance`
 cannot tell whether the checkpoint describes this task: the pin is the closer's
 statement that it was read and belongs to the accepted work.
 
+## Navigation and index
+
+The close moves the brief, so the same operation refreshes the managed part of the area's
+`index.md` (created if absent, like any knowledge write; author text is not touched) and syncs
+the local index, so `integrity check` is clean right after it. `task open` adds a brief and
+`task resolve` only reads, so neither leaves a dead link. `area handoff` and `area return`
+copy notes and never move a document; `move apply` moves whole cells, whose index links are
+relative and stay valid.
+
+A failure here never undoes the close: the result (and json-v2) carries
+`navigation: { status: updated|unchanged|failed, index: synced|failed, error? }`, and repeating
+the identical request finishes the update.
+
 ## Commits
 
 | `cell_commits` | What the close commits |
 | --- | --- |
 | `current` | The whole cell, as before. |
 | `off` | Nothing; no git call. |
-| `task`, owner | Brief, confirmed tracked files, and the changed `checkpoint.md` and `--knowledge` documents at exactly the pinned bytes. `index.md` only with `--confirm index.md@<sha256>` (`checkpoint save` and `knowledge save` print that revision). |
-| `task`, agent | Brief and unchanged-rule tracked files only. Agents do not confirm file contents (H7), so the documents stay for the owner and are listed as uncommitted. |
+| `task`, owner | Brief, confirmed tracked files, and the changed `checkpoint.md` and `--knowledge` documents at exactly the pinned bytes. `index.md` only with `--confirm index.md@<sha256>` (`checkpoint save` and `knowledge save` print that revision; it may name the bytes from before the close's own update). Without it the committed `index.md` gets only the moved link and nothing else; a staged `index.md` is left alone. |
+| `task`, agent | Brief, unchanged-rule tracked files and the moved link in the committed `index.md`. Agents do not confirm file contents (H7), so the documents stay for the owner and are listed as uncommitted. |
 
 Close documents go through the same screening as tracked files: staged content
 wins, bytes that changed after validation are not published, another open task
@@ -79,8 +92,9 @@ closes.
   so there is one report. A report-only trailer written by an older engine is
   kept and only the claim and acceptance are added.
 - Stopped after the move: repeat the identical command and report. The digest
-  matches the closed brief, nothing is rewritten and only the commit is retried
-  (under `current` only while the closed brief is still uncommitted). Any other
+  matches the closed brief, the brief is not rewritten; the index update and the commit are
+  retried (under `current` only while the closed brief or the old link in `index.md` is
+  still uncommitted). Any other
   request against a closed brief is refused as before (exit 2). The checkpoint
   may have moved on; its old pin is then left uncommitted and reported.
 

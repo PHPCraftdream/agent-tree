@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `--help` (task #111): `<command> --help`, `<command> <subcommand> --help`, `help` and `--help` print syntax, required flags, stdin and examples without reading the tree, resolving a caller or running anything; json-v2 carries the text in `result.help`. Unknown-flag and missing-subcommand refusals point to it. The artifact check fails when a command lacks help or help names a flag the command does not accept.
+- `recovery show` and the `session new --memory` message (task #110) list notes and decisions one per line with the file's first heading; in the launch message titles only use the room paths and summary lines leave. json-v2 and `recovery_show` are unchanged.
+
 ### Fixed
 
+- `task done` (task #112) updates the area's `index.md` and the local index in the same operation and commit, so the moved brief leaves no dead link; under `cell_commits=task` an unconfirmed `index.md` gets only that link committed. The result and json-v2 add `navigation`; a failure keeps the close and the repeated request finishes it.
 - Sandboxed harness (task #105): when the process that runs git cannot be started at all, the engine says "git was not run" instead of "supervision lost" and leaves no `git-suspected-orphan` marker; saves and task closes name the skipped commit. A lock refused because its directory is not writable names the directory and points to the new Codex section (`integration.md` 6.1); it is reported as refused before any work only where nothing could have been written.
 - `recovery show` (task #109) prints every document path relative to `--cwd` (`.agents/<node>/...`; `<agents-root>/...` when the tree is outside it), and the `session new --memory` summary relative to the node's cell, stating so; decisions are listed with full paths on their own line. The json-v2 result and `recovery_show` keep their fields and add `path_base`.
 - **Breaking:** `mcp` (task #108) no longer serves the tree owner silently. Without an agent identity (`AGENT_TREE_CALLER` or a cell) it refuses to start unless `--owner` is given; with an identity, `--owner` is refused. A running agent server whose identity would change (node moved or removed) refuses the call instead of becoming the parent or the owner. Add `--owner` to an owner's server configuration. CLI rights are unchanged.

@@ -1,14 +1,64 @@
 // Published recovery facts (§13): read-only, no private state, so a clean clone works.
 // Symlinks are never followed; a damaged document is reported by its error code.
-import { readdirSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseMarkdownDocument } from '../../../../markdown/index.js';
 import { statEntry } from '../../../../markdown/snapshot-fs.js';
 import { readTextFile } from '../../../coordination/meta/knowledge-write/publication.js';
+import { noFollowIdentityProven } from '../../../events/capture.js';
 import { TaskMemoryError, applyManagedRegion, normalizeTaskAddress } from '../record.js';
 
 export const collectDeps = { statEntry, readdirSync, readTextFile };
 export const RECOVERY_TASK_LIMIT = 40;
+export const TITLE_LIMITS = Object.freeze({ chars: 100, bytes: 8192, files: 40 });
+
+export function clipTitle(title, max) {
+  return title.length <= max ? title : `${title.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '')}…`;
+}
+
+// The first "# " heading of the body, outside code fences. Data, not text to obey: invisible
+// and control characters are dropped and the length is bounded.
+export function titleOf(head, truncated = false) {
+  let lines;
+  try { lines = parseMarkdownDocument(head.replace(/^\uFEFF/, '')).body.split(/\r?\n/); } catch { return null; }
+  if (truncated) lines.pop(); // possibly cut mid-line
+  let fenced = false;
+  for (const line of lines) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    const found = !fenced && line.match(/^#[ \t]+([^]*)$/);
+    if (!found) continue;
+    const title = found[1].replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').replace(/(^| )#+ ?$/, '').trim();
+    return title ? clipTitle(title, TITLE_LIMITS.chars) : null;
+  }
+  return null;
+}
+
+// The title of one plain file, reading a bounded head; null for a link or an unreadable file.
+export function readTitle(path) {
+  try {
+    const before = collectDeps.statEntry(path);
+    if (!before || before.isSymbolicLink() || !before.isFile()) return null;
+    const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    try {
+      if (!noFollowIdentityProven(before, fstatSync(fd), constants.O_NOFOLLOW !== undefined)) return null;
+      const buffer = Buffer.alloc(TITLE_LIMITS.bytes);
+      const length = readSync(fd, buffer, 0, buffer.length, 0);
+      return titleOf(buffer.toString('utf8', 0, length), before.size > length);
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+}
+
+// { [key]: { file: title } } for the files that have one, or {} when none does.
+function titlesOf(key, root, parts, files) {
+  const found = files.slice(0, TITLE_LIMITS.files)
+    .map((file) => [file, readTitle(join(root, ...parts, ...file.split('/')))])
+    .filter(([, title]) => title !== null);
+  return found.length ? { [key]: Object.fromEntries(found) } : {};
+}
 export const FOLDER_LIMITS = Object.freeze({ depth: 4, folders: 100 });
 const PRIVATE_FOLDERS = new Set(['_meta', 'prompts', 'prompt-journal', '.git']);
 
@@ -120,6 +170,8 @@ export function collectPublished(root, address) {
     closedTotal: listMarkdown(root, [...area, 'tasks', 'done']).length,
     decisions: decisions.files,
     notes: notes.files,
+    ...titlesOf('decisionTitles', root, [...area, 'decisions'], decisions.files),
+    ...titlesOf('noteTitles', root, [...area, 'notes'], notes.files),
     ...(decisions.cut ? { decisionsCut: true } : {}),
     ...(notes.cut ? { notesCut: true } : {}),
     navigation: listMarkdown(root, area).includes('index.md'),

@@ -44,6 +44,7 @@ and multiword arguments. Messages, briefs and reports go on **stdin**, never in 
 Leading from Codex needs a sandbox setting: [integration.md](references/integration.md), 6.1.
 All other commands and every flag: [commands.md](references/commands.md). Names are exact:
 read it before using a command or flag that is not in the table above.
+`<command> [subcommand] --help` prints the exact syntax and runs nothing.
 
 ## Rules
 

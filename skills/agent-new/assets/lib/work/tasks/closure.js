@@ -3,12 +3,14 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { AGENTS_ROOT, EngineDie, die, normalizeSlug, tasksDoneDir } from '../../foundation/state.js';
+import { AGENTS_ROOT, EngineDie, MutexTimeoutError, die, normalizeSlug, tasksDoneDir } from '../../foundation/state.js';
 import { observeOutcome } from '../../foundation/backend-call/outcome.js';
 import { DOCUMENT_ID_PATTERN, parseMarkdownDocument } from '../../../markdown/index.js';
 import { buildMarkdownIndex } from '../../../markdown/derived-index.js';
 import { serializeKtav } from '../../../ktav/index.js';
 import { readTextFile } from '../../coordination/meta/knowledge-write/publication.js';
+import { knowledgePublicationDeps as publication } from '../../coordination/meta/knowledge-write/service.js';
+import { openLockDirectory } from '../../coordination/locks-core.js';
 import { collectMarkdownDocuments } from '../../coordination/meta/portable-memory/collect.js';
 import { applyManagedRegion } from './record.js';
 import { doneTaskFiles } from './impl.js';
@@ -172,6 +174,59 @@ export function composeClosedBody(body, { report, when, digest, by, flags, memor
       : { no_knowledge_update: flags.noKnowledge }),
   };
   return `${base}\n\n${START}${digest} -->${trailer}\n\n${block('Executor claim', claim)}\n\n${block('Acceptance', acceptance)}\n\n${END}\n`;
+}
+
+const stageCode = (error) => {
+  if (error instanceof MutexTimeoutError) return 'publication_locked';
+  return typeof error?.code === 'string' && /^[a-z0-9_]{1,64}$/.test(error.code) ? error.code : 'publication_failed';
+};
+
+// The managed part of the area's index.md after the brief moved, created like any knowledge write does.
+function writeNavigation(address, state) {
+  const prefix = `.agents/${address}`;
+  const path = `${prefix}/index.md`;
+  const segments = [...address.split('/'), 'index.md'];
+  const file = publication.readTextFile(AGENTS_ROOT, segments, 'navigation index');
+  const documents = publication.collectMarkdownDocuments(AGENTS_ROOT, [address])
+    .filter((entry) => entry.path !== path);
+  if (file !== null) documents.push({ path, content: file.content });
+  state.before = file?.hash ?? null;
+  state.after = state.before;
+  const plan = publication.planKnowledgeNavigation(documents, { owner: 'owner' }, { path, expectedRevision: state.before });
+  for (const change of plan.changes) {
+    publication.publishTextFile(AGENTS_ROOT, segments, change.content, {
+      expectedRevision: change.expectedRevision, createParent: false, what: 'navigation index',
+    });
+    state.status = 'updated';
+    state.after = change.contentHash;
+  }
+}
+
+function syncIndex(state) {
+  const snapshot = publication.readMarkdownSnapshot(AGENTS_ROOT);
+  const areas = publication.discoverAllowedAreas(AGENTS_ROOT);
+  publication.syncMarkdownMemory(AGENTS_ROOT, areas, { completeAreas: true, expectedRevision: snapshot.revision });
+  state.index = 'synced';
+}
+
+// After a close: index.md follows the moved brief and the local index matches the tree again. Never
+// undoes the close: a failed stage is reported, and repeating the close runs both again.
+export function refreshNavigation(address) {
+  const state = { status: 'unchanged', index: 'failed', error: null, before: null, after: null };
+  const stage = (fn) => {
+    try { fn(); return true; }
+    catch (error) { state.error ??= stageCode(error); return false; }
+  };
+  const locked = stage(() => {
+    const locks = join(AGENTS_ROOT, '_meta', 'locks');
+    openLockDirectory(() => publication.ensureSafeDirectories(AGENTS_ROOT, ['_meta', 'locks'], 'publication lock directory'), locks);
+    publication.withMutexAt(join(locks, '_knowledge-publication.mutex'), 'knowledge publication', () => {
+      if (!stage(() => writeNavigation(address, state))) state.status = 'failed';
+      stage(() => syncIndex(state));
+    });
+  });
+  if (!locked) state.status = 'failed';
+  return state;
 }
 
 // An already closed brief recorded by this very request (a retry after an interruption).

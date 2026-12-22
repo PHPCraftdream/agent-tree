@@ -5,11 +5,14 @@ import { posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ENGINE_FORMAT_VERSION, MIGRATION_STEPS } from '../../skills/agent-new/assets/lib/coordination/format.js';
 import { COMMAND_FLAGS, GLOBAL_FLAGS } from '../../skills/agent-new/assets/lib/foundation/state/args.js';
+import { leafFlags, leafText } from '../../skills/agent-new/assets/commands/help/help.js';
+import { HELP } from '../../skills/agent-new/assets/commands/help/specs.js';
 import { SentinelAgentTree } from '../../installer/lib/sentinel.js';
 import { ALL_SKILLS } from '../../installer/lib/source.js';
 import { NPM_SCRIPTS, PRIVATE_PATH_LINES } from './artifacts-allowlist.js';
 
 const DISPATCHER = 'skills/agent-new/assets/commands/dispatch.js';
+const HELP_SOURCE = 'skills/agent-new/assets/commands/help/specs.js';
 const COMMAND_REFERENCE = 'skills/agent/references/commands.md';
 export const SKILL_MAX_BYTES = 8192;
 const FORMAT_SOURCE = 'skills/agent-new/assets/lib/coordination/format.js';
@@ -196,6 +199,37 @@ export function checkDispatcherDocumented(commands, skills, dispatcherFile, disp
     dispatcherFile, lineOf(dispatcherText, `case '${command}':`),
     `dispatcher command "${command}" is not documented in the command reference or a SKILL.md`,
   ));
+}
+
+// `--help` must cover every dispatcher command and every subcommand of COMMAND_FLAGS, and name only flags accepted there.
+export function checkHelp(file, commands, { help, commandFlags, globalFlags }) {
+  const out = [];
+  const bad = (message) => out.push(finding(file, 1, message));
+  for (const name of commands.filter((command) => !help[command])) bad(`command "${name}" has no --help entry`);
+  for (const [name, entry] of Object.entries(help)) {
+    if (!commands.includes(name)) { bad(`--help describes "${name}", which the dispatcher does not implement`); continue; }
+    const spec = commandFlags[name] ?? [];
+    const flat = Array.isArray(spec);
+    const subs = entry.subs ?? { '': entry };
+    if (!flat) {
+      for (const sub of Object.keys(spec).filter((key) => !subs[key])) bad(`"${name} ${sub}" has no --help entry`);
+      for (const sub of Object.keys(subs).filter((key) => !spec[key])) bad(`--help describes "${name} ${sub}", which the dispatcher does not implement`);
+    } else if (entry.subs) {
+      const shown = new Set(Object.values(subs).flatMap((leaf) => leaf.flags ?? spec));
+      for (const flag of spec.filter((item) => !shown.has(item))) bad(`no "${name}" --help entry shows --${flag}`);
+    }
+    for (const [sub, leaf] of Object.entries(subs)) {
+      const scope = sub ? `${name} ${sub}` : name;
+      const allowed = leafFlags(name, sub, leaf, commandFlags);
+      for (const flag of leaf.flags ?? []) {
+        if (flat && !spec.includes(flag)) bad(`--help of "${scope}" lists --${flag}, which the dispatcher does not accept there`);
+      }
+      for (const [, flag] of leafText(leaf).matchAll(/--([a-z][a-z0-9-]*)/g)) {
+        if (!allowed.includes(flag) && !globalFlags.includes(flag)) bad(`--help of "${scope}" names --${flag}, which the dispatcher does not accept there`);
+      }
+    }
+  }
+  return out;
 }
 
 // The dispatcher's "Commands: ..." usage message must list exactly the switch's commands, once each.
@@ -398,6 +432,7 @@ export function runArtifactChecks(root, {
   }
   findings.push(...checkDispatcherDocumented(commands, [...tables, ...skills], DISPATCHER, dispatcherText));
   findings.push(...checkUsageMessage(DISPATCHER, dispatcherText, commands));
+  findings.push(...checkHelp(HELP_SOURCE, commands, { help: HELP, commandFlags: COMMAND_FLAGS, globalFlags: GLOBAL_FLAGS }));
   findings.push(...checkTreeFormat({
     steps: MIGRATION_STEPS, engineVersion: ENGINE_FORMAT_VERSION,
     formatSource: required(FORMAT_SOURCE), changelogText: required(CHANGELOG),

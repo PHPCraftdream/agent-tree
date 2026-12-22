@@ -23,7 +23,7 @@ import {
 } from '../../coordination/journal.js';
 import { commitCell, commitTaskCell, cellCommitsMode, cellGitOrphanSuspected, cellGitOrphanActiveMarkerPaths, clearCellGitOrphanSuspected, bindTaskFiles, taskTrackProblem, splitTrackRef, readTrackingStore, repositoryDeps, TASK_TRACK_LIMITS } from '../../foundation/git.js';
 import {
-  CLOSE_USAGE, assertCloseOwnership, assertCloseReport, closeDigest, closeDocuments, composeClosedBody, findClosed, inspectMemory, parseCloseFlags,
+  CLOSE_USAGE, assertCloseOwnership, assertCloseReport, closeDigest, closeDocuments, composeClosedBody, findClosed, inspectMemory, parseCloseFlags, refreshNavigation,
 } from '../../work/tasks/closure.js';
 import {
   TaskBriefCollision, TaskMutexBusy, withTaskMutex,
@@ -202,6 +202,12 @@ function uncommitted(address, rel) {
   return res.status !== 0 || !!(res.stdout || '').trim();
 }
 
+/// Current mode only: whether the committed index.md still links the brief where it was opened.
+function staleLink(address, name) {
+  const res = repositoryDeps.gitCell(address, ['cat-file', 'blob', 'HEAD:./index.md']);
+  return res.status === 0 && (res.stdout || '').includes(`](tasks/${name})`);
+}
+
 /// `done` reads only what it is given (the CLI's own parse by default): an in-process
 /// host passes its own. The other verbs read the CLI parse.
 export function cmdTask({ parsedArgs = args, argv = process.argv, readStdin = taskReadStdin } = {}) {
@@ -301,6 +307,7 @@ function taskDone([, address, needle], argv, readStdin) {
   let outcome = null;
   let entered = false;
   let notRun = null; // current mode: why the commit was not even attempted
+  let navigation = null;
   try {
     withTaskMutex(address, () => {
       entered = true;
@@ -338,12 +345,20 @@ function taskDone([, address, needle], argv, readStdin) {
         }));
         renameSync(src, dstPath);
       }
+      // index.md follows the move, before the commit so that one commit takes both.
+      navigation = refreshNavigation(address);
+      // The owner confirmed the bytes before this update: the engine's own change stays confirmed.
+      if (navigation.before && confirms['index.md'] === navigation.before) {
+        confirms['index.md'] = navigation.after;
+        if (declared?.['index.md']) declared['index.md'] = navigation.after;
+      }
       // R5: the commit layer reports the truth — committed / empty / skipped /
       // failed — instead of the caller assuming success. current/off keep the
       // whole-cell commitCell.
       if (mode === 'task') {
         outcome = commitTaskCell(address, `task done: ${name}`, { brief: name, cellMutexHeld: true, confirms, declared: declared ?? declare() });
-      } else if (!resumed || (mode === 'current' && uncommitted(address, `tasks/done/${name}`))) {
+      } else if (!resumed || (mode === 'current'
+        && (uncommitted(address, `tasks/done/${name}`) || staleLink(address, name)))) {
         const skipped = commitCell(address, `task done: ${name}`, { cellMutexHeld: true });
         if (skipped?.notStarted) notRun = skipped.reason;
       }
@@ -356,7 +371,10 @@ function taskDone([, address, needle], argv, readStdin) {
     throw e;
   }
   console.log(`tasks/done/${name}`);
-  if (resumed) console.error(`[task done: ${address} | ${name} | already closed by this same request; only the commit was retried]`);
+  if (resumed) console.error(`[task done: ${address} | ${name} | already closed by this same request; only the index update and the commit were retried]`);
+  if (navigation.error) {
+    console.error(`[task done: ${address} | ${name} | index.md or the local index NOT updated (${navigation.error}) — the close stands; repeat the same request to finish]`);
+  }
   console.error(`[task done: ${address} | ${name} | accepted by ${by}; ${flags.ci === 'passed' ? 'ci=passed' : 'ci=absent: not verified by CI'}]`);
   if (outcome) {
     // Diagnostics shared by the committed and failed/skipped branches: what
@@ -407,6 +425,7 @@ function taskDone([, address, needle], argv, readStdin) {
   return {
     operation: 'task done', brief: name, resumed, ci: flags.ci, checkpoint: flags.checkpoint,
     knowledge: flags.knowledge.length, commit: outcome?.result ?? (notRun ? 'skipped' : mode),
+    navigation: { status: navigation.status, index: navigation.index, ...(navigation.error ? { error: navigation.error } : {}) },
   };
 }
 

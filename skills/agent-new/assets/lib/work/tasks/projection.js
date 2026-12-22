@@ -6,6 +6,14 @@ const OPERATIONS = ['task update', 'checkpoint save'];
 const BRIEF = /^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/;
 const COMMITS = ['committed', 'empty', 'skipped', 'failed', 'current', 'off'];
 
+function projectNavigation({ status, index, error }) {
+  return {
+    status: ['updated', 'unchanged', 'failed'].includes(status) ? status : 'failed',
+    index: index === 'synced' ? index : 'failed',
+    ...(/^[a-z0-9_]{1,64}$/.test(error ?? '') ? { error } : {}),
+  };
+}
+
 function projectTaskClose(result) {
   if (!BRIEF.test(result.brief ?? '')) return undefined;
   return {
@@ -17,6 +25,7 @@ function projectTaskClose(result) {
     ...(/^[0-9a-f]{64}$/.test(result.checkpoint ?? '') ? { checkpoint: result.checkpoint } : {}),
     ...(Number.isInteger(result.knowledge) ? { knowledge_updates: result.knowledge } : {}),
     ...(COMMITS.includes(result.commit) ? { commit: result.commit } : {}),
+    ...(result.navigation ? { navigation: projectNavigation(result.navigation) } : {}),
   };
 }
 
