@@ -43,3 +43,40 @@ Finish what remains, with the same rules as before (real tests, no ignore pragma
 4. The race fix you made (`waitForLock`): good; no change.
 
 Report back on task #45 (backend, round 2): the same table (file, lines, functions, with the exact command pattern you used), files added or changed, anything still below 100 percent with the reason.
+
+<!-- agent-tree-close:start a1225d81a5685d2ede513712a56ac828fc771e23fd9de6a1d71d3c475321b259 -->
+
+---
+
+## Report (2026-12-22 09:58)
+
+Coverage reached 100 percent and CI enforces it.
+
+## Executor claim
+
+~~~ktav
+checkpoint: doc-80d3b530-f648-95e6-6190-13b90d4fd654
+revision: b3ef0e0ed0bb6912e00620a7af01f10e0aa815b42f17689dbb5a1508572b2524
+goal: Engine core works the same under every harness
+done: [
+    coverage gate at 100 percent
+    shared git
+    detached runs and cancel
+]
+decisions: [
+    codex-works-inside-agents
+]
+verification: CI run 51013730428 on main: 8 of 8 jobs passed
+next_step: After PR #28 is merged, promote the engine and repeat the Codex run on the promoted copy
+~~~
+
+## Acceptance
+
+~~~ktav
+by: owner
+verification: CI run 51013730428 on main passed all 8 jobs; the coverage step requires 100 percent of lines and functions on Node 22 and 24.
+ci: passed
+no_knowledge_update: The rule was already in the notes and docs; this only closes the brief.
+~~~
+
+<!-- agent-tree-close:end -->
