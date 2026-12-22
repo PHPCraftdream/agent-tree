@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto'; import { join } from 'node:path';
 import { tmpdir } from 'node:os'; import { spawnSync } from 'node:child_process';
-import { sandbox, assetsRoot, writeKtavTreeConfig } from '../../helpers/lifecycle/fixture.js';
+import { sandbox, assetsRoot, writeKtavTreeConfig } from '../../helpers/lifecycle/fixture.js'; import { closeFlags } from '../../helpers/lifecycle/task-close.js';
 import { createScriptedGit, captureNotes, ownerGit, makeTreeChain, normalizeFixture, PUB } from '../../fixtures/task-commits-helpers.js';
 
 function setup(mode) {
@@ -24,11 +24,12 @@ export function call({ resumeSessionId }) {
   writeKtavTreeConfig(agents, { portable: { cell_commits: mode } });
   const owner = (args) => ownerGit(project, args);
   assert.equal(owner(['init', '-q']).status, 0);
+  writeFileSync(join(project, '.git', 'info', 'exclude'), 'checkpoint.md\n'); // the close checkpoint stays outside these commit assertions
   writeFileSync(join(project, 'README.md'), 'owner\n');
   assert.equal(owner(['add', 'README.md']).status, 0);
   assert.equal(owner(['commit', '-q', '-m', 'owner init']).status, 0);
   const run = (args, input = '') => spawnSync(process.execPath, [join(engine, 'agent-tree.js'), ...args,
-    '--cwd', project, '--agents-root', agents], { input, encoding: 'utf8', windowsHide: true, env });
+    ...(args[1] === 'done' ? closeFlags(agents, args[2]) : []), '--cwd', project, '--agents-root', agents], { input, encoding: 'utf8', windowsHide: true, env });
   const git = (args) => owner(args);
   const commitCount = () => Number(git(['rev-list', '--count', 'HEAD']).stdout.trim());
   return { run, git, project, agents, engine, commitCount };
@@ -184,7 +185,7 @@ test('cell_commits=task inside a LINKED worktree: that worktree\'s HEAD advances
   writeFileSync(join(wtAgents, 'root', 'notes', 'real.md'), 'v0\n');
   const wenv = { ...process.env }; delete wenv.AGENT_TREE_CALLER;
   const wrun = (args, input = '') => spawnSync(process.execPath, [join(t.engine, 'agent-tree.js'), ...args,
-    '--cwd', wt, '--agents-root', wtAgents], { input, encoding: 'utf8', windowsHide: true, env: wenv });
+    ...(args[1] === 'done' ? closeFlags(wtAgents, args[2]) : []), '--cwd', wt, '--agents-root', wtAgents], { input, encoding: 'utf8', windowsHide: true, env: wenv });
   const wsha = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
   const opened = wrun(['task', 'open', 'root', '--slug', 'wt', '--track', `notes/real.md@${wsha(join(wtAgents, 'root', 'notes', 'real.md'))}`], 'brief body');
   assert.equal(opened.status, 0, opened.stderr);

@@ -24,7 +24,7 @@ dispatch wires the commands in
   links) from execution attempts (executor/worktree private state).
 - Model-free throughout: no backend call, no model, no paid stage.
 - No MCP wiring, no `move`/`apply` semantics, and none of the #92/#66 or
-  §12–§13 work is touched here.
+  §13 work is touched here. Closing (§12) is [task-close.md](task-close.md).
 
 ## Commands and flags (exact)
 
@@ -80,9 +80,9 @@ the resolved document itself.
   own area and any other area refuses `forbidden`, the tree owner must pass
   `--area` explicitly, and the result flows through the same
   discovery/navigation/index/git pipeline.
-- `task update` never creates, moves or closes a brief; `task done` is
-  unchanged. Legacy brief adoption (below) rewrites the file in place at the
-  same path.
+- `task update` never creates, moves or closes a brief; only `task done` closes
+  one ([task-close.md](task-close.md)) and it pins the area checkpoint. Legacy
+  brief adoption (below) rewrites the file in place at the same path.
 
 ## Markdown and document contract
 

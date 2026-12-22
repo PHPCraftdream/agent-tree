@@ -20,13 +20,10 @@
 // — a refusal is never retried), so a crash mid-commit leaves a retry behind. An
 // unconfirmed-kill error BEFORE the intent write is not auto-retried; AFTER it, the entry
 // is retried once the orphan flag is cleared. A crash BETWEEN the brief move (tasks.js) and
-// core()'s first store write leaves the close uncommitted with NO pending entry; the
-// owner's manual git commit is the recovery boundary.
+// core()'s first store write leaves NO pending entry: repeating the same close retries it.
 //
-// Publication (task-pending.js commitTaskSnapshot): the full new index is prepared in a
-// private GIT_INDEX_FILE copy, verified against a capture of the real index, then installed
-// atomically under EXCLUSIVE ownership of the standard `<gitDir>/index.lock` after the CAS
-// `update-ref HEAD`. The old add/backup/restore and per-path post-commit alignment are gone.
+// Close documents (§12): `declared` pins the checkpoint and knowledge files the close names;
+// only changed ones join the commit, screened like tracked files but never retained.
 //
 // Pathspec safety: every cell-relative path sent to git carries `:(literal)` magic; stores keep the RAW path.
 //
@@ -40,6 +37,7 @@ import {
   ensureCellGitignore, taskCommitGuards, taskCommitGate,
 } from './repository.js';
 import { haltIfKillUnconfirmed, GitTreeKillUnconfirmedError } from './orphan.js'; // refuseIfCellGitOrphanSuspected re-used by taskCommitGuards callers
+import { changedDocuments } from './task-tree.js';
 import {
   taskCommitDeps, setTaskCommitDeps, TASK_TRACK_LIMITS,
   lit, readJsonStore, writeJsonStore, sha256Of,
@@ -272,11 +270,14 @@ function sanitizeBinding(address, name, list) {
 // under the git mutex only — the same cell→git order every commit uses. All
 // OTHER callers keep the default, which takes the cell mutex here. `brief` is
 // the bare brief name (no "tasks/" prefix).
-export function commitTaskCell(address, message, { brief, cellMutexHeld = false, confirms = {} } = {}) {
+export function commitTaskCell(address, message, { brief, cellMutexHeld = false, confirms = {}, declared = {} } = {}) {
   if (cellCommitsMode() !== 'task') return { result: 'skipped', reason: 'cell_commits=task is not active' };
   const body = () => {
     ensureCellGitignore(address);
-    return repositoryDeps.withGitMutex(() => core(address, message, brief, confirms));
+    return repositoryDeps.withGitMutex(() => {
+      const documents = changedDocuments(address, declared);
+      return core(address, message, brief, { ...documents, ...confirms }, documents);
+    });
   };
   try {
     return cellMutexHeld ? body() : repositoryDeps.withCellMutex(address, 'git', body);
@@ -298,7 +299,7 @@ export function readTrackingStore(address) {
   return (store && typeof store.tasks === 'object' && store.tasks) || {};
 }
 
-function core(address, message, brief, confirms) {
+function core(address, message, brief, confirms, documents) {
   const storePath = trackingPath(address);
   const store = readJsonStore(storePath, { version: 1, tasks: {} });
   const tasks = (store && typeof store.tasks === 'object' && store.tasks) || {};
@@ -309,7 +310,8 @@ function core(address, message, brief, confirms) {
   // and are NEVER stale-pruned (they record that the owner must resolve by
   // hand). Only a clean screen consumes the binding; stale leftovers (entries
   // whose open brief no longer exists on disk) are pruned here too.
-  const binding = Array.isArray(tasks[brief]) ? sanitizeBinding(address, brief, tasks[brief]) : [];
+  const bound = Array.isArray(tasks[brief]) ? sanitizeBinding(address, brief, tasks[brief]) : [];
+  const binding = [...bound, ...Object.keys(documents).filter((p) => !bound.some((e) => e.path === p)).map((path) => ({ path }))];
   for (const [name, list] of Object.entries(tasks)) {
     if (name === brief || !Array.isArray(list)) continue;
     tasks[name] = sanitizeBinding(address, name, list); // hand-edited junk never reaches the screener
@@ -388,10 +390,10 @@ function core(address, message, brief, confirms) {
   // ambiguous ones restore with their open-time sha256 (they still block a
   // co-tracking task); unconfirmed ones restore flagged `unconfirmed: true`,
   // under the brief's own key. Only the refused entries are restored.
-  const contested = ambiguous.filter((a) => binding.some((e) => e.path === a.path)).map((a) => a.path);
+  const contested = ambiguous.filter((a) => bound.some((e) => e.path === a.path)).map((a) => a.path);
   const retained = [
-    ...binding.filter((e) => contested.includes(e.path)).map((e) => ({ ...e, contested: true })),
-    ...binding.filter((e) => unconfirmed.some((u) => u.path === e.path))
+    ...bound.filter((e) => contested.includes(e.path)).map((e) => ({ ...e, contested: true })),
+    ...bound.filter((e) => unconfirmed.some((u) => u.path === e.path))
       .map((e) => ({ ...e, contested: true, unconfirmed: true })),
   ];
   if (retained.length) tasks[brief] = retained;

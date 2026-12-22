@@ -88,7 +88,8 @@ test('locks and task handlers report deterministic fault-injection outcomes', ()
   writeText(join(project, '.agents', 'root', 'tasks', 'review.md'), 'brief');
   writeText(join(project, '.agents', 'root', 'tasks', 'done', 'review.md'), 'closed');
   const taskSetup = "mod.setTaskDisplayDepsForTests({ existsSync: p => !p.endsWith('review.md') || p.includes('done') });";
-  const task = runDirect(project, `${root}display/tasks.js`, 'cmdTask', 'task done root review', 'report', taskSetup);
+  const close = `--checkpoint ${'a'.repeat(64)} --verification reviewed --ci absent --no-knowledge unchanged`;
+  const task = runDirect(project, `${root}display/tasks.js`, 'cmdTask', `task done root review ${close}`, 'report', taskSetup);
   assert.equal(task.status, 2); assert.match(task.stderr, /already closed|already exists/);
 }));
 
