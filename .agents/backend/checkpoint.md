@@ -19,10 +19,11 @@ done: [
     detached runs and cancel
     Codex sandbox fix merged and promoted
     all notes checked against the code
+    repeated live Codex run reached a closed brief
 ]
 decisions: [
     codex-works-inside-agents
 ]
-verification: Codex fix: checked in the real Codex sandbox without a model call; CI run 51062317573 on main: 8 of 8 jobs passed
-next_step: Repeat the live Codex run on the promoted engine up to a closed task (paid: ask the owner first)
+verification: live Codex run on ca5c6fd reached a closed brief: dev/docs/knowledge/session-loss-live-results.md
+next_step: Decide whether recovery show in a sandbox should name why git is unavailable (no other open work)
 <!-- agent-tree-checkpoint:end -->
