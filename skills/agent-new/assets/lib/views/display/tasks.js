@@ -299,8 +299,11 @@ function taskDone([, address, needle], argv, readStdin) {
   // read/remove and the spec build atomic with the move: a concurrent open of
   // the same cell cannot bind a path this close is about to commit.
   let outcome = null;
+  let entered = false;
+  let notRun = null; // current mode: why the commit was not even attempted
   try {
     withTaskMutex(address, () => {
+      entered = true;
       assertCloseOwnership(address, name, caller.agent, flags); // a retry needs it too
       // Read before the first write: a refusal here leaves the task untouched.
       // An agent close cannot confirm file contents (H7): its documents stay for the owner.
@@ -341,13 +344,15 @@ function taskDone([, address, needle], argv, readStdin) {
       if (mode === 'task') {
         outcome = commitTaskCell(address, `task done: ${name}`, { brief: name, cellMutexHeld: true, confirms, declared: declared ?? declare() });
       } else if (!resumed || (mode === 'current' && uncommitted(address, `tasks/done/${name}`))) {
-        commitCell(address, `task done: ${name}`, { cellMutexHeld: true });
+        const skipped = commitCell(address, `task done: ${name}`, { cellMutexHeld: true });
+        if (skipped?.notStarted) notRun = skipped.reason;
       }
     });
   } catch (e) {
     // Both are thrown before any write; every other failure stays unclassified.
     if (e instanceof TaskBriefCollision) refuseDone(e.miss, e.message, 2);
     if (e instanceof TaskMutexBusy) refuseDone('mutex_busy', e.message, 7);
+    if (e.closedDirectory && !entered) preWork('directory_not_writable', () => { throw e; });
     throw e;
   }
   console.log(`tasks/done/${name}`);
@@ -395,12 +400,13 @@ function taskDone([, address, needle], argv, readStdin) {
     }
     extras.forEach((line) => console.error(`[task done: ${address} | ${line}]`));
   } else {
-    const done = mode === 'off' ? 'closed; cell_commits=off: nothing committed' : 'committed to the project repository';
+    const done = mode === 'off' ? 'closed; cell_commits=off: nothing committed'
+      : notRun ? `closed; NOT committed (${notRun}) — commit by hand` : 'committed to the project repository';
     console.error(`[task done: ${address} | ${name} | ${done}]`);
   }
   return {
     operation: 'task done', brief: name, resumed, ci: flags.ci, checkpoint: flags.checkpoint,
-    knowledge: flags.knowledge.length, commit: outcome?.result ?? mode,
+    knowledge: flags.knowledge.length, commit: outcome?.result ?? (notRun ? 'skipped' : mode),
   };
 }
 

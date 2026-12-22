@@ -268,3 +268,58 @@ test('withMutexAt retries a Windows transient name conflict once after a probe, 
     rmSync(p, { force: true });
   }
 });
+
+// #105: a lock refused because its directory is closed (a harness sandbox, permissions).
+const refusal = (code) => Object.assign(new Error(code), { code });
+const thrower = (code) => () => { throw refusal(code); };
+
+function withSeams(seams, fn) {
+  const saved = seams.map(([target]) => ({ ...target }));
+  for (const [target, overrides] of seams) Object.assign(target, overrides);
+  try { return fn(); } finally { seams.forEach(([target], i) => Object.assign(target, saved[i])); }
+}
+const closed = (code) => (error) => error instanceof state.EngineDie && error.closedDirectory === true
+  && new RegExp(`writing in "<agents-root>[^"]*" is denied \\(${code}\\)`).test(error.message) && !error.message.includes(root);
+
+test('a closed directory is named for every kind of lock', () => {
+  for (const code of ['EPERM', 'EACCES', 'EROFS']) {
+    const probe = [locks.processDeps, { platform: 'linux', writeFileSync: thrower(code) }];
+    for (const seam of [{ writeFileSync: thrower(code) }, { mkdirSync: thrower(code) }]) {
+      withSeams([probe, [locks.mutexDeps, seam], [locks.sessionDeps, seam]], () => {
+        assert.throws(() => locks.withMutexAt(join(root, 'absent', 'x.mutex'), 'x', () => 'no'), closed(code));
+        assert.throws(() => locks.acquireLifecycleMutex('closed', 'retire'), closed(code));
+        assert.throws(() => locks.acquireLock('closed', 'main', 'send'), closed(code));
+      });
+    }
+  }
+});
+
+test('a directory that still takes a probe file keeps the original error: a name race is not a sandbox', () => {
+  for (const [code, probeWrite] of [['EPERM', writeFileSync], ['EPERM', thrower('EIO')], ['EIO', thrower('EPERM')]]) {
+    const seam = { writeFileSync: thrower(code) };
+    withSeams([[locks.processDeps, { platform: 'linux', writeFileSync: probeWrite }], [locks.sessionDeps, seam], [locks.mutexDeps, seam]], () => {
+      assert.throws(() => locks.acquireLock('closed', 'main', 'send'), { code });
+      assert.throws(() => locks.acquireLifecycleMutex('closed', 'retire'), { code });
+    });
+  }
+});
+
+test('only a refusal before the first write is marked as such; wrapped mkdir errors are unwrapped', () => {
+  const marked = (enter) => {
+    const error = Object.assign(new state.EngineDie('closed', 1), { closedDirectory: true });
+    const lock = (body) => { if (enter) return body(); throw error; };
+    assert.throws(() => locks.beforeFirstWrite(lock, () => { throw error; }), (e) => e === error);
+    return error.preWork?.reason;
+  };
+  assert.equal(marked(false), 'directory_not_writable');
+  assert.equal(marked(true), undefined);
+  assert.equal(locks.beforeFirstWrite((body) => body(), () => 'ran'), 'ran');
+
+  const wrapped = (cause) => Object.assign(new Error('wrapper'), { cause });
+  for (const error of [wrapped(undefined), wrapped(refusal('EIO'))]) {
+    assert.throws(() => locks.openLockDirectory(() => { throw error; }, root), (e) => e === error);
+  }
+  withSeams([[locks.processDeps, { writeFileSync: thrower('EPERM') }]], () => {
+    assert.throws(() => locks.openLockDirectory(() => { throw wrapped(refusal('EPERM')); }, root), closed('EPERM'));
+  });
+});

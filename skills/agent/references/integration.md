@@ -327,7 +327,7 @@ A node's identity (charter, notes, contacts, role) does not depend on the backen
 | `policyEnforced` | `agent_engine`, `agent_push` (see note) | none | none |
 | `envKeys` | all four `AGENT_TREE_*` | all four | none |
 | Cost reporting | `total_cost_usd` is known when numeric, zero included | booked only when positive; zero is `costAvailable: false` | tokens only: every completed turn is `costAvailable: false` |
-| Evidence | **test**; the commit `a2c6666` lists real-CLI checks by its implementing agent (not re-run here); model actually used is **unknown** | **live** (rush 0.3.0-alpha.1, Windows, 2026-12-09) | **live** for resume and fork on codex-cli 0.163.0 in an earlier round; sandbox containment and env pass-through **unknown** (shell and file calls did not complete on Windows) |
+| Evidence | **test**; the commit `a2c6666` lists real-CLI checks by its implementing agent (not re-run here); model actually used is **unknown** | **live** (rush 0.3.0-alpha.1, Windows, 2026-12-09) | **live** for resume and fork on codex-cli 0.163.0 in an earlier round; sandbox containment and env pass-through **unknown** (shell and file calls did not complete on Windows). Codex as the harness: 6.1 |
 
 Notes:
 
@@ -344,6 +344,26 @@ Notes:
 - For `rush` and `codex` both `agent_engine` and `agent_push` defaults therefore need the ack at birth.
 
 **Writing an adapter.** Read [backends/README.md](../../agent-new/assets/backends/README.md): the contract, the required return fields, the orphan and cost rules, and the five due-diligence checks. Drop `backends/<name>.js` into the folder. The engine finds it on the commands that can wake a node. Declare only what you verified.
+
+### 6.1 Codex as the harness
+
+This is Codex leading the tree from its own shell, not the `codex` backend. Observed with
+codex-cli 0.178.0 on Windows, `sandbox = "unelevated"` (live run and model-free `codex sandbox`
+probes). Linux, macOS and the `elevated` mode are not verified.
+
+1. The sandbox keeps `.git`, `.agents`, `.codex` and `.aws` inside the working folder read-only.
+   With the project as working folder, engine writes are refused ("writing in `.agents/...` is
+   denied"), and a profile rule `".agents" = "write"` does not help on Windows.
+2. What works: the working folder is `<PROJECT>/.agents`, with a separate right for the sources.
+
+   ```sh
+   codex exec -C "<PROJECT>/.agents" -c 'permissions.agenttree={extends=":workspace",filesystem={"<PROJECT>/src"="write"}}' -c 'default_permissions="agenttree"'
+   ```
+
+   The `--sandbox` flag and `sandbox_mode` override the profile: set neither.
+3. Inside this sandbox Node cannot start any child process. The engine therefore makes no commit
+   ("git was not run"): checkpoints, claims, task updates and closes are saved, and the owner
+   commits them. Commands that wake a backend cannot run there.
 
 ## 7. Operating the tree
 

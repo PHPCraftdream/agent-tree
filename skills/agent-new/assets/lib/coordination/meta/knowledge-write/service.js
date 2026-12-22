@@ -11,7 +11,7 @@ import {
 } from '../../../../markdown/index.js';
 import { MarkdownIndexError, buildMarkdownIndex } from '../../../../markdown/derived-index.js';
 import { readMarkdownSnapshot } from '../../../../markdown/snapshot-store.js';
-import { withMutexAt } from '../../locks-core.js';
+import { beforeFirstWrite, openLockDirectory, withMutexAt } from '../../locks-core.js';
 import { MutexTimeoutError } from '../../../foundation/state.js';
 import {
   PortableMemoryError,
@@ -444,19 +444,20 @@ function runOperation(operation, agentsRoot, context, request, options) {
   const area = resolveArea(caller, request);
   const prepared = knowledgePublicationDeps.prepareMarkdownCollection(agentsRoot, [], normalizedOptions);
   knowledgePublicationDeps.requireRoot(prepared.root);
-  knowledgePublicationDeps.ensureSafeDirectories(prepared.root, ['_meta', 'locks'], 'publication lock directory');
+  const locks = join(prepared.root, '_meta', 'locks');
+  const lock = (body) => {
+    openLockDirectory(() => knowledgePublicationDeps.ensureSafeDirectories(prepared.root, ['_meta', 'locks'], 'publication lock directory'), locks);
+    return knowledgePublicationDeps.withMutexAt(join(locks, '_knowledge-publication.mutex'), 'knowledge publication', body);
+  };
   try {
-    return knowledgePublicationDeps.withMutexAt(
-      join(prepared.root, '_meta', 'locks', '_knowledge-publication.mutex'),
-      'knowledge publication',
-      () => executeLocked(operation, prepared.root, prepared.pathPrefix, area, caller, request),
-    );
+    return beforeFirstWrite(lock, () => executeLocked(operation, prepared.root, prepared.pathPrefix, area, caller, request));
   } catch (error) {
     if (error instanceof MutexTimeoutError) {
       throw new KnowledgePublicationError('publication_locked', 'knowledge publication mutex timed out', error);
     }
     if (
-      error instanceof KnowledgePublicationError
+      error.closedDirectory // already the refusal to show
+      || error instanceof KnowledgePublicationError
       || error instanceof KnowledgeWriteError
       || error instanceof MarkdownDocumentError
       || error instanceof MarkdownIndexError

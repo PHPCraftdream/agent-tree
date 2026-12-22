@@ -1,12 +1,14 @@
 import { mkdirSync, readFileSync, writeFileSync, unlinkSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { die, META_ROOT, metaDir, lockPath, sleepMs, writeJsonAtomic, backendReturnedMalformed, backendMalformedRaw, engineHint } from '../../foundation/state.js';
-import { lockStaleMs, newLockToken, tokenOwnerAlive, claimReclaimedPath, releaseTokenChecked } from './process.js';
+import { lockStaleMs, newLockToken, tokenOwnerAlive, claimReclaimedPath, releaseTokenChecked, refuseClosedDirectory } from './process.js';
 
 export const sessionDeps = { mkdirSync, readFileSync, writeFileSync, unlinkSync, existsSync, writeJsonAtomic, claimReclaimedPath };
 
 export function acquireLock(address, session, call, timeoutMs = null) {
-  sessionDeps.mkdirSync(join(metaDir(address), 'locks'), { recursive: true });
+  const locks = join(metaDir(address), 'locks');
+  try { sessionDeps.mkdirSync(locks, { recursive: true }); }
+  catch (error) { refuseClosedDirectory(error, locks); }
   const p = lockPath(address, session);
   // Round 16 (P3): the `.orphan-suspected` sidecar is a durable signal
   // independent of the lock file — survives when the lock itself is deleted
@@ -35,7 +37,7 @@ export function acquireLock(address, session, call, timeoutMs = null) {
     sessionDeps.writeFileSync(p, body, { flag: 'wx' });
     return token;
   } catch (e) {
-    if (e.code !== 'EEXIST') throw e;
+    if (e.code !== 'EEXIST') refuseClosedDirectory(e, locks);
   }
   // Lost the create: a live sibling holds this session, or a dead one left a
   // corpse. Unreadable (torn write under a hard kill) or past its own ceiling

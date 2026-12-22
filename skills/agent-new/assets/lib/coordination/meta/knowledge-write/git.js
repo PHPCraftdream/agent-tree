@@ -224,7 +224,7 @@ export function publishGitChanges(agentsRoot, area, pathPrefix, operation, id, d
       }
       const guard = knowledgeGitDeps.taskCommitGuards(area);
       if (guard) {
-        return { policy, status: 'skipped', reason: 'git publication is skipped by repository guards', committed: [] };
+        return { policy, status: 'skipped', reason: guard.notStarted ? guard.reason : 'git publication is skipped by repository guards', committed: [] };
       }
       const ignored = stageResult(policy, checkIgnored(area, verified));
       if (ignored !== null) return ignored;
