@@ -18,6 +18,13 @@ const DOC_ACTIONS = ['create', 'update', 'none'];
 const INDEX_STATUSES = ['synced', 'unchanged', 'failed'];
 const GIT_STATUSES = ['not_needed', 'skipped', 'deferred', 'committed', 'conflict', 'failed'];
 const GIT_POLICIES = ['current', 'task', 'off'];
+const OPERATION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const MOVE_ACTIONS = ['preview', 'apply', 'resume', 'rollback'];
+const MOVE_STATUSES = ['ready', 'blocked', 'unchanged', 'published', 'partial', 'rolled_back'];
+const MOVE_CHANGE_ACTIONS = ['create', 'update', 'delete'];
+const MOVE_ROLES = ['document', 'link', 'navigation'];
+const MOVE_SEVERITIES = ['error', 'warn', 'info'];
+const MOVE_INDEX_STATUSES = ['synced', 'unchanged', 'skipped', 'failed'];
 
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -129,6 +136,110 @@ function projectGit(stage) {
     status: stage.status,
     reason: stage.reason === null ? null : (safeText(stage.reason) ? stage.reason : null),
     committed: (Array.isArray(stage.committed) ? stage.committed : []).filter((path) => safeRelativePath(path)),
+  };
+}
+
+function moveEndpoint(value) {
+  if (!isPlainObject(value) || !safeArea(value.area) || !safeRelativePath(value.path)) return undefined;
+  return { area: value.area, path: value.path };
+}
+
+function moveChange(change) {
+  if (!isPlainObject(change) || !safeRelativePath(change.path)) return undefined;
+  if (!MOVE_CHANGE_ACTIONS.includes(change.action) || !MOVE_ROLES.includes(change.role)) return undefined;
+  if (!(change.revision === null || (typeof change.revision === 'string' && REVISION.test(change.revision)))) return undefined;
+  return { path: change.path, action: change.action, role: change.role, revision: change.revision };
+}
+
+function moveFinding(finding) {
+  if (!isPlainObject(finding)) return undefined;
+  if (typeof finding.code !== 'string' || !ERROR_CODE.test(finding.code)) return undefined;
+  if (!MOVE_SEVERITIES.includes(finding.severity)) return undefined;
+  if (typeof finding.detail !== 'string' || finding.detail.length === 0 || finding.detail.length > 300) return undefined;
+  if (CONTROL_PATTERN.test(finding.detail)) return undefined;
+  const path = finding.path;
+  if (path !== undefined && !safeRelativePath(path)) return undefined;
+  const area = finding.area;
+  if (area !== undefined && !safeArea(area)) return undefined;
+  const operation = finding.operation;
+  if (operation !== undefined && !(typeof operation === 'string' && OPERATION_UUID.test(operation))) return undefined;
+  return {
+    code: finding.code,
+    severity: finding.severity,
+    detail: finding.detail,
+    ...(path !== undefined ? { path } : {}),
+    ...(area !== undefined ? { area } : {}),
+    ...(operation !== undefined ? { operation } : {}),
+  };
+}
+
+function moveIndex(index) {
+  if (index === null) return null;
+  if (!isPlainObject(index) || !MOVE_INDEX_STATUSES.includes(index.status)) return undefined;
+  return {
+    status: index.status,
+    revision: revisionOrNull(index.revision),
+    snapshotRevision: revisionOrNull(index.snapshotRevision),
+    error: safeError(index.error),
+  };
+}
+
+function moveGit(git) {
+  if (git === null) return null;
+  if (!isPlainObject(git) || !GIT_STATUSES.includes(git.status)) return undefined;
+  const policy = git.policy;
+  if (policy !== null && !GIT_POLICIES.includes(policy)) return undefined;
+  return {
+    policy,
+    status: git.status,
+    reason: git.reason === null ? null : (safeText(git.reason) ? git.reason : null),
+    committed: (Array.isArray(git.committed) ? git.committed : []).filter((path) => safeRelativePath(path)),
+  };
+}
+
+export function projectKnowledgeMoveResult(result) {
+  if (!isPlainObject(result)) return undefined;
+  if (result.version !== 1 || result.operation !== 'move' || !MOVE_ACTIONS.includes(result.action)
+    || !MOVE_STATUSES.includes(result.status)) return undefined;
+  if (typeof result.partial !== 'boolean' || typeof result.planId !== 'string' || !REVISION.test(result.planId)
+    || !docId(result.id)) return undefined;
+  if (!(result.operationId === null || (typeof result.operationId === 'string' && OPERATION_UUID.test(result.operationId)))) return undefined;
+  const from = moveEndpoint(result.from);
+  const to = moveEndpoint(result.to);
+  if (from === undefined || to === undefined) return undefined;
+  if (!Array.isArray(result.changes) || !Array.isArray(result.findings)) return undefined;
+  const changes = [];
+  for (const change of result.changes) {
+    const projected = moveChange(change);
+    if (projected === undefined) return undefined;
+    changes.push(projected);
+  }
+  const findings = [];
+  for (const finding of result.findings) {
+    const projected = moveFinding(finding);
+    if (projected === undefined) return undefined;
+    findings.push(projected);
+  }
+  const index = moveIndex(result.index);
+  if (index === undefined) return undefined;
+  const git = moveGit(result.git);
+  if (git === undefined) return undefined;
+  return {
+    version: 1,
+    operation: 'move',
+    action: result.action,
+    status: result.status,
+    partial: result.partial,
+    operationId: result.operationId,
+    planId: result.planId,
+    id: result.id,
+    from,
+    to,
+    changes,
+    findings,
+    index,
+    git,
+    error: safeError(result.error),
   };
 }
 

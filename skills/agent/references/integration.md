@@ -141,7 +141,9 @@ errors to `correct_request`, otherwise `inspect_state_no_retry`; partial uses
 propagates unchanged. The json-v2 result projection is the pure allowlist of
 [json-output.md](json-output.md#version-selection-and-boundaries).
 
-Ownership and authority for these commands are enforced inside the knowledge
+Ownership and authority for these commands (`knowledge save|link|archive`,
+`knowledge move` and `decision record` — none owner-only) are enforced inside
+the knowledge
 module, not by the shared reach gate. Dispatch resolves the caller once
 (`AGENT_TREE_CALLER` naming an existing passport, else a working directory
 inside an existing cell, else the tree owner) and the shared handler
@@ -155,6 +157,34 @@ different area (`forbidden`), and validates every target path against its
 real discovered area (nested areas are separate) before any write.
 `metadata.owner` never grants scope. A future MCP host would call the same
 handler with its own authenticated caller.
+
+`knowledge move preview|apply|resume|rollback` (#92) moves ONE note document
+between areas under the same trusted context and module-enforced authority:
+the tree owner must name `--area`, a specialist defaults to its own area (and
+may write its own area and descendant areas), and the destination plus every
+incoming-link document area are checked per real discovered area before any
+write. `preview` is read-only (no lock, no `_meta` writes) and returns a plan
+id (sha256 over the plan inputs); `apply` requires the current `--plan` id,
+refuses a stale plan or an unfinished operation, and runs under the shared §8
+publication mutex `_meta/locks/_knowledge-publication.mutex` (the same lock as
+`knowledge save|link|archive` and `decision record`). State lives in the
+private `_meta/knowledge-moves/<operation-id>/` plan record and append-only
+journal; `resume --operation <uuid>` reconciles the journal against disk and
+continues remaining steps; `rollback --operation <uuid>` reverses an
+UNCOMPLETED operation only (a completed move refuses `completed_refused`, and
+any git-committed area refuses `git_committed`). Relative body links and both
+navigation indexes are recomputed; the git stage follows `cell_commits`
+(`off`/`task`/`current`) and never touches §8 pending state. Flags are exactly
+`area, id, to, plan, operation` plus the globals; no `--json` schema 1.
+Text headers are `Knowledge move preview: …`, `Knowledge move: …`,
+`Knowledge move resume: …`, `Knowledge move rollback: …`. Exit 0 for
+`ready`/`unchanged`/`published`/`rolled_back`; a `blocked` preview, a `partial`
+result and refusals exit 1 (`publication_locked` exit 7) with reason codes
+`knowledge_move_preview_blocked`, `knowledge_move_<action>_partial` and
+`knowledge_move_<code>`; the json-v2 result projection is the
+`projectKnowledgeMoveResult` allowlist in
+[json-output.md](json-output.md#version-selection-and-boundaries). Full
+contract: [knowledge-move.md](../../../dev/docs/knowledge/knowledge-move.md).
 
 Commands that print a schema-1 document: `tree`, `subtree`, `specialist search`, `status`, `log`, `cost`, `send`, `up`, `relay`, `delegate task`, `delegate area`, `area list`, `locks list`, `contacts list`, `task list`, `session list`, `runs` (listing), `cost unresolved`, and the `runs wait|result` results. The list commands put their rows under one plural key (`locks`, `contacts`, `briefs`, `sessions`, `runs`, `entries`) next to `scope`; see [json-output.md](json-output.md#list-commands).
 
