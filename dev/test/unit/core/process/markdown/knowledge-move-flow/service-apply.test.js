@@ -15,7 +15,7 @@ import { knowledgeMoveGitDeps } from '../../../../../../../skills/agent-new/asse
 import { readMarkdownSnapshot } from '../../../../../../../skills/agent-new/assets/markdown/snapshot-store.js';
 import {
   ID_A, ID_B, ID_C, ID_D, HEX_A, HEX_B, OP_ID, KnowledgePublicationError,
-  areaDir, docContent, exists, expectMoveError, readFile, tmpRoot,
+  areaDir, docContent, exists, expectMoveError, headEntry, otherBlob, readFile, tmpRoot,
   withDeps, withGitDeps, writeFile,
 } from '../knowledge-move/fixtures.js';
 
@@ -55,9 +55,10 @@ function gitCurrent(root, commitBehavior) {
       taskCommitGuards: () => false,
       repositoryDeps: {
         ...knowledgeMoveGitDeps.repositoryDeps,
-        gitCell: (area, args) => (args[0] === 'check-ignore' ? { status: 1 } : { status: 0 }),
+        gitCell: (area, args) => (args[0] === 'ls-tree' ? headEntry(args) : { status: args[0] === 'check-ignore' ? 1 : 0 }),
         withGitMutex: (fn) => fn(),
       },
+      hashBlob: otherBlob,
       commitSnapshot: (area, message, entries) => { calls.push(area); return commitBehavior(area, entries); },
     },
   };
@@ -147,7 +148,7 @@ test('a move into an area without an index creates the navigation document', (t)
   assert.ok(readFile(root, 'beta/index.md').includes('notes/x.md'));
 });
 
-test('a specialist subtree move records its actor in the stored plan', (t) => {
+test('a specialist cannot move into a child area; the owner performs it', (t) => {
   const root = tmpRoot(t);
   areaDir(root, 'alpha');
   areaDir(root, 'alpha/sub');
@@ -156,13 +157,16 @@ test('a specialist subtree move records its actor in the stored plan', (t) => {
   writeFile(root, 'alpha/notes/y.md', docContent({ id: ID_C, key: 'y', owner: 'alpha', body: '# Y\n\n[x](x.md)\n' }));
   const alpha = { owner: 'alpha', agent: 'alpha' };
   const planId = withDeps({}, () => previewKnowledgeMove(root, alpha, { id: ID_A, to: 'alpha/sub' })).planId;
-  const result = withGitDeps(gitOff(root), () => applyKnowledgeMove(root, alpha, { id: ID_A, to: 'alpha/sub', plan: planId }));
+  expectMoveError(() => withGitDeps(gitOff(root), () =>
+    applyKnowledgeMove(root, alpha, { id: ID_A, to: 'alpha/sub', plan: planId })), 'blockers_present');
+  assert.equal(exists(root, '_meta/knowledge-moves'), false);
+  assert.equal(exists(root, 'alpha/sub/notes/x.md'), false);
+  const ownerPlan = planOf(root, { id: ID_A, area: 'alpha', to: 'alpha/sub' });
+  const result = withGitDeps(gitOff(root), () =>
+    applyKnowledgeMove(root, OWNER, { id: ID_A, area: 'alpha', to: 'alpha/sub', plan: ownerPlan }));
   assert.equal(result.status, 'published');
   assert.ok(exists(root, 'alpha/sub/notes/x.md'));
-  assert.equal(exists(root, 'alpha/notes/x.md'), false);
   assert.ok(readFile(root, 'alpha/notes/y.md').includes('[x](../sub/notes/x.md)'));
-  const record = JSON.parse(readFile(root, `_meta/knowledge-moves/${result.operationId}/plan.json`));
-  assert.equal(record.actor, 'alpha');
 });
 
 test('a same-area apply with the previewed plan is an unchanged no-op', (t) => {
@@ -323,8 +327,8 @@ test('git commits each area under the current policy', (t) => {
   assert.equal(result.git.policy, 'current');
   assert.equal(result.git.status, 'committed');
   assert.equal(result.git.reason, null);
-  assert.ok(result.git.committed.includes('beta/notes/x.md'));
-  assert.ok(result.git.committed.includes('alpha/notes/x.md'));
+  assert.ok(result.git.committed.includes('.agents/beta/notes/x.md'));
+  assert.ok(result.git.committed.includes('.agents/alpha/notes/x.md'));
   assert.deepEqual(git.calls, ['beta', 'alpha', 'gamma']);
   assert.ok(journal(root, result.operationId).some((r) => r.step === 'git' && r.status === 'done' && r.area === 'beta' && r.note === 'committed'));
 });

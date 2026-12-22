@@ -3,16 +3,20 @@
 // a gitignored service directory. All filesystem effects go through
 // `knowledgeMoveDeps` so tests can stub them.
 import { join } from 'node:path';
+import { NAVIGATION_END_MARKER, NAVIGATION_START_MARKER } from '../../knowledge-write/navigation.js';
 import { KnowledgePublicationError } from '../../knowledge-write/publication.js';
+import { rewriteIncomingLinks, rewriteMovedDocumentLinks } from './links.js';
 import {
   KNOWLEDGE_MOVE_VERSION,
   KnowledgeMoveError,
   OPERATION_ID_PATTERN,
   PLAN_ID_PATTERN,
+  areaOfPath,
   isDocumentId,
   isPlainObject,
   knowledgeMoveDeps,
   pathInsideArea,
+  segmentsForPath,
   sha256,
 } from './model.js';
 import { computeMovePlanDigest } from './plan.js';
@@ -21,7 +25,7 @@ const MOVES_DIR = ['_meta', 'knowledge-moves'];
 const PLAN_FILE = 'plan.json';
 const JOURNAL_FILE = 'journal.jsonl';
 const ROW_STATUSES = ['intent', 'done', 'failed'];
-const ROW_KEYS = new Set(['step', 'status', 'path', 'role', 'area', 'note', 'revision']);
+const ROW_KEYS = new Set(['step', 'status', 'path', 'role', 'area', 'note', 'revision', 'omitted']);
 const PLAN_KEYS = new Set([
   'version', 'operation_id', 'plan_id', 'id', 'path_prefix', 'areas', 'actor', 'from', 'to',
   'snapshot_revision', 'findings', 'changes',
@@ -56,6 +60,9 @@ export function readJournal(root, operationId) {
       if (row[key] !== undefined && typeof row[key] !== 'string') {
         throw new KnowledgeMoveError('state_invalid', 'knowledge move journal is invalid');
       }
+    }
+    if (row.omitted !== undefined && !(Array.isArray(row.omitted) && row.omitted.every((path) => typeof path === 'string'))) {
+      throw new KnowledgeMoveError('state_invalid', 'knowledge move journal is invalid');
     }
     rows.push(row);
   }
@@ -92,7 +99,7 @@ function invalid() {
 
 function isPlainPrefix(value) {
   if (typeof value !== 'string' || value.length === 0 || value.includes('\\') || CONTROL_PATTERN.test(value)) return false;
-  if (value.startsWith('/') || value.endsWith('/') || value.startsWith('.')) return false;
+  if (value.startsWith('/') || value.endsWith('/')) return false;
   const segments = value.split('/');
   return segments.every((segment) => segment.length > 0 && segment !== '.' && segment !== '..');
 }
@@ -196,7 +203,101 @@ export function validatePlanRecord(value) {
   return value;
 }
 
-export function readOperation(root, operationId) {
+// charter.md in a sub-directory of notes/ marks another specialist's cell.
+export function insideNestedCell(root, pathPrefix, area, path) {
+  const segments = segmentsForPath(path, pathPrefix);
+  for (let end = area.split('/').length + 2; end < segments.length; end += 1) {
+    const marker = [...segments.slice(0, end), 'charter.md'];
+    if (knowledgeMoveDeps.readTextFile(root, marker, 'nested cell marker') !== null) return true;
+  }
+  return false;
+}
+
+function targetsChanged() {
+  throw new KnowledgeMoveError('state_conflict', 'knowledge move targets no longer match the tree; refusing to continue');
+}
+
+const hasNavigationMarker = (content) => content.includes(NAVIGATION_START_MARKER)
+  || content.includes(NAVIGATION_END_MARKER);
+
+// The authored text before and after the single managed navigation block.
+function splitNavigation(content) {
+  const starts = content.split(NAVIGATION_START_MARKER);
+  const ends = content.split(NAVIGATION_END_MARKER);
+  if (starts.length !== 2 || ends.length !== 2 || starts[0].length > ends[0].length) invalid();
+  return [starts[0], ends[1]];
+}
+
+function keepsAuthoredText(original, content) {
+  const [before, after] = splitNavigation(content);
+  const base = original ?? '';
+  // Without a block yet, the planner appends one, adding a line break if needed.
+  if (!hasNavigationMarker(base)) {
+    return [base, `${base}\n`, `${base}\r\n`].includes(before) && (after === '\n' || after === '\r\n');
+  }
+  const [head, tail] = splitNavigation(base);
+  return before === head && after === tail;
+}
+
+// Note and link contents must be what links.js derives from the stored
+// originals; navigation may differ only inside its managed block.
+function assertPlanContents(record) {
+  const { from, to, changes } = record;
+  const source = changes.find((change) => change.action === 'delete').original;
+  const matches = (change) => {
+    if (change.role === 'navigation') return keepsAuthoredText(change.original, change.content);
+    if (change.action === 'delete') return true;
+    const derived = change.action === 'create'
+      ? rewriteMovedDocumentLinks(source, from.path, to.path)
+      : rewriteIncomingLinks(change.original, change.path, from.path, to.path);
+    return change.content === derived.content;
+  };
+  try {
+    if (!changes.every(matches)) invalid();
+  } catch {
+    invalid(); // includes an original that cannot be parsed
+  }
+}
+
+// A digest-valid record is still untrusted: bound every writable path by the
+// move's own shape and by the tree as it is now, then re-derive the contents.
+export function assertPlanTargets(root, pathPrefix, record) {
+  const { from, to, changes } = record;
+  const notes = `${pathPrefix}/${from.area}/notes/`;
+  if (from.area === to.area || !from.path.startsWith(notes) || !from.path.endsWith('.md')
+    || to.path !== `${pathPrefix}/${to.area}/notes/${from.path.slice(notes.length)}`) invalid();
+  const seen = new Set();
+  const documentActions = [];
+  for (const change of changes) {
+    const { area, path, role, action } = change;
+    if (seen.has(path.toLowerCase())) invalid();
+    seen.add(path.toLowerCase());
+    if (role === 'document') {
+      const end = action === 'create' ? to : from;
+      if (path !== end.path || area !== end.area) invalid();
+      if (action === 'delete' && change.expected_revision !== from.revision) invalid();
+      documentActions.push(action);
+    } else if (role === 'navigation') {
+      if ((area !== from.area && area !== to.area) || path !== `${pathPrefix}/${area}/index.md`) invalid();
+    } else if (path === from.path || path === to.path) invalid();
+  }
+  if (documentActions.sort().join() !== 'create,delete') invalid();
+  const areas = knowledgeMoveDeps.discoverAllowedAreas(root);
+  const documents = new Set(knowledgeMoveDeps.collectMarkdownDocuments(root, areas, { pathPrefix })
+    .map((entry) => entry.path));
+  for (const change of changes) {
+    if (areaOfPath(change.path, pathPrefix, areas) !== change.area) targetsChanged();
+    if (change.role === 'link' && !documents.has(change.path)) targetsChanged();
+  }
+  // One end of the note must still be a portable document; both share the sub-path.
+  if (!documents.has(from.path) && !documents.has(to.path)) targetsChanged();
+  for (const end of [from, to]) {
+    if (insideNestedCell(root, pathPrefix, end.area, end.path)) targetsChanged();
+  }
+  assertPlanContents(record);
+}
+
+export function readOperation(root, operationId, pathPrefix) {
   const stored = knowledgeMoveDeps.readTextFile(root, [...MOVES_DIR, operationId, PLAN_FILE], 'knowledge move plan');
   if (stored === null) throw new KnowledgeMoveError('unknown_operation', 'no knowledge move operation exists for this operation id');
   let parsed;
@@ -206,6 +307,7 @@ export function readOperation(root, operationId) {
     throw new KnowledgeMoveError('state_invalid', 'knowledge move plan is invalid');
   }
   const record = validatePlanRecord(parsed);
+  if (record.operation_id !== operationId || record.path_prefix !== pathPrefix) invalid();
   const rows = readJournal(root, operationId);
   return { record, rows };
 }

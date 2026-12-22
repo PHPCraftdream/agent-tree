@@ -3,8 +3,8 @@
 // effects go through `knowledgeMoveDeps` and the store helpers so tests can
 // stub them; the plan record is the snake_case form validated by store.js.
 import { KnowledgeMoveError, knowledgeMoveDeps, segmentsForPath, stageFailure, canWriteArea } from './model.js';
-import { appendJournal, readOperation, removeTextFile, writePlan } from './store.js';
-import { publishMoveGit } from './git.js';
+import { appendJournal, assertPlanTargets, readOperation, removeTextFile, writePlan } from './store.js';
+import { probeMoveCommits, publishMoveGit, reconstructMoveGit } from './git.js';
 
 function stepFor(change) {
   return change.action === 'delete' ? 'delete' : 'write';
@@ -35,6 +35,36 @@ function gitDoneMap(rows) {
     }
   }
   return done;
+}
+
+// Areas with a commit intent but no settled outcome: the commit may have landed.
+function unsettledGitAreas(rows) {
+  const done = gitDoneMap(rows);
+  const intents = rows.filter((r) => r.step === 'git' && r.status === 'intent' && typeof r.area === 'string');
+  return [...new Set(intents.map((r) => r.area))].filter((area) => !Object.hasOwn(done, area));
+}
+
+// Paths each area's latest commit attempt left out: HEAD already held them.
+function gitOmitted(rows) {
+  const latest = new Map();
+  for (const row of rows) {
+    if (row.step === 'git' && row.status === 'intent') latest.set(row.area, row.omitted ?? []);
+  }
+  return [...latest.values()].flat();
+}
+
+// Equal bytes prove nothing: a file is this operation's write only with a
+// journaled intent, and a stale_write refusal means that write never landed.
+function ownsWrite(rows, change) {
+  const step = stepFor(change);
+  const own = rows.filter((r) => r.step === step && r.path === change.path);
+  const last = own.at(-1);
+  return own.some((r) => r.status !== 'failed') && !(last.status === 'failed' && last.note === 'stale_write');
+}
+
+// Creates missing note sub-directories, refusing symlinks on the way.
+function ensureParents(root, pathPrefix, path) {
+  knowledgeMoveDeps.ensureSafeDirectories(root, segmentsForPath(path, pathPrefix).slice(0, -1), 'knowledge document directory');
 }
 
 function changeRows(record) {
@@ -173,9 +203,10 @@ function executePlan({ root, pathPrefix, record, operationId, rows, pending, act
       if (change.action === 'delete') {
         removeTextFile(root, segmentsForPath(change.path, pathPrefix), change.expected_revision, 'knowledge move source');
       } else {
+        if (change.action === 'create' && change.role === 'document') ensureParents(root, pathPrefix, change.path);
         knowledgeMoveDeps.publishTextFile(root, segmentsForPath(change.path, pathPrefix), change.content, {
           expectedRevision: change.expected_revision,
-          createParent: change.action === 'create' && change.role === 'document',
+          createParent: false,
           what: change.role === 'navigation' ? 'navigation index' : 'knowledge document',
         });
       }
@@ -197,13 +228,22 @@ function executePlan({ root, pathPrefix, record, operationId, rows, pending, act
     }
     append({ step: 'index', status: 'done', note: indexStage.status });
   }
-  const gitStage = publishMoveGit(root, pathPrefix, record, gitDoneMap(rows));
+  const gitStage = publishMoveGit(root, pathPrefix, record, gitDoneMap(rows), {
+    attempted: unsettledGitAreas(rows),
+    omitted: gitOmitted(rows),
+    intent: (area, omitted) => append({ step: 'git', status: 'intent', area, ...(omitted.length > 0 ? { omitted } : {}) }),
+    committed: (area) => append({ step: 'git', status: 'done', area, note: 'committed' }),
+  });
+  // A fresh guard or ignore skip after a commit stays retryable; a policy skip is final.
+  const halted = gitStage.status === 'partial' && gitStage.policy === 'current'
+    && gitStage.areas.some((entry) => entry.outcome === 'skipped');
   for (const { area, outcome } of gitStage.areas) {
-    const done = outcome === 'committed' || outcome === 'skipped' || outcome === 'deferred';
+    if (outcome === 'committed') continue;
+    const done = outcome === 'unchanged' || outcome === 'deferred' || (outcome === 'skipped' && !halted);
     append({ step: 'git', status: done ? 'done' : 'failed', area, note: outcome });
   }
-  if (gitStage.status === 'failed' || gitStage.status === 'conflict') {
-    const failure = { code: gitStage.status, message: gitStage.reason ?? 'git publication failed' };
+  if (halted || gitStage.status === 'failed' || gitStage.status === 'conflict') {
+    const failure = { code: halted ? 'git_partial' : gitStage.status, message: gitStage.reason ?? 'git publication failed' };
     return mutationResult(record, action, operationId, 'partial', true, indexStage, gitPublic(gitStage), failure);
   }
   append({ step: 'complete', status: 'done' });
@@ -234,12 +274,12 @@ export function applyMoveLocked({ root, pathPrefix, caller, request, computePlan
 
 export function resumeMoveLocked({ root, pathPrefix, caller, request }) {
   const operationId = request.operation;
-  const { record, rows } = readOperation(root, operationId);
+  const { record, rows } = readOperation(root, operationId, pathPrefix);
   assertPlanAuthority(caller, record);
   if (hasDoneStep(rows, 'complete')) {
     const note = doneNote(rows, 'index');
     const index = { status: note === 'unchanged' ? 'unchanged' : 'synced', revision: null, snapshotRevision: null, error: null };
-    const gitStage = publishMoveGit(root, pathPrefix, record, gitDoneMap(rows));
+    const gitStage = reconstructMoveGit(pathPrefix, record, gitDoneMap(rows), gitOmitted(rows));
     return mutationResult(record, 'resume', operationId, 'published', false, index, gitPublic(gitStage), null);
   }
   if (hasDoneStep(rows, 'rolled_back')) {
@@ -248,6 +288,7 @@ export function resumeMoveLocked({ root, pathPrefix, caller, request }) {
   if (rows.some((row) => row.step === 'rollback' || row.step === 'rollback_file' || row.step === 'rollback_index')) {
     throw new KnowledgeMoveError('rollback_in_progress', 'a rollback is in progress on this operation; run knowledge move rollback to finish it');
   }
+  assertPlanTargets(root, pathPrefix, record);
   const pending = new Set();
   const confirmations = [];
   for (const change of record.changes) {
@@ -257,7 +298,7 @@ export function resumeMoveLocked({ root, pathPrefix, caller, request }) {
       if (!matchesFinal(change, state)) throw new KnowledgeMoveError('state_conflict', 'knowledge move state changed on disk; refusing to continue');
       continue;
     }
-    if (matchesFinal(change, state)) {
+    if (matchesFinal(change, state) && ownsWrite(rows, change)) {
       confirmations.push({ step, status: 'done', path: change.path, role: change.role, ...revisionField(change) });
       continue;
     }
@@ -270,7 +311,7 @@ export function resumeMoveLocked({ root, pathPrefix, caller, request }) {
 
 export function rollbackMoveLocked({ root, pathPrefix, caller, request }) {
   const operationId = request.operation;
-  const { record, rows } = readOperation(root, operationId);
+  const { record, rows } = readOperation(root, operationId, pathPrefix);
   assertPlanAuthority(caller, record);
   if (hasDoneStep(rows, 'rolled_back')) {
     throw new KnowledgeMoveError('already_resolved', 'the knowledge move operation is already rolled back');
@@ -278,8 +319,13 @@ export function rollbackMoveLocked({ root, pathPrefix, caller, request }) {
   if (hasDoneStep(rows, 'complete')) {
     throw new KnowledgeMoveError('completed_refused', 'a completed knowledge move is not rolled back; the operation is finished');
   }
-  if (Object.values(gitDoneMap(rows)).includes('committed')) {
+  assertPlanTargets(root, pathPrefix, record);
+  const landed = probeMoveCommits(root, record, unsettledGitAreas(rows));
+  if (Object.values(gitDoneMap(rows)).includes('committed') || (landed !== null && landed.length > 0)) {
     throw new KnowledgeMoveError('git_committed', 'the move is already committed to git; rollback would not reverse the commit');
+  }
+  if (landed === null) {
+    throw new KnowledgeMoveError('state_conflict', 'cannot confirm whether the git commit landed; refusing to roll back');
   }
   const states = new Map();
   for (const change of record.changes) {
@@ -289,7 +335,9 @@ export function rollbackMoveLocked({ root, pathPrefix, caller, request }) {
       continue;
     }
     if (matchesInitial(change, state)) { states.set(change.path, 'initial'); continue; }
-    if (!matchesFinal(change, state)) throw new KnowledgeMoveError('state_conflict', 'knowledge move state changed on disk; refusing to roll back');
+    if (!matchesFinal(change, state) || !ownsWrite(rows, change)) {
+      throw new KnowledgeMoveError('state_conflict', 'knowledge move state changed on disk; refusing to roll back');
+    }
     states.set(change.path, 'final');
   }
   if (!rows.some((row) => row.step === 'rollback')) {
@@ -308,6 +356,7 @@ export function rollbackMoveLocked({ root, pathPrefix, caller, request }) {
       if (change.action === 'create') {
         removeTextFile(root, segmentsForPath(change.path, pathPrefix), change.content_hash, 'knowledge move created document');
       } else {
+        if (change.action === 'delete') ensureParents(root, pathPrefix, change.path);
         knowledgeMoveDeps.publishTextFile(root, segmentsForPath(change.path, pathPrefix), change.original, {
           expectedRevision: change.action === 'delete' ? null : change.content_hash,
           createParent: false,

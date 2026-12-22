@@ -248,7 +248,7 @@ test('planKnowledgeMove flags an active operation', () => {
   assert.equal(planStatus(result), 'blocked');
 });
 
-test('planKnowledgeMove forbids out-of-subtree destinations and incoming links for specialists', () => {
+test('planKnowledgeMove forbids child destinations and foreign incoming links for specialists', () => {
   const result = plan({
     context: { owner: 'alpha', agent: 'alpha' },
     areas: ['alpha', 'alpha/sub', 'gamma'],
@@ -256,7 +256,7 @@ test('planKnowledgeMove forbids out-of-subtree destinations and incoming links f
     navFiles: [],
   });
   assert.equal(result.actor, 'alpha');
-  assert.equal(result.findings.some((f) => f.code === 'destination_forbidden'), false);
+  assert.equal(result.findings.find((f) => f.code === 'destination_forbidden').area, 'alpha/sub');
   const forbidden = result.findings.find((f) => f.code === 'incoming_link_forbidden');
   assert.ok(forbidden);
   assert.equal(forbidden.severity, 'error');
@@ -424,7 +424,7 @@ test('model helpers normalize options and requests', () => {
   assert.equal(areaOfPath(`${PREFIX}/other/x.md`, PREFIX, ['alpha']), null);
   assert.equal(canWriteArea({ agent: null }, 'gamma'), true);
   assert.equal(canWriteArea({ agent: 'alpha' }, 'alpha'), true);
-  assert.equal(canWriteArea({ agent: 'alpha' }, 'alpha/sub'), true);
+  assert.equal(canWriteArea({ agent: 'alpha' }, 'alpha/sub'), false);
   assert.equal(canWriteArea({ agent: 'alpha' }, 'gamma'), false);
   assert.equal(pathInsideArea(`${PREFIX}/alpha/notes/x.md`, PREFIX, 'alpha'), true);
   assert.equal(pathInsideArea(42, PREFIX, 'alpha'), false);

@@ -38,7 +38,8 @@ function buildTree(t) {
 function gitOff(root) {
   return {
     boundAgentsRoot: root, samePath: (a, b) => a === b, cellCommitsMode: () => 'off',
-    taskCommitGuards: () => false, repositoryDeps: { ...knowledgeMoveGitDeps.repositoryDeps }, withGitMutex: (fn) => fn(),
+    taskCommitGuards: () => false,
+    repositoryDeps: { ...knowledgeMoveGitDeps.repositoryDeps, gitCell: () => ({ status: 0, stdout: '' }) },
   };
 }
 

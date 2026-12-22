@@ -67,6 +67,10 @@ export function docContent({
   return serializeMetadataBlock(metadata, eol ? { eol } : {}) + body;
 }
 
+// Fake `git ls-tree` answer: HEAD holds the probed path with an unrelated blob.
+export const headEntry = (args) => ({ status: 0, stdout: `100644 blob ${'0'.repeat(40)}\t${args.at(-1)}\n` });
+export const otherBlob = () => 'f'.repeat(40);
+
 export function withDeps(overrides, fn) {
   const saved = { ...knowledgeMoveDeps };
   Object.assign(knowledgeMoveDeps, overrides);

@@ -24,7 +24,7 @@ import {
   segmentsForPath,
 } from './model.js';
 import { planKnowledgeMove, planStatus, resolveMoveTarget } from './plan.js';
-import { findActiveOperation } from './store.js';
+import { findActiveOperation, insideNestedCell } from './store.js';
 import { applyMoveLocked, resumeMoveLocked, rollbackMoveLocked } from './lifecycle.js';
 
 export { KNOWLEDGE_MOVE_VERSION, KnowledgeMoveError };
@@ -84,7 +84,8 @@ function computeMovePlan(root, pathPrefix, caller, request) {
   let destinationPresent = false;
   if (target.to.path !== target.from.path) {
     try {
-      destinationPresent = knowledgeMoveDeps.readTextFile(root, segmentsForPath(target.to.path, pathPrefix), 'knowledge move destination') !== null;
+      destinationPresent = knowledgeMoveDeps.readTextFile(root, segmentsForPath(target.to.path, pathPrefix), 'knowledge move destination') !== null
+        || insideNestedCell(root, pathPrefix, request.to, target.to.path);
     } catch {
       destinationPresent = true;
     }

@@ -25,6 +25,7 @@ const MOVE_CHANGE_ACTIONS = ['create', 'update', 'delete'];
 const MOVE_ROLES = ['document', 'link', 'navigation'];
 const MOVE_SEVERITIES = ['error', 'warn', 'info'];
 const MOVE_INDEX_STATUSES = ['synced', 'unchanged', 'skipped', 'failed'];
+const MOVE_GIT_STATUSES = [...GIT_STATUSES, 'partial'];
 
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -186,7 +187,7 @@ function moveIndex(index) {
 
 function moveGit(git) {
   if (git === null) return null;
-  if (!isPlainObject(git) || !GIT_STATUSES.includes(git.status)) return undefined;
+  if (!isPlainObject(git) || !MOVE_GIT_STATUSES.includes(git.status)) return undefined;
   const policy = git.policy;
   if (policy !== null && !GIT_POLICIES.includes(policy)) return undefined;
   return {

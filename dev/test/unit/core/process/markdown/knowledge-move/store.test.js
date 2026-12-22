@@ -91,17 +91,17 @@ test('writePlan stores the plan record and readOperation returns it with an empt
   const record = validRecord();
   writePlan(root, OP_ID, record);
   assert.equal(exists(root, `_meta/knowledge-moves/${OP_ID}/plan.json`), true);
-  const { record: read, rows } = readOperation(root, OP_ID);
+  const { record: read, rows } = readOperation(root, OP_ID, PREFIX);
   assert.deepEqual(read, record);
   assert.deepEqual(rows, []);
 });
 
 test('readOperation reports unknown operations and corrupt plan files', (t) => {
   const root = tmpRoot(t);
-  expectMoveError(() => readOperation(root, OP_ID), 'unknown_operation');
+  expectMoveError(() => readOperation(root, OP_ID, PREFIX), 'unknown_operation');
   moveDir(root);
   writeFile(root, `_meta/knowledge-moves/${OP_ID}/plan.json`, '{not json');
-  expectMoveError(() => readOperation(root, OP_ID), 'state_invalid');
+  expectMoveError(() => readOperation(root, OP_ID, PREFIX), 'state_invalid');
 });
 
 test('validatePlanRecord accepts a fully populated valid record', () => {

@@ -122,7 +122,8 @@ test('specialist previews its own area by default and with an explicit area', (t
   areaDir(root, 'alpha/sub');
   writeFile(root, 'alpha/notes/x.md', docContent({ id: ID_A, key: 'x', owner: 'alpha', body: '# X\n' }));
   const implicit = preview(root, ALPHA, { id: ID_A, to: 'alpha/sub' });
-  assert.equal(implicit.status, 'ready');
+  assert.equal(implicit.status, 'blocked', 'a child area is not the specialist own area');
+  assert.ok(hasCode(implicit.findings, 'destination_forbidden'));
   assert.deepEqual(implicit.from, { area: 'alpha', path: '.agents/alpha/notes/x.md' });
   const explicit = preview(root, ALPHA, { id: ID_A, area: 'alpha', to: 'alpha/sub' });
   assert.equal(explicit.planId, implicit.planId);

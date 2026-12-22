@@ -8,12 +8,13 @@ import assert from 'node:assert/strict';
 
 import { Buffer } from 'node:buffer';
 
-import { publishMoveGit } from '../../../../../../../skills/agent-new/assets/lib/coordination/meta/knowledge-command/knowledge-move/git.js';
+import { publishMoveGit, reconstructMoveGit } from '../../../../../../../skills/agent-new/assets/lib/coordination/meta/knowledge-command/knowledge-move/git.js';
 import {
-  expectMoveError, ID_A, sha, tmpRoot, withGitDeps, writeFile,
+  expectMoveError, headEntry, ID_A, OP_ID, otherBlob, sha, tmpRoot, withGitDeps, writeFile,
 } from './fixtures.js';
 
 const OFF_REASON = 'cell_commits=off';
+const PARTIAL_REASON = 'some areas were left uncommitted';
 const TASK_REASON = 'cell_commits=task: knowledge move leaves files uncommitted for task close or manual commit';
 const UNBOUND_REASON = 'agents root is not the bound project tree; git publication refused';
 const GUARD_REASON = 'git publication is skipped by repository guards';
@@ -35,7 +36,7 @@ function change(path, area, action, contentHash) {
 }
 
 function record(id, changes) {
-  return { id, changes };
+  return { id, operation_id: OP_ID, changes };
 }
 
 function standardChanges() {
@@ -64,8 +65,10 @@ function run(t, overrides, fn) {
     cellCommitsMode: () => 'current',
     taskCommitGuards: () => null,
     commitSnapshot: () => ({ result: 'committed' }),
+    hashBlob: otherBlob,
     repositoryDeps: {
-      gitCell: (area, args) => ({ status: args[0] === 'check-ignore' ? 1 : 0, stdout: '', stderr: '' }),
+      gitCell: (area, args) => (args[0] === 'ls-tree' ? headEntry(args)
+        : { status: args[0] === 'check-ignore' ? 1 : 0, stdout: '', stderr: '' }),
       withGitMutex: (task) => task(),
       ...repoOverrides,
     },
@@ -114,7 +117,7 @@ test('publishMoveGit commits verified changes across areas in order', (t) => {
       areas: [{ area: 'alpha', outcome: 'committed' }, { area: 'beta', outcome: 'committed' }],
     });
     assert.equal(calls.length, 2);
-    assert.equal(calls[0].message, `knowledge move: ${ID_A}`);
+    assert.equal(calls[0].message, `knowledge move: ${ID_A} (operation ${OP_ID}, area alpha)`);
     assert.deepEqual(calls[0].options, { fnName: 'publishMoveGit' });
     assert.deepEqual(
       calls[0].entries.map((entry) => entry.path),
@@ -144,7 +147,7 @@ test('publishMoveGit reconstructs fully handled operations without new commits',
       policy: 'off', status: 'skipped', reason: OFF_REASON, committed: [], areas: [],
     });
     assert.deepEqual(publishMoveGit(root, '.agents', rec, { alpha: 'committed', beta: 'deferred' }), {
-      policy: 'current', status: 'committed', reason: null,
+      policy: 'current', status: 'partial', reason: PARTIAL_REASON,
       committed: ['.agents/alpha/notes/y.md', '.agents/alpha/index.md', '.agents/alpha/notes/x.md'],
       areas: [],
     });
@@ -170,8 +173,8 @@ test('publishMoveGit skips or defers remaining areas under non-current commit po
       areas: [{ area: 'alpha', outcome: 'skipped' }, { area: 'beta', outcome: 'skipped' }],
     });
     const mixed = publishMoveGit(root, '.agents', record(ID_A, standardChanges()), { alpha: 'committed' });
-    assert.equal(mixed.status, 'committed');
-    assert.equal(mixed.reason, null);
+    assert.equal(mixed.status, 'partial');
+    assert.equal(mixed.reason, OFF_REASON);
     assert.deepEqual(mixed.committed, ['.agents/alpha/notes/y.md', '.agents/alpha/index.md', '.agents/alpha/notes/x.md']);
     assert.deepEqual(mixed.areas, [{ area: 'beta', outcome: 'skipped' }]);
   });
@@ -181,8 +184,8 @@ test('publishMoveGit skips or defers remaining areas under non-current commit po
       areas: [{ area: 'alpha', outcome: 'deferred' }, { area: 'beta', outcome: 'deferred' }],
     });
     const mixed = publishMoveGit(root, '.agents', record(ID_A, standardChanges()), { alpha: 'committed' });
-    assert.equal(mixed.status, 'committed');
-    assert.equal(mixed.reason, null);
+    assert.equal(mixed.status, 'partial');
+    assert.equal(mixed.reason, TASK_REASON);
     assert.deepEqual(mixed.areas, [{ area: 'beta', outcome: 'deferred' }]);
   });
 });
@@ -222,7 +225,7 @@ test('publishMoveGit skips the rest when repository guards trigger', (t) => {
     writeStandardFiles(root);
     const result = publishMoveGit(root, '.agents', record(ID_A, standardChanges()), {});
     assert.deepEqual(result, {
-      policy: 'current', status: 'committed', reason: null,
+      policy: 'current', status: 'partial', reason: GUARD_REASON,
       committed: ['.agents/alpha/notes/y.md', '.agents/alpha/index.md', '.agents/alpha/notes/x.md'],
       areas: [{ area: 'alpha', outcome: 'committed' }, { area: 'beta', outcome: 'skipped' }],
     });
@@ -358,5 +361,84 @@ test('publishMoveGit passes git plumbing the literal cell paths', (t) => {
     assert.ok(seen.some((args) => args[0] === 'alpha' && args[1] === 'check-ignore' && args[4] === 'notes/y.md'));
     assert.ok(seen.some((args) => args[0] === 'alpha' && args[1] === 'diff' && args[5] === ':(literal)notes/y.md'));
     assert.ok(seen.some((args) => args[0] === 'beta' && args[1] === 'check-ignore' && args[4] === 'notes/x.md'));
+  });
+});
+
+// HEAD without the draft source: `absent` names the areas where it is missing.
+function withoutDraft(absent, seen = []) {
+  return {
+    repositoryDeps: {
+      gitCell: (area, args) => {
+        seen.push([area, ...args]);
+        if (args[0] === 'ls-tree') {
+          return args.at(-1) === 'notes/x.md' && absent.includes(area) ? { status: 0, stdout: '' } : headEntry(args);
+        }
+        return { status: args[0] === 'check-ignore' ? 1 : 0, stdout: '' };
+      },
+      withGitMutex: (task) => task(),
+    },
+  };
+}
+
+const DRAFT_REMOVAL = change('.agents/alpha/notes/x.md', 'alpha', 'delete', null);
+const DRAFT_CREATE = change('.agents/beta/notes/x.md', 'beta', 'create', sha(NEW_CONTENT));
+
+test('an area with nothing to commit is settled without a commit and never counts as partial', (t) => {
+  run(t, {}, (root) => {
+    writeStandardFiles(root);
+    const commits = [];
+    const deps = { ...withoutDraft(['alpha']), commitSnapshot: (area) => { commits.push(area); return { result: 'committed' }; } };
+    const rec = record(ID_A, [DRAFT_CREATE, DRAFT_REMOVAL]);
+    const result = withGitDeps(deps, () => publishMoveGit(root, '.agents', rec, {}));
+    assert.deepEqual(commits, ['beta']);
+    assert.equal(result.status, 'committed');
+    assert.deepEqual(result.committed, ['.agents/beta/notes/x.md']);
+    assert.deepEqual(result.areas, [{ area: 'alpha', outcome: 'unchanged' }, { area: 'beta', outcome: 'committed' }]);
+    const guarded = withGitDeps({ ...deps, taskCommitGuards: () => 'guard' }, () => publishMoveGit(root, '.agents', rec, {}));
+    assert.equal(guarded.status, 'skipped', 'the idle area is not what the guard left out');
+    const alone = withGitDeps(deps, () => publishMoveGit(root, '.agents', record(ID_A, [DRAFT_REMOVAL]), {}));
+    assert.deepEqual(alone, {
+      policy: 'current', status: 'not_needed', reason: null, committed: [], areas: [{ area: 'alpha', outcome: 'unchanged' }],
+    });
+    assert.equal(reconstructMoveGit('.agents', rec, { alpha: 'unchanged', beta: 'committed' }).status, 'committed');
+    assert.equal(reconstructMoveGit('.agents', rec, { alpha: 'unchanged', beta: 'unchanged' }).status, 'not_needed');
+    assert.equal(reconstructMoveGit('.agents', rec, { alpha: 'unchanged', beta: 'skipped' }).status, 'skipped');
+  });
+});
+
+test('a mixed area commits only the paths that differ from HEAD', (t) => {
+  run(t, {}, (root) => {
+    writeStandardFiles(root);
+    const entries = [];
+    const seen = [];
+    const intents = [];
+    const deps = {
+      ...withoutDraft(['alpha'], seen),
+      commitSnapshot: (area, message, list) => { entries.push(list.map((entry) => entry.path)); return { result: 'committed' }; },
+    };
+    const rec = record(ID_A, standardChanges().slice(0, 3));
+    const ledger = { attempted: [], omitted: [], intent: (area, omitted) => intents.push(omitted), committed: () => {} };
+    const result = withGitDeps(deps, () => publishMoveGit(root, '.agents', rec, {}, ledger));
+    const published = ['.agents/alpha/notes/y.md', '.agents/alpha/index.md'];
+    assert.deepEqual(entries, [['notes/y.md', 'index.md']]);
+    assert.deepEqual(intents, [['.agents/alpha/notes/x.md']]);
+    assert.deepEqual(result.committed, published);
+    assert.equal(seen.some((args) => args[1] === 'check-ignore' && args.at(-1) === 'notes/x.md'), false);
+    assert.deepEqual(reconstructMoveGit('.agents', rec, { alpha: 'committed' }, intents[0]).committed, published);
+  });
+});
+
+test('a write HEAD already holds is left out, a staged never-committed removal still conflicts', (t) => {
+  run(t, {}, (root) => {
+    writeStandardFiles(root);
+    const same = withGitDeps({ hashBlob: () => '0'.repeat(40) }, () =>
+      publishMoveGit(root, '.agents', record(ID_A, [DRAFT_CREATE]), {}));
+    assert.equal(same.status, 'not_needed');
+    const staged = withoutDraft(['alpha']);
+    const probe = staged.repositoryDeps.gitCell;
+    staged.repositoryDeps.gitCell = (area, args) => (args[0] === 'diff' ? { status: 1 } : probe(area, args));
+    const result = withGitDeps(staged, () => publishMoveGit(root, '.agents', record(ID_A, [DRAFT_REMOVAL]), {}));
+    assert.equal(result.status, 'conflict');
+    assert.equal(result.reason, STAGED_REASON);
   });
 });

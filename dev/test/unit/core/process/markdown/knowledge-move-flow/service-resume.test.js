@@ -14,7 +14,7 @@ import { knowledgeMoveGitDeps as gitSeam } from '../../../../../../../skills/age
 import { readMarkdownSnapshot } from '../../../../../../../skills/agent-new/assets/markdown/snapshot-store.js';
 import {
   ID_A, ID_B, ID_C, ID_D, KnowledgePublicationError,
-  areaDir, docContent, expectMoveError, readFile, tmpRoot, withDeps,
+  areaDir, docContent, expectMoveError, headEntry, otherBlob, readFile, tmpRoot, withDeps,
   withGitDeps, writeFile,
 } from '../knowledge-move/fixtures.js';
 
@@ -38,7 +38,8 @@ function buildTree(t) {
 function gitOff(root) {
   return {
     boundAgentsRoot: root, samePath: (a, b) => a === b, cellCommitsMode: () => 'off',
-    taskCommitGuards: () => false, repositoryDeps: { ...knowledgeMoveGitDeps.repositoryDeps }, withGitMutex: (fn) => fn(),
+    taskCommitGuards: () => false,
+    repositoryDeps: { ...gitSeam.repositoryDeps, gitCell: () => ({ status: 0, stdout: '' }) },
   };
 }
 
@@ -51,10 +52,11 @@ function gitCurrent(root, commitBehavior) {
       taskCommitGuards: () => false,
       repositoryDeps: {
         ...gitSeam.repositoryDeps,
-        gitCell: (area, args) => (args[0] === 'check-ignore' ? { status: 1 } : { status: 0 }),
+        gitCell: (area, args) => (args[0] === 'ls-tree' ? headEntry(args) : { status: args[0] === 'check-ignore' ? 1 : 0 }),
         withGitMutex: (fn) => fn(),
       },
-      commitSnapshot: (area, message, entries) => { calls.push(area); return commitBehavior(area); },
+      hashBlob: otherBlob,
+      commitSnapshot: (area) => { calls.push(area); return commitBehavior(area); },
     },
   };
 }
@@ -133,7 +135,7 @@ test('resume finishes only the remaining git areas and reports both commits', (t
   assert.equal(result.status, 'published');
   assert.equal(result.git.status, 'committed');
   assert.deepEqual(second.calls, ['alpha', 'gamma'], 'only the remaining areas are committed');
-  for (const path of ['beta/notes/x.md', 'alpha/notes/y.md', 'alpha/notes/x.md']) {
+  for (const path of ['.agents/beta/notes/x.md', '.agents/alpha/notes/y.md', '.agents/alpha/notes/x.md']) {
     assert.ok(result.git.committed.includes(path), `committed must include ${path}`);
   }
   assert.ok(journal(root, partial.operationId).some((r) => r.step === 'complete' && r.status === 'done'));
@@ -178,7 +180,7 @@ test('resume of a completed committed operation reconstructs the git stage', (t)
   assert.equal(applied.git.status, 'committed');
   const result = withGitDeps(git.deps, () => resumeKnowledgeMove(root, OWNER, { operation: applied.operationId }));
   assert.equal(result.git.status, 'committed');
-  assert.ok(result.git.committed.includes('beta/notes/x.md'));
+  assert.ok(result.git.committed.includes('.agents/beta/notes/x.md'));
 });
 
 test('resume refuses rolled back, rolling back and foreign operations', (t) => {

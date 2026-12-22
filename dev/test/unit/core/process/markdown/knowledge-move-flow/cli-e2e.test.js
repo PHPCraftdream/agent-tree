@@ -1,11 +1,11 @@
 // Real-process e2e regression for the §9 knowledge move CLI (#92):
 // `knowledge move preview|apply|resume|rollback` over the real publication
-// service, in a format-7 tree with cell_commits=off so Git publication is
-// skipped and no git repository is needed. The engine is copied from the
-// skill assets into a temporary tree and every run is a fresh child process.
-// Covers json-v2 + text envelopes, disk-level link/index rewrites, resume,
-// completed-operation rollback refusal, stale plans, specialist blockers and
-// privacy (no absolute paths, no document bodies on stdout).
+// service, in a format-7 tree (cell_commits=off except the real-git case). The
+// engine is copied from the skill assets into a temporary tree and every run is
+// a fresh child process. Covers json-v2 + text envelopes, disk-level link/index
+// rewrites, resume, completed-operation rollback refusal, stale plans,
+// specialist blockers, privacy (no absolute paths, no document bodies on
+// stdout) and commits in a real repository.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -47,13 +47,13 @@ function clean(base) {
   }
 }
 
-function setup(prefix) {
+function setup(prefix, cellCommits = 'off') {
   const base = mkdtempSync(join(tmpdir(), prefix));
   const project = join(base, 'project'), agents = join(project, '.agents'), engine = join(base, 'engine');
   mkdirSync(project, { recursive: true });
   mkdirSync(agents, { recursive: true });
   cpSync(assets, engine, { recursive: true });
-  writeKtavTreeConfig(agents, { portable: { cell_commits: 'off' } });
+  writeKtavTreeConfig(agents, { portable: { cell_commits: cellCommits } });
   const run = (args, { env = {}, input = '' } = {}) => {
     const out = spawnSync(process.execPath, [join(engine, 'agent-tree.js'), ...args, '--cwd', project],
       { cwd: project, input, encoding: 'utf8', windowsHide: true, env: { ...process.env, ...env } });
@@ -276,4 +276,53 @@ test('specialist blockers, authority refusal, owner destination conflict and usa
   assert.equal(missingTo.status, 1);
   assert.ok(missingTo.stderr.startsWith(
     'Knowledge move refused (invalid_request): --to is required for this operation'), missingTo.stderr);
+});
+
+test('knowledge move under real git commits only what differs from HEAD', (t) => {
+  const { base, project, agents, run } = setup('agent-tree-kmove-git-', 'current');
+  t.after(() => clean(base));
+  const env = {
+    GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: join(base, 'gitconfig'),
+    GIT_AUTHOR_NAME: 'move-test', GIT_AUTHOR_EMAIL: 'move-test@example.invalid',
+    GIT_COMMITTER_NAME: 'move-test', GIT_COMMITTER_EMAIL: 'move-test@example.invalid',
+  };
+  const git = (...args) => {
+    const out = spawnSync('git', args, { cwd: project, encoding: 'utf8', windowsHide: true, env: { ...process.env, ...env } });
+    assert.equal(out.status, 0, `git ${args.join(' ')}: ${out.stderr}`);
+    return out.stdout.split('\n').filter(Boolean);
+  };
+  const region = `${NAVIGATION_START_MARKER}\n${NAVIGATION_END_MARKER}\n`;
+  writeFile(agents, 'lone/notes/x.md', docContent({ id: ID_A, key: 'x', body: '# X\n' }));
+  writeFile(agents, 'lab/notes/y.md', docContent({ id: ID_C, key: 'y', body: '# Y\n' }));
+  writeFile(agents, 'lab/notes/draft.md', docContent({ id: ID_W, key: 'draft', body: '# Draft\n' }));
+  writeFile(agents, 'lab/index.md', `# Lab\n\n${region}`);
+  writeFile(agents, 'team/index.md', `# Team\n\n${region}`);
+  git('init', '-q');
+  git('config', 'core.autocrlf', 'false');
+  git('add', '.agents/lab/index.md', '.agents/lab/notes/y.md', '.agents/team/index.md');
+  git('commit', '-q', '-m', 'init');
+  const move = (id, from) => {
+    const flags = ['--id', id, '--to', 'team', '--area', from, '--output-format', 'json-v2'];
+    const preview = run(['knowledge', 'move', 'preview', ...flags], { env });
+    const { planId } = JSON.parse(preview.stdout.trim()).result;
+    const applied = run(['knowledge', 'move', 'apply', ...flags, '--plan', planId], { env });
+    assert.equal(applied.status, 0, `${applied.stdout}\n${applied.stderr}`);
+    return JSON.parse(applied.stdout.trim()).result;
+  };
+
+  // The only change of `lone` removes a note that was never committed.
+  const lone = move(ID_A, 'lone');
+  assert.equal(lone.status, 'published');
+  assert.equal(lone.git.status, 'committed');
+  assert.deepEqual([...lone.git.committed].sort(), ['.agents/team/index.md', '.agents/team/notes/x.md']);
+  assert.equal(git('log', '--format=%s').length, 2, 'no commit for the area with nothing to commit');
+
+  // `lab` mixes a tracked index with a never-committed source.
+  const lab = move(ID_W, 'lab');
+  assert.equal(lab.status, 'published');
+  assert.equal(lab.git.status, 'committed');
+  assert.deepEqual([...lab.git.committed].sort(),
+    ['.agents/lab/index.md', '.agents/team/index.md', '.agents/team/notes/draft.md']);
+  assert.equal(git('log', '--format=%s').length, 4);
+  assert.deepEqual(git('status', '--porcelain', '--', '.agents/lab', '.agents/team'), []);
 });

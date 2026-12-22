@@ -161,9 +161,9 @@ handler with its own authenticated caller.
 `knowledge move preview|apply|resume|rollback` (#92) moves ONE note document
 between areas under the same trusted context and module-enforced authority:
 the tree owner must name `--area`, a specialist defaults to its own area (and
-may write its own area and descendant areas), and the destination plus every
-incoming-link document area are checked per real discovered area before any
-write. `preview` is read-only (no lock, no `_meta` writes) and returns a plan
+may write only that area, so a move between areas is the owner's), and the
+destination plus every incoming-link document area are checked per real
+discovered area before any write. `preview` is read-only (no lock, no `_meta` writes) and returns a plan
 id (sha256 over the plan inputs); `apply` requires the current `--plan` id,
 refuses a stale plan or an unfinished operation, and runs under the shared §8
 publication mutex `_meta/locks/_knowledge-publication.mutex` (the same lock as

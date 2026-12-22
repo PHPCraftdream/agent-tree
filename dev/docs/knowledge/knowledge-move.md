@@ -68,11 +68,43 @@ tree owner → `{ owner: 'owner' }`, specialist → `{ owner: agent, agent }`
   name `--area`; a specialist defaults to its own address and naming another
   area refuses `forbidden`.
 - Write authority is checked per real discovered area (`canWriteArea`): the
-  tree owner may write any area; a specialist its own area and its descendant
-  areas (`area === agent` or `area.startsWith(agent + '/')`).
+  tree owner may write any area; a specialist only its own area, never a
+  descendant. Per §8 a move between areas is therefore performed by the owner:
+  a specialist preview of one is `blocked`.
 - The destination area and every incoming-link document area are checked before
-  any write (blockers, below); `resume`/`rollback` check the caller
-  (`assertPlanAuthority`) against every area the stored operation touches.
+  any write (blockers, below) — a link the caller may not edit is an obstacle,
+  never skipped. `resume`/`rollback` check the caller (`assertPlanAuthority`)
+  against every area the stored operation touches.
+
+## Stored state is untrusted
+
+The plan digest detects damage, not intent: anyone who can edit `plan.json` can
+recompute it. `resume`/`rollback` therefore verify, before any write:
+
+- the record's `operation_id` equals the requested one and its `path_prefix`
+  equals the current one (`state_invalid`);
+- change paths are unique (case-insensitively); document create/delete are
+  exactly `to.path`/`from.path`, both under `notes/` with the same sub-path, in
+  different areas; navigation is only `index.md` of the source or destination
+  area (`state_invalid`);
+- against the tree as it is now (`assertPlanTargets`): each path's real
+  discovered area is the recorded one; link updates touch only portable memory
+  documents (never private entries or nested cells); at least one end of the
+  note is such a document and neither end lies inside a nested cell
+  (`state_conflict`);
+- the moved note and every link update equal what `links.js` derives from the
+  recorded `original`; navigation equals its `original` outside the managed block
+  (a block appended or created adds nothing but the block and its line break)
+  (`state_invalid`).
+
+What this cannot verify: the lines *inside* a navigation block (and the block
+`rollback` restores from `original`) are taken from the record; so is the
+`original` itself, which is bound only through the hashes of the files on disk —
+two originals that derive the same bytes (different spellings of one link) are
+indistinguishable.
+
+A completed or rolled-back operation is only reported, so these checks do not
+apply to it.
 
 ## Plan, findings and plan id
 
@@ -86,7 +118,7 @@ tuples) — see `computeMovePlanDigest` in `plan.js`. Status is `ready`,
 
 | Finding | Severity | Meaning |
 | --- | --- | --- |
-| `destination_conflict` | error | destination path occupied, or the destination probe failed unsafely |
+| `destination_conflict` | error | destination path occupied or inside a nested cell, or the destination probe failed unsafely |
 | `destination_forbidden` | error | caller not authorized for the destination area |
 | `incoming_link_forbidden` | error | an incoming-link document sits in an area the caller cannot edit |
 | `link_destination_unsupported` | error | percent-encoded or unrenderable relative destination in the moved note |
@@ -134,30 +166,43 @@ snapshots; re-validated with a digest recheck on every read) and an append-only
 incoming-link documents (sorted by path), update/create navigation indexes
 (sorted by path), delete the source note, sync the derived snapshot (CAS on the
 snapshot revision bound at sync time), publish git per area, then `complete`.
+Missing sub-directories of a nested note (`notes/a/b.md`) are created after the
+write intent, one level at a time, refusing symlinks; `rollback` recreates the
+source ones the same way.
 
 Journal rows are `{ step, status: 'intent'|'done'|'failed', path?, role?,
-area?, note?, revision? }` with steps `begin`, `write`, `delete`, `index`,
-`git` (per area: `committed`/`skipped`/`deferred`/`conflict`/`failed`),
+area?, note?, revision?, omitted? }` with steps `begin`, `write`, `delete`,
+`index`, `git` (per area: an `intent` before the commit, then a
+`committed`/`unchanged`/`skipped`/`deferred`/`conflict`/`failed` outcome),
 `complete`, and the rollback steps `rollback`, `rollback_file`,
 `rollback_index`, `rolled_back`.
 
 ## Resume
 
 `knowledge move resume --operation <uuid>`: a completed operation returns
-`published` with index/git reconstructed from the journal (no writes); a rolled
-back operation refuses `already_resolved`; a rollback in progress refuses
-`rollback_in_progress`. Before any write it reconciles every change against the
-journal and disk: a `done` row must match the final content, intent-only landed
-content is confirmed, pre-state is pending, anything else refuses
-`state_conflict`; then it continues the remaining steps. A `partial` result
-leaves the operation incomplete for another resume or a rollback.
+`published` with index/git reconstructed from the journal (no writes and no git
+publication); a rolled back operation refuses `already_resolved`; a rollback in
+progress refuses `rollback_in_progress`. Before any write it reconciles every
+change against the journal and disk: a `done` row must match the final content,
+final content with an `intent` row is confirmed, pre-state is pending, anything
+else refuses `state_conflict`; then it continues the remaining steps. A
+`partial` result leaves the operation incomplete for another resume or a
+rollback.
+
+Ownership: equal bytes prove nothing. A file in the final state counts as this
+operation's work only when the journal holds an intent to write that path, and
+a later `stale_write` failure (the write provably did not land) cancels it.
+This applies to `resume` and `rollback`, so a rollback never removes or reverts
+a foreign file that happens to match the plan.
 
 ## Rollback
 
 `knowledge move rollback --operation <uuid>` reverses an UNCOMPLETED operation
 only: completed refuses `completed_refused`, already rolled back refuses
-`already_resolved`, and any git-committed area row refuses `git_committed`. All
-changes are verified before the first write (state `initial` journals
+`already_resolved`, and any git-committed area refuses `git_committed` —
+including a commit that landed without its journal row; when that cannot be
+determined the rollback refuses `state_conflict`. All changes are verified
+before the first write (state `initial` journals
 `rollback_file done note 'not_landed'`; state `final` is reversed; anything
 else refuses `state_conflict`). Reversal walks the plan in reverse order — the
 created note is removed with a hash CAS, updated documents are restored to
@@ -176,8 +221,34 @@ repository guards, per-file `git check-ignore -q` and
 `git diff --cached --quiet -- :(literal)<cellPath>` (foreign staged changes on
 our paths → `conflict`), and verifies disk SHA-256 hashes against the plan
 before committing — never `git add`. §8 publication pending state is left
-untouched; a pending or failed git stage keeps the operation incomplete for
+untouched; a failed or conflicting git stage keeps the operation incomplete for
 resume.
+
+Each area is journaled on its own: `git intent` before the commit, `git done`
+right after it. The commit message is unique per operation and area
+(`knowledge move: <doc-id> (operation <uuid>, area <area>)`), so an intent
+without `done` is resolved by `git log --all --fixed-strings --grep=<message>`:
+found — the area is journaled committed and not committed again; not found —
+it is published normally; git cannot answer (or the root is not bound) —
+`resume` returns a failed git stage and `rollback` refuses. A commit reachable
+from no ref is not found. After an interruption between the ref update and the
+index install, the git index and a stale `index.lock` may need the manual
+alignment git itself asks for.
+
+Under `current`, before any commit each path is compared with `HEAD`
+(`git ls-tree`, `git hash-object`) and the index: a removal `HEAD` does not
+hold, or a write `HEAD` already holds, with nothing staged, is left out of the
+commit and of `committed` (the paths are recorded as `omitted` on the intent
+row, so a later `resume` reports the same list). An area with nothing left is
+journaled `unchanged`: it needs no commit, is not published and does not make
+the stage `partial`; if every area is such, git is `not_needed` and the move
+completes.
+
+A repository guard or `.gitignore` skip after at least one area was committed
+yields git `partial` with the reason, move status `partial` and error
+`git_partial`; the operation stays open for `resume`. If the skip is permanent,
+set `cell_commits=off` (or `task`) and resume: the operation completes and
+still reports git `partial`. A skip with nothing committed stays `skipped`.
 
 ## Result shape and errors
 
@@ -191,7 +262,8 @@ resume.
 
 Preview has `operationId`, `index`, `git` and `error` null. Apply/resume/
 rollback carry `index {status: synced|unchanged|skipped|failed, revision,
-snapshotRevision, error}` and `git {policy, status, reason, committed}`.
+snapshotRevision, error}` and `git {policy, status, reason, committed}`, where
+git `status` is `not_needed|skipped|deferred|committed|partial|conflict|failed`.
 
 `KnowledgeMoveError` codes: `invalid_options`, `invalid_context`,
 `invalid_request`, `forbidden`, `target_not_found`, `ambiguous_target`,
@@ -235,7 +307,7 @@ schema 1.
 
 Unit tests live in
 [`dev/test/unit/core/process/markdown/knowledge-move/`](../../test/unit/core/process/markdown/knowledge-move)
-(fixtures, links, plan, store, git) and a flow suite under
+(fixtures, links, plan, store, git, recovery) and a flow suite under
 `dev/test/unit/core/process/markdown/knowledge-move-flow/` (service
 preview/apply/resume/rollback, command, projection, real-process CLI e2e).
 This change is static-only authoring: no commands or tests were run locally;

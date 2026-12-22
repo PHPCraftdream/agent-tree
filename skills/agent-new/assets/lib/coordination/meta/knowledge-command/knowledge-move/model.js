@@ -180,9 +180,9 @@ export function isValidArea(area) {
   }
 }
 
+// §8: a specialist writes only its own area; cross-area moves are the owner's.
 export function canWriteArea(context, area) {
-  if (context.agent === null) return true;
-  return area === context.agent || area.startsWith(`${context.agent}/`);
+  return context.agent === null || area === context.agent;
 }
 
 export function areaOfPath(path, pathPrefix, areas) {
