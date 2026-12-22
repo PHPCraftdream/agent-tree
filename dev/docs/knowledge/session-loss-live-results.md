@@ -57,6 +57,26 @@ The second (#107) used questions whose full answer only the notes held, two runs
 3. It cost turns: 20 and 21 against 8 and 11. Part of that was the path defect (#109); notes listed
    without their subject were another part (#110).
 
+### Repeat with openable paths and note titles (#110)
+
+The same two questions with memory, the engine of #107 against the engine with #109 and #110, the
+same prompt and model, three runs per question and engine: twelve runs, $0.06.
+
+| Mean of six runs | Old engine | New engine |
+| --- | --- | --- |
+| Turns | 12.0 | 8.7 |
+| Calls on paths that do not exist, total | 23 | 0 |
+| Seconds | 18 | 14 |
+| Fully correct answers | 5 of 6 | 3 of 6 |
+
+1. Paths now open at the first try, and on `coordination` the deciding note was opened earlier
+   (calls 3, 4 and 4 against 7, 10 and 12).
+2. Choosing the note did not improve. On `tests` the deciding note has a heading that only repeats
+   its file name, and two executors read a neighbour with a telling title instead. Whether the
+   titles caused it is not shown: three runs per cell.
+3. The `coordination` question was ambiguous ("by a senior"): both wrong answers had found the
+   facts.
+
 ## Lessons for the next run
 
 1. Check the harness configuration without a model first: can it run a command, write to `.agents`,
