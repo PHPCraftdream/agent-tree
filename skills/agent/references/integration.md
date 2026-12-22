@@ -81,6 +81,26 @@ no `--json`; `--output-format json-v2` returns safe projections with
 `doctor_ok`/`doctor_findings_present` machine outcomes and
 `integrity_<code>`/`doctor_<code>` pre-call refusals.
 
+`knowledge impact --base <ref>` (#89) is owner-only and model-free, and
+read-only like the commands above. It reuses `discoverAllowedAreas`,
+`collectMarkdownDocuments` and the #83 core `readKnowledgeImpact`: it maps
+tracked working-tree changes since `<ref>` to citing notes/owners (a rename
+involves both endpoints, a copy only the destination, deletions are mapped)
+and lists ownerless areas (longest `.agents/<area>/` metadata attribution,
+informational) and unlinked changed paths. Structural document errors exit 1
+(blocking); `possibly_stale`/`missing_source` are warnings, exit 0; a missing
+or unresolved base refuses explicitly, never a clean pass. It never touches
+the snapshot, documents or `verified`, starts no agents, and a clean clone
+without `_meta`/passports works. `--owners`/`--sources` are comma-separated
+(absent = facts unavailable, `""` = authoritative empty list). Under
+`--output-format json-v2` the projection is a safe schema-2 allowlist with
+outcome `success` with reason codes `knowledge_impact_ok` / `knowledge_impact_findings_present`
+and `knowledge_<code>` pre-call refusals, always with `ids: {}`. GitHub CI
+runs it through `dev/checks/portable-memory.js`: projects without an installed
+`.agents` tree are skipped, structural errors block, staleness warns, and a
+missing base fails explicitly. See
+[knowledge-impact.md](../../../dev/docs/knowledge/knowledge-impact.md).
+
 Commands that print a schema-1 document: `tree`, `subtree`, `specialist search`, `status`, `log`, `cost`, `send`, `up`, `relay`, `delegate task`, `delegate area`, `area list`, `locks list`, `contacts list`, `task list`, `session list`, `runs` (listing), `cost unresolved`, and the `runs wait|result` results. The list commands put their rows under one plural key (`locks`, `contacts`, `briefs`, `sessions`, `runs`, `entries`) next to `scope`; see [json-output.md](json-output.md#list-commands).
 
 ## 3. Who may do what
@@ -109,7 +129,7 @@ Commands that print a schema-1 document: `tree`, `subtree`, `specialist search`,
 
 An agent that runs these gets exit 1 (`ownerOnlyName()` in `caller.js`):
 
-`new`; `config set`; `limits approve`; `migrate` (not `migrate --check`); `index sync`; `index rebuild`; `integrity check`; `integrity repair`; `doctor`; `locks release`; `locks clear-git-orphan`; `cost acknowledge`; `contacts add`; `contacts remove`; any command with `--policy`.
+`new`; `config set`; `limits approve`; `migrate` (not `migrate --check`); `index sync`; `index rebuild`; `integrity check`; `integrity repair`; `doctor`; `knowledge impact`; `locks release`; `locks clear-git-orphan`; `cost acknowledge`; `contacts add`; `contacts remove`; any command with `--policy`.
 
 `area approve` is the one agent path that creates a node. It goes through the internal birth path, with the senior's checks, not through `new`.
 

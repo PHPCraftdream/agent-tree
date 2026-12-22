@@ -269,6 +269,7 @@ export const COMMAND_FLAGS = {
   index: { sync: [], rebuild: [] },
   integrity: { check: ['owners', 'sources'], repair: ['confirm', 'owners', 'sources'] },
   doctor: ['owners', 'sources'],
+  knowledge: { impact: ['base', 'owners', 'sources'] },
   profile: {
     export: ['apply', 'confirm-root', 'dry-run'],
     restore: ['check', 'apply', 'confirm-root'],

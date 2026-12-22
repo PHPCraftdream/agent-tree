@@ -1,9 +1,5 @@
-// Per-command result projections for the schema-2 outcome envelope
-// (`--output-format json-v2`). Split out of json-v2.js so the envelope
-// dispatcher and the per-command allowlists stay under the structure limit:
-// json-v2.js keeps the envelope, ids, paid-stage/coverage and error
-// classification; this module owns the single place a command's real return
-// is narrowed to its public caller-facing shape.
+// Per-command JSON v2 allowlists. json-v2.js owns the envelope, ids,
+// paid-stage/coverage and error classification.
 //
 // Everything the caller sees passes three gates:
 //   1. IDs: only strict validated operand ids (never a verb, never a raw
@@ -14,6 +10,7 @@
 //   3. Machine outcome: a fixed field allowlist; no extra observer fields leak.
 import { projectIndexResult } from './index-projections.js';
 import { projectIntegrityResult } from '../../coordination/meta/portable-memory-integrity/projections.js';
+import { projectKnowledgeImpactResult } from '../../coordination/meta/knowledge-impact/projections.js';
 import { unsafeSegmentReason, ROOT_RESERVED_META_NAMES } from '../state.js';
 import { projectEventRow } from '../../events/schema.js';
 
@@ -139,6 +136,7 @@ function returnMachineResult(machine) {
 // pending area request exposes its address and validated operation id.
 export function machineResult(command, machine) {
   if (command === 'integrity check' || command === 'doctor') return machine?.result ? projectIntegrityResult(command === 'doctor' ? 'doctor' : 'check', machine.result) : undefined;
+  if (command === 'knowledge impact') return machine?.result ? projectKnowledgeImpactResult(machine.result) : undefined;
   if (command === 'runs wait' || command === 'runs result') {
     if (machine.outcome === 'success') return { status: 'finished', exit: machine.exit_code, ...callerAnswer(machine.answer) };
     // A failed run that did paid work may carry a saved (partial) answer: the projection exposes only status/exit/answer.
@@ -496,5 +494,6 @@ export function projectResult(command, result, parsedArgs) {
   if (command === 'events') return eventsResult(result);
   if (command === 'integrity check' || command === 'integrity repair' || command === 'doctor') return projectIntegrityResult(command === 'doctor' ? 'doctor' : command === 'integrity check' ? 'check' : 'repair', result);
   if (command === 'index sync' || command === 'index rebuild') return projectIndexResult(result);
+  if (command === 'knowledge impact') return projectKnowledgeImpactResult(result);
   return undefined;
 }
