@@ -41,7 +41,8 @@ task done <address> <brief-name-or-slug> --checkpoint <sha256> --verification <t
   contain `<!-- agent-tree-close:`.
 
 Who accepts comes only from the trusted caller context (`resolveCaller`), never
-from a flag. Reach is unchanged: an agent closes only a strict descendant's brief.
+from a flag. An agent closes only a strict descendant's brief; on its own node `task open|done|resolve`
+are refused with the next step (checkpoint, then report), while `task list` is allowed.
 
 Every refusal before the first write is `pre_call_refusal` with `reason_code: task_done_<code>` in
 json-v2 and over MCP, also for wrong operands, a missing node or task, an already closed brief and

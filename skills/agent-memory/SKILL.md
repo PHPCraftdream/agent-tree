@@ -61,7 +61,8 @@ node "<ENGINE>" task done <area> <slug> --checkpoint <revision> --verification "
   --ci <passed|failed|absent> --no-knowledge "why nothing changed" --cwd "<PROJECT>"      # report on stdin
 ```
 
-To close: save the checkpoint and use the revision it prints. Pass `--ci passed` only for a
+The owner or the parent closes a task, not its executor: the executor saves a checkpoint and
+reports the closing data. To close: save the checkpoint and use the revision it prints. Pass `--ci passed` only for a
 result you saw; `absent` is honest and allowed. If knowledge changed, name each document with
 `--knowledge <doc-id>@<revision>` instead of `--no-knowledge`.
 

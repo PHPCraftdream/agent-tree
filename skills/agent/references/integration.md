@@ -224,14 +224,14 @@ Reach is checked in the dispatcher (`reachOf` and `refuseOutOfReach` in `caller.
 
 | Reach rule | Commands |
 | --- | --- |
-| Strict descendant only; never its own node | `send`, `relay` (the asked node, and a `--to` contact), `retire`, `delegate task`, `delegate area` (the new node must be a direct child), `area approve`, `area refuse` (also: the caller must be the requester's direct parent), `task open`, `task done`, `task resolve`, `task list` (address required) |
-| Own node or a descendant | `session new`, `session close`, `session list` (address required), `compact` |
+| Strict descendant only; never its own node | `send`, `relay` (the asked node, and a `--to` contact), `retire`, `delegate task`, `delegate area` (the new node must be a direct child), `area approve`, `area refuse` (also: the caller must be the requester's direct parent), `task open`, `task done`, `task resolve` |
+| Own node or a descendant | `session new`, `session close`, `session list` (address required), `task list` (address required), `compact` |
 | Own node only | `up`, `request-limit`, `area list` (no address: its own view) |
 | Read: own node or descendant, refused with "is outside your subtree"; no address = own subtree | `tree`, `subtree` (start defaults to the caller), `status`, `log`, `runs`, `cost`, `cost unresolved`, `locks list`, `contacts list`, `specialist search` |
 | The run's starter, or an agent above a strict descendant the run ran on | `runs wait`, `runs result` |
 | Not confined | `config get`, `migrate --check` |
 
-`task done` on its own brief stays refused: the delegator checks the work and closes the brief.
+`task open`, `task done` and `task resolve` on its own node stay refused: the owner or the parent checks the work and closes the brief. The executor saves a checkpoint and reports the closing data to them.
 
 Guard rail, not a sandbox. An agent with a shell can edit files anywhere. It can also clear `AGENT_TREE_CALLER` or run the engine from outside its cell, and then the engine sees the owner. The Claude adapter's Bash denies (`node agent-tree.js`, `git push`) are text matches on the command line.
 

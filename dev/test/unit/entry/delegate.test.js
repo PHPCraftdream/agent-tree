@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  EngineDie, parseArgs, reachOf, refuseOnOwnChain, COMMAND_FLAGS,
+  EngineDie, parseArgs, reachOf, refuseOnOwnChain, refuseOutOfReach, COMMAND_FLAGS,
 } from '../../../../skills/agent-new/assets/lib/foundation/state.js';
 import {
   dispatchCommand, defaultDispatchDeps, validateCommandFlags,
@@ -85,7 +85,6 @@ const STRICT = [
   ['task', 'open', (a) => ['open', a], {}],
   ['task', 'done', (a) => ['done', a], {}],
   ['task', 'resolve', (a) => ['resolve', a], {}],
-  ['task', 'list', (a) => ['list', a], {}],
   ['retire', undefined, (a) => [a], {}],
 ];
 
@@ -95,6 +94,7 @@ const OWN_OR_BELOW = [
   ['session', 'new', (a) => ['new', a, 'name'], {}],
   ['session', 'close', (a) => ['close', a, 'name'], {}],
   ['session', 'list', (a) => ['list', a], {}],
+  ['task', 'list', (a) => ['list', a], {}],
 ];
 
 const OUTSIDE = ['a', 'a/c', 'a/bc'];
@@ -102,7 +102,8 @@ const OUTSIDE = ['a', 'a/c', 'a/bc'];
 test('reachOf names the node each command acts on, its mode, and null for the commands outside reach', () => {
   assert.deepEqual(reachOf('send', undefined, { _: ['a/b'] }), { verb: 'send', address: 'a/b', mode: 'strict' });
   assert.deepEqual(reachOf('delegate', 'task', { _: ['task', 'a/b'] }), { verb: 'delegate task', address: 'a/b', mode: 'strict' });
-  assert.deepEqual(reachOf('task', 'list', { _: ['list'] }), { verb: 'task list', address: null, mode: 'strict', required: true });
+  assert.deepEqual(reachOf('task', 'list', { _: ['list'] }), { verb: 'task list', address: null, mode: 'own', required: true });
+  assert.deepEqual(reachOf('task', 'done', { _: ['done', 'a/b'] }), { verb: 'task done', address: 'a/b', mode: 'strict' });
   assert.deepEqual(reachOf('session', 'new', { _: ['new', 'a/b', 'n'] }), { verb: 'session new', address: 'a/b', mode: 'own', required: false });
   assert.deepEqual(reachOf('compact', undefined, { _: ['a/b'] }), { verb: 'compact', address: 'a/b', mode: 'own' });
   assert.deepEqual(reachOf('up', undefined, { _: ['a/b'] }), { verb: 'up', address: 'a/b', mode: 'self' });
@@ -126,7 +127,8 @@ for (const [command, sub, positional, flags] of STRICT) {
     for (const address of [...OUTSIDE, 'a/b']) {
       const refused = attempt(command, sub, positional(address), { caller: AGENT, flags });
       assert.equal(refused.code, 1, `${label} ${address}`);
-      assert.match(refused.message, /outside your reach/, `${label} ${address}`);
+      const own = command === 'task' && address === 'a/b';
+      assert.match(refused.message, own ? /may not name your own node "a\/b"/ : /outside your reach/, `${label} ${address}`);
       assert.deepEqual(refused.calls, [], `${label} ${address}`);
     }
     const allowed = attempt(command, sub, positional('a/b/x'), { caller: AGENT, flags });
@@ -220,12 +222,36 @@ test('contacts add and remove are owner-only', () => {
 });
 
 test('agent reach: task list and session list need an address', () => {
-  const tasks = attempt('task', 'list', ['list'], { caller: AGENT });
-  assert.equal(tasks.code, 1);
-  assert.match(tasks.message, /needs a node it may reach/);
-  const sessions = attempt('session', 'list', ['list'], { caller: AGENT });
-  assert.equal(sessions.code, 1);
-  assert.match(sessions.message, /needs a node it may reach/);
+  for (const command of ['task', 'session']) {
+    const refused = attempt(command, 'list', ['list'], { caller: AGENT });
+    assert.equal(refused.code, 1);
+    assert.match(refused.message, /needs a node it may reach: \w+ list <address>, where <address> is "a\/b" or a node below it\.$/);
+  }
+});
+
+test('agent reach: the refusal of a missing address names what each mode accepts', () => {
+  const accepted = {
+    strict: 'a node below "a/b" ("a/b/...")',
+    own: '"a/b" or a node below it',
+    read: '"a/b" or a node below it',
+    self: '"a/b" only',
+  };
+  for (const [mode, text] of Object.entries(accepted)) {
+    assert.throws(() => refuseOutOfReach(AGENT, { verb: 'v', address: null, mode, required: true }),
+      (error) => error instanceof EngineDie && error.message.endsWith(`<address> is ${text}.`), mode);
+  }
+  assert.match(attempt('area', 'approve', ['approve'], { caller: AGENT }).message, /is a node below "a\/b"/);
+});
+
+test('agent reach: task open, done and resolve on the own node name who accepts and what to do', () => {
+  for (const verb of ['open', 'done', 'resolve']) {
+    const { message } = attempt('task', verb, [verb, 'a/b'], { caller: AGENT });
+    for (const part of [`"task ${verb}" may not name your own node`, 'the owner or the parent',
+      'checkpoint save --verification <text> --next-step <text>', 'report', 'task list a/b']) {
+      assert.ok(message.includes(part), `${verb}: ${part} in ${message}`);
+    }
+    assert.doesNotMatch(message, /outside your reach/);
+  }
 });
 
 test('agent reach: a relay to a contact outside its reach is refused; a child is not', () => {

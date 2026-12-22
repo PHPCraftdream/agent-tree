@@ -235,7 +235,8 @@ test('§15: with every native session and the index lost, another executor finis
       { as, input: 'x\n' }), 1, /forbidden/);
     refused(run(['checkpoint', 'save', '--area', 'keeper', '--goal', 'x'], { as }), 1, /forbidden/);
     refused(run(['recovery', 'claim', 'keeper'], { as }), 1, /outside your reach/);
-    refused(run(['task', 'done', 'builder', 'outbox-retry'], { as, input: REPORT }), 1, /outside your reach/);
+    refused(run(['task', 'done', 'builder', 'outbox-retry'], { as, input: REPORT }), 1, /may not name your own node/);
+    assert.match(ok(run(['task', 'list', 'builder'], { as })), /outbox-retry/);
     assert.deepEqual(contents(join(agents, 'keeper')), keeper);
   });
 

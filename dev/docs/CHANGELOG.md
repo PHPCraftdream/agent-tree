@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Agent reach (task #106): an agent may now run `task list` on its own node. `task open|done|resolve` on its own node stay refused, and the refusal now says that the owner or the parent closes the task and what to report to them. A refusal for a missing address names only the addresses the command accepts.
 - json-v2 and MCP (task #100): refusals raised before any write or model call (unknown flag, subcommand or command, outside the caller's reach, owner-only, the `task done` operand, node, task, closed-brief and `--confirm` refusals) are now `pre_call_refusal` with `work_started: false` and their own `reason_code` instead of `command_failure_outcome_unknown`; CLI texts, exit codes and permission checks are unchanged, and a failure after a write may have started stays `unknown`.
 - `recovery show` and the `session new --memory` message (task #100) now name notes and decisions in subfolders by relative path, within stated limits and never from another node's cell; `recovery show` lists the notes it used to only count. Its json-v2 result (and `recovery_show` over MCP) carries both lists.
 

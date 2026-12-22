@@ -148,8 +148,10 @@ export function reachOf(commandName, subName, parsedArgs) {
       if (subName === 'update' || (subName === undefined && at[0] === 'update')) {
         return { verb: 'task update', address: at[1] ?? null, mode: 'own' };
       }
-      return ['open', 'done', 'resolve', 'list'].includes(subName)
-        ? { verb: `task ${subName}`, address: at[1] ?? null, mode: 'strict', required: subName === 'list' } : null;
+      // Listing only reads, so it covers the own node; acceptance of a task stays with a senior.
+      if (subName === 'list') return { verb: 'task list', address: at[1] ?? null, mode: 'own', required: true };
+      return ['open', 'done', 'resolve'].includes(subName)
+        ? { verb: `task ${subName}`, address: at[1] ?? null, mode: 'strict' } : null;
     case 'recovery':
       return ['show', 'claim', 'release'].includes(subName)
         ? { verb: `recovery ${subName}`, address: at[1] ?? null, mode: 'own', required: true } : null;
@@ -183,6 +185,14 @@ export function reachOf(commandName, subName, parsedArgs) {
   }
 }
 
+// The addresses each mode accepts, for the refusal of a missing one.
+const ACCEPTED = {
+  strict: (agent) => `a node below "${agent}" ("${agent}/...")`,
+  own: (agent) => `"${agent}" or a node below it`,
+  read: (agent) => `"${agent}" or a node below it`,
+  self: (agent) => `"${agent}" only`,
+};
+
 // Exit 1 when an agent names a node outside its reach. The owner is never restricted.
 // Runs before the node is read, so an out-of-reach address looks the same whether or not it exists.
 export function refuseOutOfReach(caller, reach) {
@@ -190,7 +200,7 @@ export function refuseOutOfReach(caller, reach) {
   const { verb, address, mode = 'strict', required } = reach;
   const agent = caller.agent;
   if (!address) {
-    if (required) die(`Refused: "${verb}" for an agent needs a node it may reach: ${verb} <address>, where <address> is "${agent}" or a node below it.`, 1);
+    if (required) die(`Refused: "${verb}" for an agent needs a node it may reach: ${verb} <address>, where <address> is ${ACCEPTED[mode](agent)}.`, 1);
     return;
   }
   if (mode === 'read') { refuseOutsideSubtree(caller, address); return; }
@@ -201,6 +211,12 @@ export function refuseOutOfReach(caller, reach) {
   }
   const inReach = mode === 'own' ? inSubtree(agent, address) : address !== agent && inSubtree(agent, address);
   if (inReach) return;
+  if (address === agent && verb.startsWith('task ')) {
+    die(`Refused: "${verb}" may not name your own node "${agent}" (identified by ${how}): a task is opened, resolved and closed by the owner or the parent who accepts it, not by its executor. `
+      + 'Next: save a checkpoint ("checkpoint save --verification <text> --next-step <text>", plus --claim if you hold one), then report to whoever accepts the task: '
+      + 'the brief name, the revision the save prints, what you verified, the CI result (passed, failed or absent), '
+      + `and each changed knowledge document as <doc-id>@<revision> or why none changed. "task list ${agent}" shows the brief names.`, 1);
+  }
   die(`Refused: "${address}" is outside your reach. "${agent}" is an agent (identified by ${how}) and "${verb}" may name only the nodes below it ("${agent}/...")`
     + `${mode === 'own' ? ` and "${agent}" itself` : ''}. Ask the tree owner, or go through your parent with up.`, 1);
 }
