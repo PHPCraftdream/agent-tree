@@ -17,6 +17,7 @@ done: [
     coverage gate at 100 percent
     shared git
     detached runs and cancel
+    Codex sandbox handled (PR #28)
 ]
 decisions: [
     codex-works-inside-agents
