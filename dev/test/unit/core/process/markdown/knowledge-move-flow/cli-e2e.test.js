@@ -67,7 +67,7 @@ function seedTree(agents) {
   mkdirSync(join(agents, 'team'), { recursive: true });
   writeFile(agents, 'coord/notes/x.md', docContent({ id: ID_A, key: 'move-me', body: BODY_X }));
   writeFile(agents, 'coord/decisions/d.md', docContent({ id: ID_D, kind: 'decision', key: 'd', body: '# D\n' }));
-  writeFile(agents, 'coord/notes/y.md', docContent({ id: ID_C, key: 'y', body: '# Y\n\n[ref](x.md)\n' }));
+  writeFile(agents, 'coord/notes/y.md', docContent({ id: ID_C, key: 'y', links: [ID_A], body: '# Y\n\n[ref](x.md)\n' }));
   writeFile(agents, 'team/notes/z.md', docContent({ id: ID_B, key: 'z', body: '# Z\n\n[ref](../../coord/notes/x.md)\n' }));
   writeFile(agents, 'coord/index.md',
     `# Coord\n\n${NAVIGATION_START_MARKER}\n${NAVIGATION_END_MARKER}\n`);
@@ -164,6 +164,10 @@ test('knowledge move owner workflow over the real engine', (t) => {
   assert.ok(!coordIndex.includes('notes/x.md'), coordIndex);
   assert.ok(teamIndex.includes('notes/x.md'), teamIndex);
   assertClean(applyText.stdout, project, agents, 'apply text');
+  // The full check re-reads every document and compares it with the synced index.
+  const integrity = run(['integrity', 'check']);
+  assert.equal(integrity.status, 0, `${integrity.stdout}\n${integrity.stderr}`);
+  assert.match(integrity.stdout, /Integrity check: ok .*0 error\(s\)/);
 
   // 4. A second move through json-v2: published envelope with an operation id.
   writeFile(agents, 'coord/notes/w.md', docContent({ id: ID_W, key: 'w', body: '# W\n' }));

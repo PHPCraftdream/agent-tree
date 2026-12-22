@@ -2,8 +2,8 @@
 // holding executor and worktree facts separated from published Markdown.
 import {
   ensureSafeDirectories, publishTextFile, readTextFile,
-} from '../../coordination/meta/knowledge-write/publication.js';
-import { TaskMemoryError } from './record.js';
+} from '../../../coordination/meta/knowledge-write/publication.js';
+import { TaskMemoryError } from '../record.js';
 
 export const privateStateDeps = { ensureSafeDirectories, publishTextFile, readTextFile };
 const STATE_VERSION = 1;
@@ -22,18 +22,19 @@ function parseState(stored) {
   let parsed;
   try { parsed = JSON.parse(stored.content); }
   catch (error) { throw new TaskMemoryError('private_state_invalid', 'private task memory state is not valid JSON', error); }
-  if (!isPlain(parsed) || parsed.version !== STATE_VERSION || !isPlain(parsed.tasks) || !isPlain(parsed.checkpoints)) {
+  if (!isPlain(parsed) || parsed.version !== STATE_VERSION || !isPlain(parsed.tasks) || !isPlain(parsed.checkpoints)
+    || (parsed.claims !== undefined && !isPlain(parsed.claims))) { // claims: optional, absent in earlier state
     throw new TaskMemoryError('private_state_invalid', 'private task memory state has an unsupported shape');
   }
   return parsed;
 }
-function readState(root, address) {
+export function readTaskMemoryState(root, address) {
   let stored;
   try { stored = privateStateDeps.readTextFile(root, stateSegments(address), 'private task memory state'); }
   catch (error) { throw new TaskMemoryError('private_state_invalid', 'private task memory state is unreadable', error); }
   return { stored, state: parseState(stored) };
 }
-function writeState(root, address, state, stored) {
+export function writeTaskMemoryState(root, address, state, stored) {
   const content = `${JSON.stringify(state, null, 2)}\n`;
   if (stored !== null && stored.content === content) return 'unchanged';
   privateStateDeps.ensureSafeDirectories(root, ['_meta', ...address.split('/')], 'private task memory directory');
@@ -53,14 +54,14 @@ function entryAttempts(state, section, id, base) {
   return current;
 }
 function recordAttempt(root, address, section, id, base, input, at) {
-  const { stored, state } = readState(root, address);
+  const { stored, state } = readTaskMemoryState(root, address);
   const entry = entryAttempts(state, section, id, base);
   const previous = entry.attempts[input.attempt];
   const sameRunner = isPlain(previous) && previous.executor === input.executor && previous.worktree === input.worktree;
   if (!(sameRunner && input.changed === false)) {
     entry.attempts[input.attempt] = { executor: input.executor, worktree: input.worktree, at };
   }
-  return writeState(root, address, state, stored);
+  return writeTaskMemoryState(root, address, state, stored);
 }
 export function recordTaskAttempt(root, address, input) {
   return recordAttempt(root, address, 'tasks', input.taskId, { brief: input.brief }, input, input.at);

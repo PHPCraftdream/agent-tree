@@ -20,7 +20,10 @@ protects them, traps, why decisions were made, how to check a change, and what i
 | [knowledge-write-cli.md](knowledge-write-cli.md) | The `knowledge save`, `link` and `archive` / `decision record` CLI (#91): flags, stdin body, trusted context and the json-v2 projection |
 | [knowledge-move.md](knowledge-move.md) | The `knowledge move` command (§9, #92): preview/apply/resume/rollback of one note between areas, relative-link and navigation recomputation, journal, git policy |
 | [task-memory.md](task-memory.md) | §11 `task update` and `checkpoint save`: managed Markdown regions, private attempts, checkpoint rules |
+| [recovery.md](recovery.md) | §13 `recovery show` / `claim` / `release`: leader handoff, fenced attempt ownership, harness entry |
 | [task-close.md](task-close.md) | §12 `task done`: required verification and knowledge statement, claim vs acceptance, close commits and retries |
+| [session-loss.md](session-loss.md) | §15 end-to-end check: total loss of sessions and index, recovery by another backend, criteria to assertions, limits |
+| [session-loss-live-run.md](session-loss-live-run.md) | Voluntary paid live run on four harnesses and pilot on three specialists; not run yet |
 
 ## Rules for a page
 

@@ -264,7 +264,7 @@ test('staged-brief pre-check: a staged OPEN brief is excluded as ambiguous (scri
 });
 
 test('COMMAND_FLAGS names --confirm on task done', () => {
-  assert.deepEqual(state.COMMAND_FLAGS.task.done, ['confirm', 'checkpoint', 'verification', 'ci', 'knowledge', 'no-knowledge']);
+  assert.deepEqual(state.COMMAND_FLAGS.task.done, ['confirm', 'checkpoint', 'verification', 'ci', 'knowledge', 'no-knowledge', 'claim']);
 });
 
 test('--confirm parsing: missing value, bad syntax, and differing duplicates die', () => {
