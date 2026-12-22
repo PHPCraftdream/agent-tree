@@ -181,9 +181,30 @@ The shared background service gives servers the environment of whoever started i
 identity in `environment` only. `opencode run` without `--server` starts that service and leaves it
 running: for a separate run start `opencode serve` on its own port and pass `--server`.
 
-### Rush
+### Rush (0.3.0-alpha.1)
 
-Not verified: follow its documentation for a local stdio server with the command line above.
+`<PROJECT>/.rush/rush.json`:
+
+```json
+{
+  "mcp": {
+    "agent-tree": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["<ENGINE>", "mcp", "--cwd", "<PROJECT>"],
+      "env": { "AGENT_TREE_CALLER": "<ADDRESS>" },
+      "enabled_in_cli": true
+    }
+  }
+}
+```
+
+By Rush's help, without `enabled_in_cli` the server does not start in `rush run`; `rush mcp add
+agent-tree --local ...` writes the same entry. With locked settings that command is refused, also
+with `--local`: ask the owner of the settings. Rush also passes the variable from its own
+environment to the server. Rush converts the file to `rush.ktav` beside it, and the model sees the
+tools as `mcp_<server>_<tool>`. Checked by a model's own call of `recovery_show` for another node
+(`outside_reach`), on a test copy with a hand-written file.
 
 ## Protocol
 
