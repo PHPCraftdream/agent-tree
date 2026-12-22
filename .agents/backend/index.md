@@ -3,7 +3,7 @@
 - [checkpoint](checkpoint.md) — checkpoint
 - [codex-works-inside-agents](decisions/codex-works-inside-agents.md) — decision
 - [detached-runs](notes/detached-runs.md) — note
-- [notes/policy-caller-env.md](notes/policy-caller-env.md) (legacy)
+- [policy-caller-env](notes/policy-caller-env.md) — note
 - [notes/shared-git.md](notes/shared-git.md) (legacy)
 - [notes/test-lessons.md](notes/test-lessons.md) (legacy)
 - [tasks/done/2026-12-09-1224-tree-policy.md](tasks/done/2026-12-09-1224-tree-policy.md) (legacy)
