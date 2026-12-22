@@ -8,7 +8,7 @@
 - [notes/area-requests.md](notes/area-requests.md) (legacy)
 - [notes/lessons.md](notes/lessons.md) (legacy)
 - [list-json-shapes](notes/list-json-shapes.md) — note
-- [notes/locks-and-stamp-rules.md](notes/locks-and-stamp-rules.md) (legacy)
+- [locks-and-stamp-rules](notes/locks-and-stamp-rules.md) — note
 - [notes/pitfalls.md](notes/pitfalls.md) (legacy)
 - [notes/prompt-journal.md](notes/prompt-journal.md) (legacy)
 - [notes/reach-table.md](notes/reach-table.md) (legacy)

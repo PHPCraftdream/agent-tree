@@ -1,3 +1,14 @@
+```ktav agent-tree-metadata
+format: 1
+id: doc-0389a95b-7775-4b3b-8614-5042b5f86ba5
+key: locks-and-stamp-rules
+owner: owner
+kind: note
+links: []
+sources: []
+superseded_by: null
+verified: null
+```
 # Lock and stamp rules I rely on
 
 Conclusions. Paths relative to the project root under `skills/agent-new/assets/lib/`.
@@ -13,7 +24,7 @@ Conclusions. Paths relative to the project root under `skills/agent-new/assets/l
 
 ## Live-lock test used by migrate
 
-- `liveNodeLocks()` in `lib/views/migrate.js`: a row is live when it is not stale, or when `gitOrphanSuspected` is set.
+- `liveNodeLocks()` in `lib/views/cold/migrate.js`: a row is live when it is not stale, or when `gitOrphanSuspected` is set.
 - Any live row refuses migrate with exit 7 and changes nothing.
 
 ## Format stamp
