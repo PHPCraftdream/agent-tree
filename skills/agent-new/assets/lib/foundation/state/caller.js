@@ -41,13 +41,26 @@ function addressFromCwd(cwd, agentsRoot) {
   return null;
 }
 
+// A process serving one agent (`mcp`) pins it: a later resolution never becomes another identity.
+let pinned = null;
+export function pinCaller(agent) { pinned = agent; }
+
 // The caller of this process: { agent: <address> | null, via: 'env' | 'cwd' | 'owner' }.
 // 1. AGENT_TREE_CALLER is set (even to ""): that agent. A value that is not a valid
 //    address of an existing node dies with exit 1 — a forged or stale value must never
 //    fall back to the owner.
 // 2. Otherwise a working directory inside <agents-root>/<address>/ of an existing cell.
 // 3. Otherwise the owner.
-export function resolveCaller({ env = process.env, cwd = process.cwd(), agentsRoot = AGENTS_ROOT } = {}) {
+export function resolveCaller(options) {
+  const caller = identify(options);
+  if (pinned && caller.agent !== pinned) {
+    die(`Refused: this server was started as agent "${pinned}" and now resolves to ${caller.agent ? `agent "${caller.agent}"` : 'the tree owner'} `
+      + '(the node was moved or removed). Its rights never change while it runs: restart it with the current identity.', 1);
+  }
+  return caller;
+}
+
+function identify({ env = process.env, cwd = process.cwd(), agentsRoot = AGENTS_ROOT } = {}) {
   const value = env[CALLER_ENV];
   if (value !== undefined) {
     const problem = addressProblem(value) ?? (existsSync(passportOf(agentsRoot, value)) ? null : 'no such node');

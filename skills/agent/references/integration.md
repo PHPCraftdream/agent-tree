@@ -156,7 +156,8 @@ name `--area`, defaults a specialist's area to its own address and refuses a
 different area (`forbidden`), and validates every target path against its
 real discovered area (nested areas are separate) before any write.
 `metadata.owner` never grants scope. The optional MCP server (`mcp`) runs these
-same commands, with the caller resolved from the server process.
+same commands, with the caller resolved from the server process; owner rights
+need `mcp --owner` (see `dev/docs/knowledge/mcp.md`).
 
 `knowledge move preview|apply|resume|rollback` (#92) moves ONE note document
 between areas under the same trusted context and module-enforced authority:

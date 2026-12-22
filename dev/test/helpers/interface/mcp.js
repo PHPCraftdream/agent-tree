@@ -60,7 +60,9 @@ export function runEngine(args, { cwd, input = '', env = {}, engine = ENGINE }) 
 // One server session: initialize, the calls, end of input. Returns responses by id.
 export function mcpSession(project, calls, { env = {}, engine = ENGINE } = {}) {
   const input = [INITIALIZE, INITIALIZED, ...calls].map((message) => `${JSON.stringify(message)}\n`).join('');
-  const out = runEngine(['mcp', '--cwd', project], { cwd: project, input, env, engine });
+  // Without an agent identity the server needs the owner stated.
+  const owner = env.AGENT_TREE_CALLER === undefined ? ['--owner'] : [];
+  const out = runEngine(['mcp', ...owner, '--cwd', project], { cwd: project, input, env, engine });
   assert.equal(out.status, 0, out.stderr);
   const responses = out.stdout.split('\n').filter(Boolean).map((line) => JSON.parse(line));
   return Object.assign(new Map(responses.map((response) => [response.id, response])), { stderr: out.stderr });
