@@ -255,6 +255,9 @@ function withClosedLink(address, message, entries) {
   const brief = entries.find((entry) => entry.path === `tasks/done/${name}`);
   if (!name || !brief || entries.some((entry) => entry.path === 'index.md')) return entries;
   if (run(address, ['diff', '--cached', '--quiet', '--', ':(literal)index.md'], 'index.md staged').status !== 0) return entries;
+  // Only a regular file committed at HEAD: never create one here, never rewrite a link.
+  const listed = run(address, ['ls-tree', '-z', 'HEAD', '--', 'index.md'], 'index.md listed at HEAD');
+  if (listed.status !== 0 || !/^100(?:644|755) blob /.test(listed.stdout || '')) return entries;
   const head = run(address, ['cat-file', 'blob', 'HEAD:./index.md'], 'index.md at HEAD');
   if (head.status !== 0 || head.stdout.includes('\uFFFD')) return entries;
   const next = relinkNavigation(head.stdout, `tasks/${name}`, `tasks/done/${name}`)
