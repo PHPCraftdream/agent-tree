@@ -1,5 +1,5 @@
 <!-- agent-tree-navigation:start -->
-- [charter.md](charter.md) (legacy)
+- [charter](charter.md) — charter
 - [control-by-epoch-and-token](decisions/control-by-epoch-and-token.md) — decision
 - [files-are-the-memory](decisions/files-are-the-memory.md) — decision
 - [format-7-rollback](decisions/format-7-rollback.md) — decision
