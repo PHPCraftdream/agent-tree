@@ -2,7 +2,7 @@
 - [charter.md](charter.md) (legacy)
 - [checkpoint](checkpoint.md) — checkpoint
 - [codex-works-inside-agents](decisions/codex-works-inside-agents.md) — decision
-- [notes/detached-runs.md](notes/detached-runs.md) (legacy)
+- [detached-runs](notes/detached-runs.md) — note
 - [notes/policy-caller-env.md](notes/policy-caller-env.md) (legacy)
 - [notes/shared-git.md](notes/shared-git.md) (legacy)
 - [notes/test-lessons.md](notes/test-lessons.md) (legacy)
