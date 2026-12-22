@@ -21,6 +21,7 @@ protects them, traps, why decisions were made, how to check a change, and what i
 | [knowledge-move.md](knowledge-move.md) | The `knowledge move` command (§9, #92): preview/apply/resume/rollback of one note between areas, relative-link and navigation recomputation, journal, git policy |
 | [task-memory.md](task-memory.md) | §11 `task update` and `checkpoint save`: managed Markdown regions, private attempts, checkpoint rules |
 | [recovery.md](recovery.md) | §13 `recovery show` / `claim` / `release`: leader handoff, fenced attempt ownership, harness entry |
+| [mcp.md](mcp.md) | §14 `mcp`: the optional stdio MCP server over the write commands, its tools, identity, protocol and how to add a tool (#96) |
 | [task-close.md](task-close.md) | §12 `task done`: required verification and knowledge statement, claim vs acceptance, close commits and retries |
 
 ## Rules for a page
