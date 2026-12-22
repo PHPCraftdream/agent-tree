@@ -7,7 +7,7 @@ memory (charter, notes, task briefs, prompt journal) in `.agents/` inside your
 project, runs on a harness of your choice, and can delegate work to the nodes
 below it. The engine offers tools and records; it does not limit the harness.
 
-It ships as Claude Code skills (`/agent`, `/agent-new`), as a shared command-line
+It ships as Claude Code skills (`/agent`, `/agent-memory`, `/agent-new`), as a shared command-line
 entry point (`skills/agent-new/assets/agent-tree.js`) that any harness can call,
 and as the `subagent-tree` installer for the skills.
 
@@ -194,8 +194,8 @@ with its own tree" in the [integration guide](skills/agent/references/integratio
 
 ## Source layout
 
-- `skills/agent/SKILL.md` and `skills/agent-new/SKILL.md`: Claude Code instructions.
-- `skills/agent/references/`: the integration guide and reference notes (JSON output, recovery, cost, sessions, partial results).
+- `skills/agent/SKILL.md`, `skills/agent-memory/SKILL.md` and `skills/agent-new/SKILL.md`: Claude Code instructions, at most 8 KB each; details are in `references/`.
+- `skills/agent/references/`: the command reference, the integration guide and reference notes (JSON output, recovery, cost, sessions, partial results).
 - `skills/agent-new/assets/agent-tree.js`: shared engine entry point.
 - `skills/agent-new/assets/commands/`: command dispatch.
 - `skills/agent-new/assets/lib/`: state, coordination, lifecycle, views, and work.

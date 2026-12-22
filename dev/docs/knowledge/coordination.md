@@ -306,7 +306,7 @@ When admission, migration, or outbox behavior changes, update the money invarian
 [subtree-e2e]: ../../test/e2e/interface/subtree-cli.test.js
 [prompt-record]: ../../../skills/agent-new/assets/lib/work/prompts/record.js
 [prompt-chain]: ../../../skills/agent-new/assets/lib/work/prompts/chain.js
-[skill-journal]: ../../../skills/agent/SKILL.md
+[skill-journal]: ../../../skills/agent/references/prompt-journal.md
 [prompt-unit]: ../../test/unit/entry/prompt-journal.test.js
 [prompt-e2e]: ../../test/e2e/interface/prompt-journal-cli.test.js
 [reach-code]: ../../../skills/agent-new/assets/lib/foundation/state/caller.js

@@ -10,7 +10,8 @@ import { ALL_SKILLS } from '../../installer/lib/source.js';
 import { NPM_SCRIPTS, PRIVATE_PATH_LINES } from './artifacts-allowlist.js';
 
 const DISPATCHER = 'skills/agent-new/assets/commands/dispatch.js';
-const AGENT_SKILL = 'skills/agent/SKILL.md';
+const COMMAND_REFERENCE = 'skills/agent/references/commands.md';
+export const SKILL_MAX_BYTES = 8192;
 const FORMAT_SOURCE = 'skills/agent-new/assets/lib/coordination/format.js';
 const CHANGELOG = 'dev/docs/CHANGELOG.md';
 const INSTALLER_SOURCE = 'installer/lib/source.js';
@@ -184,7 +185,7 @@ export function dispatcherCommands(source) {
   return [...new Set([...source.matchAll(/case '([a-z][a-z-]*)':/g)].map((m) => m[1]))];
 }
 
-// Each dispatcher command must appear in a SKILL.md table row or as `"<ENGINE>" <command>` in an example.
+// Each dispatcher command must appear in a table row of the reference or a SKILL.md, or as `"<ENGINE>" <command>` in an example.
 export function checkDispatcherDocumented(commands, skills, dispatcherFile, dispatcherText) {
   const documented = new Set();
   for (const { text } of skills) {
@@ -193,7 +194,7 @@ export function checkDispatcherDocumented(commands, skills, dispatcherFile, disp
   }
   return commands.filter((command) => !documented.has(command)).map((command) => finding(
     dispatcherFile, lineOf(dispatcherText, `case '${command}':`),
-    `dispatcher command "${command}" is not documented in agent or agent-new SKILL.md`,
+    `dispatcher command "${command}" is not documented in the command reference or a SKILL.md`,
   ));
 }
 
@@ -241,6 +242,7 @@ export function checkTreeFormat({ steps, engineVersion, formatSource, changelogT
 
 // The installer's ALL_SKILLS must equal the skills/<name>/SKILL.md folders, and each SKILL.md must
 // carry the installer's ownership marker, or the installer cannot recognise its own files.
+// SKILL.md is loaded on every use: details belong in references/.
 export function checkSkillRegistry({ skills, allSkills, marker, sourceText }) {
   const out = [];
   const folders = skills.map(({ file }) => file.split('/')[1]).sort();
@@ -251,6 +253,8 @@ export function checkSkillRegistry({ skills, allSkills, marker, sourceText }) {
   }
   for (const { file, text } of skills) {
     if (!text.includes(marker)) out.push(finding(file, 1, 'missing the installer ownership marker from installer/lib/sentinel.js'));
+    const bytes = Buffer.byteLength(text);
+    if (bytes > SKILL_MAX_BYTES) out.push(finding(file, 1, `SKILL.md is ${bytes} bytes (limit ${SKILL_MAX_BYTES}): move details to references/`));
   }
   return out;
 }
@@ -385,10 +389,14 @@ export function runArtifactChecks(root, {
   const commands = dispatcherCommands(dispatcherText);
   const skillFiles = files.filter((name) => /^skills\/[^/]+\/SKILL\.md$/.test(name));
   const skills = skillFiles.map((file) => ({ file, text: text(file) }));
-  findings.push(...checkCommandTable(AGENT_SKILL, required(AGENT_SKILL), {
-    commands, commandFlags: COMMAND_FLAGS, globalFlags: GLOBAL_FLAGS,
-  }));
-  findings.push(...checkDispatcherDocumented(commands, skills, DISPATCHER, dispatcherText));
+  const tables = [{ file: COMMAND_REFERENCE, text: required(COMMAND_REFERENCE) },
+    ...skills.filter((skill) => commandTableRows(skill.text))];
+  for (const table of tables) {
+    findings.push(...checkCommandTable(table.file, table.text, {
+      commands, commandFlags: COMMAND_FLAGS, globalFlags: GLOBAL_FLAGS,
+    }));
+  }
+  findings.push(...checkDispatcherDocumented(commands, [...tables, ...skills], DISPATCHER, dispatcherText));
   findings.push(...checkUsageMessage(DISPATCHER, dispatcherText, commands));
   findings.push(...checkTreeFormat({
     steps: MIGRATION_STEPS, engineVersion: ENGINE_FORMAT_VERSION,

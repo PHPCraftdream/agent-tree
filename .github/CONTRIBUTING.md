@@ -66,9 +66,11 @@ while still reporting symlinks inside it.
 
 ## Source layout
 
-- `skills/agent/SKILL.md` and `skills/agent-new/SKILL.md` are Claude Code
-  instructions. The `agent` skill operates existing nodes; `agent-new` creates
-  one. Both use the shared engine at `skills/agent-new/assets/agent-tree.js`.
+- `skills/agent/SKILL.md`, `skills/agent-memory/SKILL.md` and
+  `skills/agent-new/SKILL.md` are Claude Code instructions, at most 8 KB each
+  (`check:artifacts`); details go to `references/`. `agent` operates existing
+  nodes, `agent-memory` saves and recovers project memory, `agent-new` creates a
+  node. All use the shared engine at `skills/agent-new/assets/agent-tree.js`.
 - `skills/agent-new/assets/commands/` contains command dispatch.
 - `skills/agent-new/assets/lib/` contains `foundation/` (state, backend calls,
   and Git), `coordination/` (locks, journals, metadata), `lifecycle/` (birth,

@@ -402,6 +402,8 @@ npm run promote -- --rollback --apply  # move dev/engine-stable back to the prev
 
 `--to <commit>` promotes another commit. Promotion refuses a dirty stable or main checkout, a target that is not a fast-forward, live locks, a tree newer than the engine, and any finding of `dev/scripts/artifacts.js`. `--rollback` skips the artifact check and applies the live-lock and format checks.
 
+**Going back after a migration.** An older engine refuses a newer tree, and `migrate --rollback` returns settings and profiles only one step, so it does not make a tree readable for every older engine. Before `--apply --migrate`, with no call running, copy the whole `.agents/_meta` (it is not in Git). To go back: `promote -- --rollback --apply` refuses while the tree is newer, so first restore that copy and the committed `.agents` files, then roll the engine back.
+
 ## 8. Developing this project with its own tree
 
 These are the working rules that have held in this repository. The engine enforces only the reach and commit rules; the rest is practice.

@@ -1,12 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   Refusal, blockingLocks, defaultDeps, engineFormatAt, main, parseArgs, parseWorktrees, runCommand, stableTagName, treeFormat,
 } from '../../../scripts/promote.js';
+import { ENGINE_FORMAT_VERSION } from '../../../../skills/agent-new/assets/lib/coordination/format.js';
+import { TREE_KTAV_FORMAT } from '../../../../skills/agent-new/assets/lib/foundation/state.js';
 
 const ROOT = '/repo';
 // The stable engine these fixtures pretend to be. A "newer" tree is MOCK_ENGINE_FORMAT + 1.
@@ -125,6 +127,13 @@ test('engine format: commit without the format module is 0; missing constant is 
   assert.equal(engineFormatAt(at(undefined), TARGET_SHA), 0);
   assert.equal(engineFormatAt(at('export const ENGINE_FORMAT_VERSION = 3;\n'), TARGET_SHA), 3);
   assert.throws(() => engineFormatAt(at('export const OTHER = 1;\n'), TARGET_SHA), /ENGINE_FORMAT_VERSION not found/);
+});
+
+test('engine format: the constant is readable from the real module source', () => {
+  const source = readFileSync(new URL('../../../../skills/agent-new/assets/lib/coordination/format.js', import.meta.url), 'utf8');
+  const deps = { root: ROOT, run: () => ({ status: 0, stdout: source, stderr: '' }) };
+  assert.equal(engineFormatAt(deps, TARGET_SHA), ENGINE_FORMAT_VERSION);
+  assert.equal(ENGINE_FORMAT_VERSION, TREE_KTAV_FORMAT);
 });
 
 test('main takes the project root from the first worktree when none is given', () => {

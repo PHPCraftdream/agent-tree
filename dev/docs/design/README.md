@@ -10,6 +10,6 @@ They were recovered from session transcripts after the original repository was l
 
 Trust the documents as a record of design reasoning and the history of decisions. Specific paths, commands, section numbers, and implementation details may be outdated; verify them against current sources before relying on them.
 
-Sources of truth for current behavior are the top-level `README.md`, `skills/agent/SKILL.md`, and `skills/agent-new/assets/backends/README.md`.
+Sources of truth for current behavior are the top-level `README.md`, `skills/agent/references/commands.md`, and `skills/agent-new/assets/backends/README.md`.
 
 Each document begins with its own short English preamble describing its historical context and directing readers to current sources.

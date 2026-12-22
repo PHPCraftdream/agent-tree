@@ -405,6 +405,12 @@ function freshSettingsMigration(options = {}) {
 
 // Roll back to the original legacy configuration. The record and snapshot are
 // the plan of truth; every revision is hash-checked before anything moves.
+// The profile stage rolls back first, so this refusal has to come before it.
+export function assertSettingsRollbackAllowed() {
+  const record = readMigrationRecord();
+  if (record !== null && record.phase !== 'rolled_back') assertRollbackPrivacySafe(settingsMigrationDeps, record.original_present);
+}
+
 export function rollbackSettingsMigration() {
   const record = readMigrationRecord();
   if (record === null) {

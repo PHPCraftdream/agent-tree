@@ -21,6 +21,7 @@ test('engine and default backend exist', () => {
   assert.ok(existsSync(join(engine, 'agent-tree.js')));
   assert.ok(existsSync(join(engine, 'backends', 'claude.js')));
   assert.ok(existsSync(join(root, 'skills', 'agent', 'SKILL.md')));
+  assert.ok(existsSync(join(root, 'skills', 'agent-memory', 'SKILL.md')));
   assert.ok(existsSync(join(root, 'skills', 'agent-new', 'SKILL.md')));
 });
 
