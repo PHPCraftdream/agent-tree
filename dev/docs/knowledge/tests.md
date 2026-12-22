@@ -11,8 +11,9 @@ Package scripts map `test`, `test:unit`, `test:e2e`, `test:coverage`, `test:seri
 to `dev/scripts/tests.js`; the other checks invoke `check-embedded-src.js` and `structure.js`
 ([package.json](../../../package.json#L24-L34)). CI runs full coverage, the test inventory, embedded
 source, structure, and artifact checks on pushes to `main`, pull requests, and manual dispatch. Its matrix is
-Ubuntu/Windows × Node 18.17.0/20/22/24, with a 30-minute job timeout
-([CI](../../../.github/workflows/ci.yml#L3-L31)). Configuration is not evidence that a job passed; the first runs on merged `main` were reported green on all eight jobs (run ids not recorded here).
+Ubuntu/Windows × Node 18.17.0/20/22/24, with a 30-minute job timeout; the Ubuntu/Node 24 job runs first and
+the other seven start only after it passes, so a red change does not queue the whole matrix
+([CI](../../../.github/workflows/ci.yml#L3-L53)). Configuration is not evidence that a job passed; the first runs on merged `main` were reported green on all eight jobs (run ids not recorded here).
 
 There is no registration list: discovery recursively sorts files, rejects symlinks, and selects
 paths ending exactly in `.test.js` ([files.js](../../scripts/files.js#L4-L14)). The default runner
@@ -43,7 +44,7 @@ only Node 22+ receives include patterns for `skills/**/*.js`, `dev/scripts/*.js`
 ([package.json](../../../package.json#L44-L46), [tests.js](../../scripts/tests.js#L31-L37)). CI runs
 coverage on each configured Node version, but Node 18/20 do not receive those include patterns or
 thresholds. Branch coverage is reported separately; `installer/bin/` and embedded worker strings
-are outside the documented coverage set ([CI](../../../.github/workflows/ci.yml#L20-L29),
+are outside the documented coverage set ([CI](../../../.github/workflows/ci.yml#L25-L38),
 [Contributing](../../../.github/CONTRIBUTING.md#L38-L44)). The coverage include set adds `--test-coverage-exclude=skills/agent-new/assets/ktav/vendor/ktav-0.9.0/**/*.js`, which removes only the vendored third-party subtree; the wrapper modules under `skills/agent-new/assets/ktav/*.js` stay under the 100% line/function gate. The upstream `.js.map` files are not shipped and only the trailing `//# sourceMappingURL=<basename>.map` line was stripped from each vendored JS (executable bytes unchanged), so Node 20's coverage reporter never follows that comment into maps whose `sourcesContent` is absent and whose `sources` point at unshipped TS; `check:artifacts` verifies shipped hashes, restored-upstream hashes and the absence of `sourceMappingURL`.
 
 `check:embedded` parses JavaScript stored in string arrays, which ordinary source parsing cannot
@@ -194,7 +195,7 @@ bounded/dead process behavior ([commit](https://github.com/PHPCraftdream/agent-t
 - **CI deadlines:** `d053662` raised the job limit from 10 to 30 minutes after 10-minute jobs were canceled
   (Linux/Node 24: 583 seconds; Windows reported 14–17 minutes). Size deadlines from the slowest supported job,
   not an idle sample ([commit](https://github.com/PHPCraftdream/agent-tree/commit/d053662aa0e45ed2e937f4c7aac203c90bc60b63),
-  [workflow](../../../.github/workflows/ci.yml#L13-L21)).
+  [workflow](../../../.github/workflows/ci.yml#L16-L24)).
 - **PID publication is not atomic with file creation:** an empty pidfile reads as `Number('')` = 0. Wait for
   contents with `readPidFile` ([process-cleanup.js](../../test/helpers/process-cleanup.js#L170-L181)), not for existence
   ([9c6b0f0](https://github.com/PHPCraftdream/agent-tree/commit/9c6b0f030929aee29801c42e87e207220e56cd3c)).
@@ -294,7 +295,7 @@ capc 10 npm run test:serial
 
 No tests, builds, linters or CI were run for this page; configuration and commit messages are evidence, not
 pass claims ([Contributing](../../../.github/CONTRIBUTING.md#L74-L77),
-[CI](../../../.github/workflows/ci.yml#L12-L31)).
+[CI](../../../.github/workflows/ci.yml#L12-L53)).
 
 ## Maintenance
 
