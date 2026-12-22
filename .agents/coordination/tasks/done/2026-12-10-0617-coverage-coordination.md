@@ -62,3 +62,44 @@ One function is left: `onAnswer` inside `runChildOf` in `skills/agent-new/assets
 After that, measure `commands/dispatch.js` once more with the union of every in-process test file that imports it (same command pattern as in round 2) and report the numbers. Also run the full list of YOUR new and changed test files once more together, to confirm they pass in one run: `capc 10 node --test <files>`.
 
 Report back on task #45 (coordination, round 3): the union result for `dispatch.js`, the seam if you added one, and the combined run result. Short.
+
+<!-- agent-tree-close:start 1bc614d8986fda9024ed6c5aa8fd7f4ea9c46dc034afe5d6669295414d7586c6 -->
+
+---
+
+## Report (2026-12-22 09:58)
+
+Coverage reached 100 percent and CI enforces it.
+
+## Executor claim
+
+~~~ktav
+checkpoint: doc-aa851a7c-9fb1-0856-5be7-9321b0c80dfe
+revision: 2913f6ee1746eb9ea7b560f1da645dbabe6b0062bae5beed18ee5a0ee114400b
+goal: Memory in files that survives lost sessions and a change of harness
+done: [
+    plan portable-memory sections 1-15
+    tree migrated to format 7
+    live run on Claude Code and Codex
+]
+decisions: [
+    files-are-the-memory
+    format-7-rollback
+    refusal-before-work
+    control-by-epoch-and-token
+    mcp-owner-is-explicit
+]
+verification: integrity check: 57 documents and 0 errors after the migration; CI run 51017543301: 8 of 8 jobs passed
+next_step: Show what each note is about in recovery show, then repeat the pilot question
+~~~
+
+## Acceptance
+
+~~~ktav
+by: owner
+verification: CI run 51013730428 on main passed all 8 jobs; the coverage step requires 100 percent of lines and functions on Node 22 and 24.
+ci: passed
+no_knowledge_update: The rule was already in the notes and docs; this only closes the brief.
+~~~
+
+<!-- agent-tree-close:end -->
