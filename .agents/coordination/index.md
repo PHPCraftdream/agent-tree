@@ -1,6 +1,7 @@
 <!-- agent-tree-navigation:start -->
 - [charter.md](charter.md) (legacy)
 - [files-are-the-memory](decisions/files-are-the-memory.md) — decision
+- [format-7-rollback](decisions/format-7-rollback.md) — decision
 - [notes/area-requests.md](notes/area-requests.md) (legacy)
 - [notes/lessons.md](notes/lessons.md) (legacy)
 - [notes/list-json-shapes.md](notes/list-json-shapes.md) (legacy)
