@@ -54,7 +54,7 @@ function createNote(root, id, key, body = '# Note\n', area = 'coord', context = 
 }
 
 // Disk paths never carry the pathPrefix: publishTextFile strips it; repo paths stay prefixed.
-const fsDocPath = (area, key) => `${area}/notes/${key}.md`;
+const fsDocPath = (area, filename) => `${area}/notes/${filename}`;
 
 test('link publishes the backlink in the source document only', (t) => {
   const root = tmpRoot(t);
@@ -311,7 +311,7 @@ test('a competing index edit yields a partial result that a retry completes', (t
       return realPublish(rootArg, segments, content, options);
     },
   }, () => publishKnowledgeSave(root, COORD, {
-    area: 'coord', id: ID_A, key: 'r', body: '# Note\n', expectedRevision: null,
+    area: 'coord', id: ID_A, key: 'r', kind: 'note', body: '# Note\n', expectedRevision: null,
   }));
   assert.equal(first.status, 'partial');
   assert.equal(first.partial, true);
@@ -330,7 +330,7 @@ test('a competing index edit yields a partial result that a retry completes', (t
   assert.ok(readMarkdownSnapshot(root).snapshot.documents.some((record) => record.id === ID_A));
 
   const second = withGit({}, () => publishKnowledgeSave(root, COORD, {
-    area: 'coord', id: ID_A, key: 'r', body: '# Note\n', expectedRevision: null,
+    area: 'coord', id: ID_A, key: 'r', kind: 'note', body: '# Note\n', expectedRevision: null,
   }));
   assert.equal(second.status, 'published');
   assert.equal(second.partial, false);
@@ -345,7 +345,7 @@ test('a competing index edit yields a partial result that a retry completes', (t
   assert.equal(readdirSync(join(root, 'coord', 'notes')).length, 1, 'document must not be duplicated');
 
   const third = withGit({}, () => publishKnowledgeSave(root, COORD, {
-    area: 'coord', id: ID_A, key: 'r', body: '# Note\n', expectedRevision: null,
+    area: 'coord', id: ID_A, key: 'r', kind: 'note', body: '# Note\n', expectedRevision: null,
   }));
   assert.equal(third.status, 'unchanged');
   assert.equal(third.partial, false);
@@ -366,7 +366,7 @@ test('an injected navigation failure yields a partial result that a retry comple
       return realPublish(rootArg, segments, content, options);
     },
   }, () => publishKnowledgeSave(root, COORD, {
-    area: 'coord', id: ID_A, key: 'r', body: '# Note\n', expectedRevision: null,
+    area: 'coord', id: ID_A, key: 'r', kind: 'note', body: '# Note\n', expectedRevision: null,
   }));
   assert.equal(first.status, 'partial');
   assert.equal(first.partial, true);
@@ -381,7 +381,7 @@ test('an injected navigation failure yields a partial result that a retry comple
   assert.ok(readMarkdownSnapshot(root).snapshot.documents.some((record) => record.id === ID_A));
 
   const second = withGit({}, () => publishKnowledgeSave(root, COORD, {
-    area: 'coord', id: ID_A, key: 'r', body: '# Note\n', expectedRevision: null,
+    area: 'coord', id: ID_A, key: 'r', kind: 'note', body: '# Note\n', expectedRevision: null,
   }));
   assert.equal(second.status, 'published');
   assert.equal(second.partial, false);
@@ -392,7 +392,7 @@ test('an injected navigation failure yields a partial result that a retry comple
   assert.equal(readFile(root, 'coord/index.md'), '<!-- agent-tree-navigation:start -->\n- [r](notes/r.md) — note\n<!-- agent-tree-navigation:end -->\n');
 
   const third = withGit({}, () => publishKnowledgeSave(root, COORD, {
-    area: 'coord', id: ID_A, key: 'r', body: '# Note\n', expectedRevision: null,
+    area: 'coord', id: ID_A, key: 'r', kind: 'note', body: '# Note\n', expectedRevision: null,
   }));
   assert.equal(third.status, 'unchanged');
   assert.equal(third.partial, false);
@@ -406,7 +406,7 @@ test('an index sync failure is reported and repaired by a retry sync', (t) => {
     publishGitChanges: gitSpy(calls),
     syncMarkdownMemory() { throw new MarkdownSnapshotError('stale_write', 'snapshot changed'); },
   }, () => publishKnowledgeSave(root, COORD, {
-    area: 'coord', id: ID_A, key: 's', body: '# S\n', expectedRevision: null,
+    area: 'coord', id: ID_A, key: 's', kind: 'note', body: '# S\n', expectedRevision: null,
   }));
   assert.equal(first.status, 'partial');
   assert.equal(first.partial, true);
@@ -423,7 +423,7 @@ test('an index sync failure is reported and repaired by a retry sync', (t) => {
   assert.equal(readMarkdownSnapshot(root).status, 'missing');
 
   const second = withGit({}, () => publishKnowledgeSave(root, COORD, {
-    area: 'coord', id: ID_A, key: 's', body: '# S\n', expectedRevision: null,
+    area: 'coord', id: ID_A, key: 's', kind: 'note', body: '# S\n', expectedRevision: null,
   }));
   assert.equal(second.status, 'published');
   assert.equal(second.partial, false);
@@ -437,7 +437,7 @@ test('an index sync failure is reported and repaired by a retry sync', (t) => {
   assert.ok(snapshot.snapshot.documents.some((record) => record.id === ID_A));
 
   const third = withGit({}, () => publishKnowledgeSave(root, COORD, {
-    area: 'coord', id: ID_A, key: 's', body: '# S\n', expectedRevision: null,
+    area: 'coord', id: ID_A, key: 's', kind: 'note', body: '# S\n', expectedRevision: null,
   }));
   assert.equal(third.status, 'unchanged');
   assert.equal(third.partial, false);
@@ -451,7 +451,7 @@ test('a non-object sync failure maps to the publication_failed fallback', (t) =>
     publishGitChanges: gitSpy(),
     syncMarkdownMemory() { throw 'boom'; },
   }, () => publishKnowledgeSave(root, COORD, {
-    area: 'coord', id: ID_B, key: 'b', body: '# B\n', expectedRevision: null,
+    area: 'coord', id: ID_B, key: 'b', kind: 'note', body: '# B\n', expectedRevision: null,
   }));
   assert.equal(result.status, 'partial');
   assert.equal(result.partial, true);
@@ -460,7 +460,7 @@ test('a non-object sync failure maps to the publication_failed fallback', (t) =>
 });
 
 test('git publication failure and conflict surface as partial results', (t) => {
-  const request = { area: 'coord', id: ID_A, key: 'g', body: '# G\n', expectedRevision: null };
+  const request = { area: 'coord', id: ID_A, key: 'g', kind: 'note', body: '# G\n', expectedRevision: null };
   const failedRoot = tmpRoot(t);
   areaDir(failedRoot, 'coord');
   const failed = withServiceDeps({
@@ -491,7 +491,7 @@ test('partial results keep body and root path out of the JSON payload', (t) => {
     publishGitChanges: gitSpy(),
     syncMarkdownMemory() { throw new MarkdownSnapshotError('stale_write', 'snapshot changed'); },
   }, () => publishKnowledgeSave(root, COORD, {
-    area: 'coord', id: ID_C, key: 'p', body: '# Note\nsecret-body', expectedRevision: null,
+    area: 'coord', id: ID_C, key: 'p', kind: 'note', body: '# Note\nsecret-body', expectedRevision: null,
   }));
   assert.equal(result.partial, true);
   const json = JSON.stringify(result);

@@ -100,6 +100,8 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 | `contacts remove <address> --name <alias>` | Remove an alias. Owner only. |
 | `task list [address] [--json]` | Inspect open and closed briefs. |
 | `task resolve <address> <slug-or-name>` | Resolve one open brief unambiguously. |
+| `task update <address> <brief-name-or-slug> [--goal <text>] [--criteria <list>] [--depends-on <list>] [--status <planned\|in_progress\|blocked\|handoff\|review>] [--next-step <text>] [--links <list>] [--attempt <id>]` | Model-free: extend an existing OPEN task brief with the stable assignment fields (goal, criteria, dependency task doc IDs, status, next step, knowledge links) stored in a managed Ktav body region plus a deterministic stable task ID/metadata (legacy briefs adopted in place, author text preserved); repeated identical call is an exact no-op, new `--attempt` records only private executor/worktree/attempt state under ignored `_meta/<address>/task-memory.json`; `--links` updates metadata links; never creates, moves or closes a brief (see `dev/docs/knowledge/task-memory.md`). A slug, filename or `tasks/<name>` reference is resolved to the existing brief filename before validation; an agent may name its own node or a descendant, the owner any node; metadata owner is the trusted caller (never the target address) and a deterministic-id collision refuses `id_conflict`. |
+| `checkpoint save [--area <area>] [--goal <text>] [--done <list>] [--decisions <list>] [--blockers <list>] [--verification <text>] [--next-step <text>] [--links <list>] [--attempt <id>]` | Model-free: save the agent-formulated checkpoint (goal, done, decisions, blockers, verification, next step, knowledge links) into `<area>/checkpoint.md` metadata plus a managed Ktav body region, preserving author text; deterministic doc ID for legacy/absent files; navigation/index/Git policy through the unchanged knowledge publication service; executor/worktree/attempt kept only in ignored private `_meta/<area>/task-memory.json`; repeated identical call is an exact no-op; no stdin. A specialist defaults to its own area (other areas refused); the owner must pass `--area`; trusted author context (owner, explicit agent, worktree) is validated in the shared service before access. See `dev/docs/knowledge/task-memory.md`. |
 | `session list [address] [--json]` | Inspect session names, backend and state. |
 | `session new <address> <name> [--from <session>] [--memory] [--title "..."] [--backend <name>] [--backend-opt key=value]` | Make a named session; may invoke the backend. `--memory` starts a fresh session from the cell's file memory (role, child map, note index, task references) with no resumed or forked conversation; see [sessions-and-compact.md](references/sessions-and-compact.md). |
 | `session close <address> <name>` | Close a session while preserving history. |
@@ -162,7 +164,8 @@ node outside its reach (the message names the rule). The owner is never restrict
   `area approve`, `area refuse` (the caller must also be the requester's direct parent),
   `task open`, `task done`, `task resolve`, `task list`, `retire`. `task done` on its
   own brief stays refused: the delegator verifies the work and closes the brief.
-- Its own node or a descendant: `session new`, `session close`, `session list`, `compact`.
+- Its own node or a descendant: `session new`, `session close`, `session list`,
+  `compact`, `task update`.
 - Its own node only: `up`, `request-limit`, and `area list` (no address: its own requests
   and its direct children's). An agent forwards its own message to its parent and asks
   for its own limits.
@@ -187,6 +190,14 @@ from `--area` and the destination and every incoming-link area are checked per
 real discovered area — a specialist may write its own area and its descendant
 areas, and the tree owner must name `--area`),
 so no reach-table row is needed for them; `knowledge impact` stays owner-only.
+`task update` names the target cell directly (reach: the agent's own node or a
+descendant, the owner any node); the shared service re-checks the same
+own/descendant rule before any lock or read and uses the trusted caller
+context (`{ owner, agent, worktree }`, with `agent: null` only for the tree
+owner) as the document metadata owner — never the target address and never the
+raw brief reference. `checkpoint save` follows the knowledge module area
+authority (a specialist defaults `--area` to its own area; the owner must
+pass `--area`).
 
 This is a guard rail against accidents, not a security boundary: an agent with a
 shell can still edit files, and leaving its cell with `cd` makes the engine see
@@ -219,6 +230,22 @@ Closing moves the brief into `tasks/done/` and records the report; include what
 the agent delivered and what you verified. Do not mark it done solely on the
 agent's claim. Task writes/closure and agent turns can create commits in the
 project repository, limited to the agent's own folder (`config set --cell-commits off` stops them). Under `cell_commits=task` nothing commits per turn, at `task open` or at birth: `task open` accepts repeatable `--track <cell-relative-file>[@<sha256>]` (at most 8 per task; cell-relative, forward-slashed, safe segments, at most 200 chars, not `tasks/…` or `_meta/…`, not inside a child cell, an existing regular non-symlink file; the file's sha256 is recorded at open; a file with uncommitted changes at open is refused in the plain form — the engine cannot attribute pre-existing changes — unless the owner pins the exact baseline with `@<64-hex sha256>`), and `task done` commits the brief (post-move `tasks/done/<name>`, pre-move `tasks/<name>` only if it still exists and holds no staged version) plus tracked files whose content changed since open, whose attribution is unambiguous, and whose exact final bytes the close CONFIRMS with repeatable `--confirm <path>@<64-hex-sha256>` (OWNER-ONLY — an agent caller is refused with exit 1 before any write; agents close plain and never confirm bytes; task mode only; refused before any write under `current`/`off`, and for a path no open binding tracks) — the open-time `--track` hash proves only the baseline, so a manual owner edit after a clean-at-open bind, a hash that does not match the current content, and deletions are NEVER committed: they are reported on stderr ("unconfirmed by the close, kept uncommitted …") and their bindings stay retained flagged `contested`-unconfirmed (never pruned; they do not block other tasks — only a co-tracked ambiguous binding does; a brief path with staged content is excluded and a refused shared file keeps its binding flagged `contested` so closing both overlapping tasks refuses both), the close publishes through git plumbing (hash-object --stdin --path — bytes as git would store them, attributes honored → level-by-level mktree merge of the ROOT tree preserving every foreign entry and mode, refusing non-UTF-8 names → commit-tree → ONE atomic update-ref; a staged change on a task path whose blob differs from HEAD refuses BEFORE publication with no pending; the full new index is PREPARED OUTSIDE the real index (the current index bytes are copied first and the `ls-files -s --full-name -z -- ':/'` capture is derived from that same copy, so the capture and the bytes can never disagree), then installed atomically under EXCLUSIVE ownership of `<gitDir>/index.lock` ('wx' write of the prepared bytes) after ONE CAS update-ref — drift after the close shows as unstaged, never staged; a TEMPORARILY busy index (the exclusive create hits an existing lock) records a pending retry at the next close, a stale (meanwhile-changed) index refuses with no pending, a rename failure leaves the commit published but the index unaligned with a quoted manual-command diagnostic, and an unconfirmed kill at update-ref is reported as an unknown outcome with no retry; an unborn repository refuses cleanly with no pending; a bytes-changed-before-publication refusal records no pending), and pending retries commit only byte-identical versions with an unchanged index; anything else is reported on stderr and left for the owner's manual git commit; they do not merge changes into the user's branch.
+
+### Checkpoints
+
+- Update the checkpoint (`checkpoint save`) on a stage change, when a blocker
+  appears or resolves, at handoff, and before normal task completion when the
+  state changed.
+- The engine records only observed facts (IDs, revisions, attempt timestamps);
+  the agent formulates the meaning (goal, done, decisions, blockers,
+  verification, next step, knowledge links). Unreported thoughts can be lost
+  on a crash; only explicitly reported state is persisted.
+- No model or backend call is made, and the installer and the commands create
+  no active background job, timer, cron or daemon — for long work the
+  supporting harness calls `checkpoint save` at its own interval.
+- Recovery reads the published Markdown and manifests without an original
+  TaskList; clean clones lack the private `_meta` state. Retries are
+  idempotent. See `dev/docs/knowledge/task-memory.md`.
 
 New briefs can render `{{variables}}` from `.agents/<address>/preamble.md`, falling
 back to `.agents/_meta/preamble.md`. Pass repeatable `--task-var key=value` only

@@ -247,6 +247,10 @@ export const COMMAND_FLAGS = {
     open: ['slug', 'task-var', 'track'],
     resolve: [],
     done: ['confirm'],
+    update: ['goal', 'criteria', 'depends-on', 'status', 'next-step', 'links', 'attempt'],
+  },
+  checkpoint: {
+    save: ['area', 'goal', 'done', 'decisions', 'blockers', 'verification', 'next-step', 'links', 'attempt'],
   },
   // A flat list on purpose: `runs <address>` must still reach a ledger of an address with no
   // passport (a failed birth), which a nested subcommand table would refuse. `--timeout` belongs to

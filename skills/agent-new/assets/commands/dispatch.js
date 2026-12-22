@@ -42,6 +42,7 @@ import { cmdKnowledge } from '../lib/coordination/meta/knowledge-impact/index.js
 import { cmdDecisionRecord, cmdKnowledgeMove, cmdKnowledgeWrite } from '../lib/coordination/meta/knowledge-write/index.js';
 import { cmdEvents } from '../lib/events/view.js';
 import { cmdRetire, cmdCompact } from '../lib/lifecycle/session-lifecycle.js';
+import { cmdTaskUpdate, cmdCheckpointSave } from '../lib/work/tasks/command.js';
 import {
   cmdTree, cmdSubtree, cmdStatus, cmdLog, cmdCost, cmdCostAcknowledge, cmdCostUnresolved,
   cmdConfig, cmdRequestLimit, cmdLimits, cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns,
@@ -53,7 +54,7 @@ export const defaultDispatchDeps = Object.freeze({
   readStdin, readMeta, appendDialog, setDispatchedBrief, cmdSend, preflightSend,
   printSendResult, cmdNew, cmdDelegateArea, cmdArea, cmdAreaHandoff, cmdAreaList, cmdAreaReturn, cmdUp, cmdRelay, cmdTree, cmdSubtree, cmdStatus, cmdLog, cmdCost,
   cmdCostAcknowledge, cmdCostUnresolved, cmdConfig, cmdRequestLimit, cmdLimits,
-  cmdLocks, cmdSession, cmdContacts, cmdTask, cmdRuns, cmdEvents, cmdRetire, cmdCompact, cmdMigrate, cmdProfile, cmdSpecialist: specialistSearch,
+  cmdLocks, cmdSession, cmdContacts, cmdTask, cmdTaskUpdate, cmdCheckpointSave, cmdRuns, cmdEvents, cmdRetire, cmdCompact, cmdMigrate, cmdProfile, cmdSpecialist: specialistSearch,
   cmdHandoffDiagnose,
   cmdMovePreview,
   cmdIndex,
@@ -368,7 +369,10 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     case 'retire': return deps.cmdRetire();
     case 'compact': return deps.cmdCompact();
     case 'session': return deps.cmdSession();
-    case 'task': return deps.cmdTask();
+    case 'task': return (Array.isArray(parsedArgs?._) && parsedArgs._[0] === 'update')
+      ? deps.cmdTaskUpdate({ parsedArgs, caller })
+      : deps.cmdTask();
+    case 'checkpoint': return deps.cmdCheckpointSave({ parsedArgs, caller });
     case 'runs': {
       if (subName === 'wait') {
         return cmdRunsWait({ runId: parsedArgs._[1], timeoutS: timeoutFromFlag(parsedArgs.timeout), json: jsonRequested(parsedArgs), caller });
@@ -392,7 +396,7 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     case 'decision': return deps.cmdDecisionRecord({ parsedArgs, caller });
     case 'profile': return subName === 'restore' ? cmdProfileRestore(parsedArgs) : subName === 'configure' ? cmdProfileConfigure()
       : subName === 'update' ? cmdProfileUpdate({ parsedArgs, root: AGENTS_ROOT }) : deps.cmdProfile();
-    default: return die('Commands: new, send, up, relay, delegate, area, specialist, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, events, migrate, move, index, integrity, doctor, knowledge, decision, profile', 1);
+    default: return die('Commands: new, send, up, relay, delegate, area, specialist, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, events, migrate, move, index, integrity, doctor, knowledge, decision, profile, checkpoint', 1);
   }
 }
 
