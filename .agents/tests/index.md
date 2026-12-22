@@ -1,5 +1,6 @@
 <!-- agent-tree-navigation:start -->
 - [charter](charter.md) — charter
+- [checkpoint](checkpoint.md) — checkpoint
 - [ci-first-job-then-matrix](decisions/ci-first-job-then-matrix.md) — decision
 - [memory-comparison-needs-hidden-fact](decisions/memory-comparison-needs-hidden-fact.md) — decision
 - [notes/check-artifacts.md](notes/check-artifacts.md) (legacy)
