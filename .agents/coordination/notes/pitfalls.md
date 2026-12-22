@@ -1,3 +1,14 @@
+```ktav agent-tree-metadata
+format: 1
+id: doc-941dfa95-313b-4040-8045-bc813fd8d62e
+key: pitfalls
+owner: owner
+kind: note
+links: []
+sources: []
+superseded_by: null
+verified: null
+```
 # Pitfalls found
 
 Conclusions. Each one has a reason in the code.
@@ -16,4 +27,4 @@ Conclusions. Each one has a reason in the code.
 
 7. `migrate` takes only the config mutex. It must not take session locks; a session that starts during a run is not blocked, which is accepted because the steps touch no session state.
 
-8. A torn lock is not counted as live by migrate. Open: it is not covered by a test or a decision.
+8. A torn lock is not counted as live by migrate: an unreadable file is stale, and the migration leaves it as it is. Covered by "a torn (unparseable) lock file is not live" in `migrate.test.js` (PR #28).

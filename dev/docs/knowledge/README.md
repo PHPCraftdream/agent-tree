@@ -24,7 +24,8 @@ protects them, traps, why decisions were made, how to check a change, and what i
 | [mcp.md](mcp.md) | §14 `mcp`: the optional stdio MCP server over the write commands, its tools, identity, protocol and how to add a tool (#96) |
 | [task-close.md](task-close.md) | §12 `task done`: required verification and knowledge statement, claim vs acceptance, close commits and retries |
 | [session-loss.md](session-loss.md) | §15 end-to-end check: total loss of sessions and index, recovery by another backend, criteria to assertions, limits |
-| [session-loss-live-run.md](session-loss-live-run.md) | Voluntary paid live run on four harnesses and pilot on three specialists; not run yet |
+| [session-loss-live-run.md](session-loss-live-run.md) | Procedure of the voluntary paid live run on four harnesses and pilot on three specialists |
+| [session-loss-live-results.md](session-loss-live-results.md) | What those runs showed on 2026-12-22: results, defects, lessons |
 
 ## Rules for a page
 

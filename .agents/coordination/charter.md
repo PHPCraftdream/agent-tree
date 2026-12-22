@@ -1,3 +1,14 @@
+```ktav agent-tree-metadata
+format: 1
+id: doc-c4fd8d77-72c5-491a-ae03-fca2beece6c6
+key: charter
+owner: owner
+kind: charter
+links: []
+sources: []
+superseded_by: null
+verified: null
+```
 # Contract: coordination
 
 Role: owns session locks, process identity and reclaim, the cost journal, passport metadata, orphan outcomes, the on-disk tree format (lib/coordination/), the prompt journal (lib/work/prompts/), the read-only subtree view (lib/views/subtree/), the node-reach rules (lib/foundation/state/caller.js), the engine-hint helper (lib/foundation/hint.js), `delegate task` / `delegate area` provenance and area requests (commands/dispatch.js, lib/lifecycle/area/, lib/lifecycle/birth/preflight.js), and the `--json` helpers (lib/views/json.js). Keeps dev/docs/knowledge/coordination.md accurate (at most 300 lines, English).
@@ -19,8 +30,8 @@ Role: owns session locks, process identity and reclaim, the cost journal, passpo
 - Suspected-orphan: a backend `orphanPossible: true` (or the timeout text when the field is absent) keeps the lock held and flagged. Only `locks release --force` clears it; never by age or PID. Non-writing listings use `lockEntriesReadOnly()`.
 - Cost journal `_meta/cost-journal.jsonl`: append-only, one tree-wide file, source of truth for spend and unknown-cost taint. Intent before the paid call, settlement after. Unpaired intent of a dead owner = unknown cost. Pending reservations count toward headroom. Budget admission under one short journal-mutex hold. A delegated call is admitted like any call.
 - Passport metadata: mutations under the cell mutex (`updateMeta` rereads); ledgers recomputed; legacy `session_id` read as `sessions.main`.
-- On-disk format: integer `format_version` in `_meta/config.json`; missing = 0. Engine format is 5 (`ENGINE_FORMAT_VERSION`, `skills/agent-new/assets/lib/coordination/format.js`). The live tree is at format 4 and needs `migrate` after the next promote (parent's step).
-  - Steps: 0→1 stamps and removes legacy cell `lock.json`; 1→2 accepts the tree policy; 2→3 moves each cell's `.git` to `_meta/<address>/legacy-cell.git` (shared git); 3→4 accepts pending area requests; 4→5 accepts `backend` and `backend_opts` on area requests (stamp-only).
+- On-disk format: integer `format_version` in `_meta/config.json`; missing = 0. On format 7 the same number is in tracked `config.ktav`. Engine format and the live tree are 7 since 2026-12-22 (`ENGINE_FORMAT_VERSION`, `skills/agent-new/assets/lib/coordination/format.js`).
+  - Steps: 0→1 stamps and removes legacy cell `lock.json`; 1→2 accepts the tree policy; 2→3 moves each cell's `.git` to `_meta/<address>/legacy-cell.git` (shared git); 3→4 accepts pending area requests; 4→5 accepts `backend` and `backend_opts` on area requests (stamp-only); 5→6 switches to `prompt_retention` (stamp-only); 6→7 moves settings to Ktav.
   - `migrate --check` is read-only. `migrate` runs under `_meta/locks/_config.mutex`, applies steps in order, each idempotent and stamping last; refuses (exit 7) while a node lock is live or a git-suspected-orphan marker exists.
   - A newer tree is refused by every command (exit 1); an older one warns once on stderr.
   - The first birth into an empty tree stamps the engine format; a birth into a tree with nodes never stamps.

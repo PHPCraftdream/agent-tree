@@ -1,0 +1,71 @@
+# Live runs after session loss: results of 2026-12-22
+
+The owner permitted these runs. The procedure is in
+[session-loss-live-run.md](session-loss-live-run.md); the engine was the code of PR #27, on
+Windows 10. The numbers describe single runs, not averages.
+
+## Four harnesses continue another executor's work (#102)
+
+The same fixture for all: a half-finished change, a decision with a rejected approach, an external
+action with an unknown outcome, a deleted index, a hand edit and a renamed note. The new executor
+had no earlier conversation.
+
+| Harness | Model | Result | Size, time | Cost |
+| --- | --- | --- | --- | --- |
+| Claude Code 2.1.354 | `claude-haiku-5-5` | correct, accepted | 32 turns, 2.6 min | $0.033 |
+| Codex 0.178.0 | its configured model | code correct; not closed because of an engine defect (#105, fixed in PR #28) | 25 commands, 1.8 min | unknown |
+| OpenCode 2.0.23 | its default model | correct, accepted | 67 steps, 9.9 min | reported 0 (subscription) |
+| Rush 0.3.0-alpha.1 | role `fast` | correct, accepted | 46 tool calls, 4.3 min | reported 0 (subscription) |
+
+In all four the change followed the decision, the external action was not repeated, control was
+taken with `--take-over`, and the hand edit survived. Claude Code, Codex and OpenCode stated the
+reason and the rejected approach before the first change; Rush keeps only its final text, so the
+order could not be checked there.
+
+Not counted, because our own setup prevented the work: Codex started at the project root (its
+sandbox closes `.agents`), OpenCode with permission rules in the wrong order or stopped early, and
+Rush refused by its provider's peak hours before any model call.
+
+### What the runs found
+
+| Finding | State |
+| --- | --- |
+| `task list` advised the caller's own node and refused it; nothing said who closes a task. Claude Code lost 7 calls, OpenCode about half of its steps | PR #28 (#106) |
+| In the Codex sandbox git cannot start; the engine took it for a lost process and blocked the closing | PR #28 (#105) |
+| `recovery show` printed paths that did not open | PR #28 (#109) |
+| No `--help`: models ask for it, then read the engine's source | #111 |
+| A change to the source without a claim on the brief is not refused (Rush claimed only the checkpoint) | by design: claims guard memory, not source files |
+
+## Does the memory help? (#103, #107)
+
+The first pilot (#103) proved nothing: two prompts contained the answer, and the facts were also in
+the code and docs of the control copy.
+
+The second (#107) used questions whose full answer only the notes held, two runs per cell, Claude Code with
+`claude-haiku-5-5`, $0.05 for eight runs.
+
+| Question | With memory | Without |
+| --- | --- | --- |
+| `coordination`: was the area-approval flow ever run against a real Claude? | 2 of 2 correct, with the date | 0 of 2: one "unknown", one confident "no" |
+| `tests`: may a waiting limit be raised? | memory not read (a permission rule refused `recovery show`) | no conclusion |
+| `backend` | no suitable question found | |
+
+1. Memory reached the executor and gave the project's history, which nothing else held. The wrong
+   "no" would have paid again for a check already made.
+2. A benefit for changing code is not shown: every fact tried was also in the code, tests, docs or
+   a charter.
+3. It cost turns: 20 and 21 against 8 and 11. Part of that was the path defect (#109); notes listed
+   without their subject were another part (#110).
+
+## Lessons for the next run
+
+1. Check the harness configuration without a model first: can it run a command, write to `.agents`,
+   edit a source file? Three of our failed starts were configuration.
+2. Codex: working folder `<COPY>/.agents`, see section 6.1 of the
+   [integration guide](../../../skills/agent/references/integration.md).
+3. OpenCode 2: the `permissions` array, the general rule first. Use a private `opencode serve` and
+   `--server`; otherwise a shared service stays behind with this run's `AGENT_TREE_CALLER`.
+4. Do not mention `AGENT_TREE_CALLER` in the prompt: the model then writes it before `node`, and a
+   rule such as `Bash(node:*)` refuses the command.
+5. A control copy must also lose `tasks/`, `prompts/`, `_meta/**/dialog.md` and
+   `_meta/**/legacy-cell.git`, and be searched for the deciding fact.
