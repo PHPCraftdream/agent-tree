@@ -10,7 +10,11 @@ sources: [
     dev/docs/knowledge/mcp.md
 ]
 superseded_by: null
-verified: null
+verified: {
+    at: 2026-12-22
+    revision: git-f7cdfe7e005bb3fe470ca1c9a20624728ceff827
+    by: owner
+}
 ```
 # Owner rights over MCP are explicit
 
