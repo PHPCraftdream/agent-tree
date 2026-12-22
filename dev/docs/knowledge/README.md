@@ -18,6 +18,7 @@ protects them, traps, why decisions were made, how to check a change, and what i
 | [portable-memory-integrity.md](portable-memory-integrity.md) | Portable memory integrity check, doctor and confirmed repair CLI (#87) |
 | [knowledge-impact.md](knowledge-impact.md) | Knowledge impact core, owner-only `knowledge impact --base <ref>` CLI and CI portable-documents check (#83, #89) |
 | [knowledge-write-cli.md](knowledge-write-cli.md) | The `knowledge save`, `link` and `archive` / `decision record` CLI (#91): flags, stdin body, trusted context and the json-v2 projection |
+| [task-memory.md](task-memory.md) | §11 `task update` and `checkpoint save`: managed Markdown regions, private attempts, checkpoint rules |
 
 ## Rules for a page
 
