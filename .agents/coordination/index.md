@@ -13,7 +13,7 @@
 - [notes/prompt-journal.md](notes/prompt-journal.md) (legacy)
 - [notes/reach-table.md](notes/reach-table.md) (legacy)
 - [notes/subtree.md](notes/subtree.md) (legacy)
-- [notes/tree-format-migrations.md](notes/tree-format-migrations.md) (legacy)
+- [tree-format-migrations](notes/tree-format-migrations.md) — note
 - [tasks/2026-12-09-2148-docs-guide.md](tasks/2026-12-09-2148-docs-guide.md) (legacy)
 - [tasks/2026-12-10-0617-coverage-coordination.md](tasks/2026-12-10-0617-coverage-coordination.md) (legacy)
 - [tasks/done/2026-12-09-0954-probe-edit-refs.md](tasks/done/2026-12-09-0954-probe-edit-refs.md) (legacy)
