@@ -11,7 +11,8 @@ coverage/
 /docs/
 
 # agent-tree: cell bookkeeping (auto-maintained — do not hand-edit below)
-.agents/_meta/
+.agents/_meta/*
+!.agents/_meta/config.json
 .agents/**/.git/
 .agents/_meta/**/locks/
 .agents/**/*.tmp-*
