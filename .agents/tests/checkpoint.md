@@ -16,13 +16,14 @@ goal: CI proves every change on Node 18.17-24 on Ubuntu and Windows
 done: [
     coverage gate at 100 percent
     one job first and then seven
-    second memory pilot
+    second memory pilot and its repeat recorded
     live runs on four harnesses recorded
+    all notes checked against the code
 ]
 decisions: [
     ci-first-job-then-matrix
     memory-comparison-needs-hidden-fact
 ]
-verification: CI run 51017543301: 8 of 8 jobs passed
-next_step: Repeat the pilot pair for tests with a prompt that does not mention AGENT_TREE_CALLER
+verification: CI run 51062317573 on main: 8 of 8 jobs passed
+next_step: No open work: start from a new brief; judge the use of memory on real tasks and not on more artificial runs
 <!-- agent-tree-checkpoint:end -->
