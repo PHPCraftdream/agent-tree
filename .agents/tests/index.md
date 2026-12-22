@@ -3,7 +3,7 @@
 - [checkpoint](checkpoint.md) — checkpoint
 - [ci-first-job-then-matrix](decisions/ci-first-job-then-matrix.md) — decision
 - [memory-comparison-needs-hidden-fact](decisions/memory-comparison-needs-hidden-fact.md) — decision
-- [notes/check-artifacts.md](notes/check-artifacts.md) (legacy)
+- [check-artifacts](notes/check-artifacts.md) — note
 - [ci-host-independence](notes/ci-host-independence.md) — note
 - [notes/process-tests-cpu-cap.md](notes/process-tests-cpu-cap.md) (legacy)
 - [notes/promote.md](notes/promote.md) (legacy)
