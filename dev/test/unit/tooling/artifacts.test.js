@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  checkCommandTable, checkDeadLinks, checkDispatcherDocumented, checkKtavVendor, checkNpmScripts,
+  checkCommandTable, checkDeadLinks, checkDispatcherDocumented, checkHelp, checkKtavVendor, checkNpmScripts,
   checkPrivatePaths,
   checkProse, checkSkillRegistry, checkTreeFormat, checkUsageMessage, directoriesOf, formatFinding, isBrief,
   SKILL_MAX_BYTES, readTracked, reportArtifacts, runArtifactChecks,
@@ -135,6 +135,37 @@ test('every dispatcher command must be documented in the reference or a SKILL.md
   const dispatcher = "switch (c) {\n  case 'tree': return 1;\n  case 'new': return 2;\n}";
   const findings = checkDispatcherDocumented(['tree', 'new'], skills, 'dispatch.js', dispatcher);
   assert.deepEqual(findings.map((item) => [item.file, item.line]), [['dispatch.js', 3]]);
+});
+
+test('--help must cover the dispatcher and name only accepted flags', () => {
+  const leaf = (forms, extra = {}) => ({ purpose: 'p', forms: [forms], ...extra });
+  const commandFlags = { tree: ['json'], task: { list: [], done: ['ci'] }, runs: ['n', 'timeout'] };
+  const ctx = { commandFlags, globalFlags: ['cwd'] };
+  const good = {
+    tree: leaf('[address] --cwd <project>'),
+    task: { purpose: 'p', subs: { list: leaf(''), done: leaf('--ci <x>') } },
+    runs: { purpose: 'p', subs: { '': leaf('', { flags: ['n'] }), wait: leaf('', { flags: ['timeout'] }) } },
+    mcp: leaf(''),
+  };
+  assert.deepEqual(checkHelp('h.js', ['tree', 'task', 'runs', 'mcp'], { help: good, ...ctx }), []);
+
+  const bad = {
+    tree: leaf('--nope', { notes: 'use --json', example: 'tree --gone' }),
+    task: { purpose: 'p', subs: { list: leaf(''), extra: leaf('') } },
+    runs: { purpose: 'p', subs: { '': leaf('', { flags: ['ghost'] }) } },
+    ghost: leaf(''),
+  };
+  assert.deepEqual(checkHelp('h.js', ['tree', 'task', 'runs', 'new'], { help: bad, ...ctx }).map((item) => item.message), [
+    'command "new" has no --help entry',
+    '--help of "tree" names --nope, which the dispatcher does not accept there',
+    '--help of "tree" names --gone, which the dispatcher does not accept there',
+    '"task done" has no --help entry',
+    '--help describes "task extra", which the dispatcher does not implement',
+    'no "runs" --help entry shows --n',
+    'no "runs" --help entry shows --timeout',
+    '--help of "runs" lists --ghost, which the dispatcher does not accept there',
+    '--help describes "ghost", which the dispatcher does not implement',
+  ]);
 });
 
 test('agent memory: a brief skips prose rules, a note or charter keeps them, private paths apply to all', () => {

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync, lstatSync, readdirSync, symlinkSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import {
-  FOLDER_LIMITS, collectDeps, collectPublished,
+  FOLDER_LIMITS, TITLE_LIMITS, collectDeps, collectPublished, readTitle, titleOf,
 } from '../../../../../../../../../../skills/agent-new/assets/lib/work/tasks/recovery/collect.js';
 import {
   buildRecoveryReport, renderReport, reportDeps, summaryText,
@@ -36,11 +36,21 @@ const launch = (t, root, { stat = lstatSync, list = readdirSync } = {}) => {
   setMemoryDeps({
     agentsRoot: root, readMeta: () => null, recoveryReport: () => report(root),
     lstatSync: (path) => stat(here(path)), readdirSync: (path, options) => list(here(path), options),
+    readTitle: (path) => readTitle(here(path)),
   });
   t.after(() => setMemoryDeps());
   return memoryMessage('coord', { role: 'lead', children: [] }, 'fresh');
 };
 const lineOf = (text, start) => text.split('\n').find((line) => line.startsWith(start));
+// A heading line with the more deeply indented lines under it.
+const blockOf = (text, start) => {
+  const lines = text.split('\n');
+  const from = lines.findIndex((line) => line.startsWith(start));
+  const depth = start.length - start.trimStart().length;
+  let to = from + 1;
+  while (to < lines.length && lines[to].startsWith(' '.repeat(depth + 1))) to += 1;
+  return lines.slice(from, to).join('\n');
+};
 
 function tree(t) {
   const root = tmpRoot(t);
@@ -68,13 +78,13 @@ test('nested notes and decisions are named by relative path, in both outputs', (
 
   const value = report(root);
   const shown = renderReport(value).join('\n');
-  assert.match(shown, /notes: 3\n {2}Decision files: <agents-root>\/coord\/decisions\/api\/names\.md; <agents-root>\/coord\/decisions\/why\.md\n/);
-  assert.match(shown, /\n {2}Notes: <agents-root>\/coord\/notes\/git\/deep\/more\.md; [^\n]*<agents-root>\/coord\/notes\/z\.md\n/);
+  assert.match(shown, /notes: 3\n {2}Decision files:\n {4}<agents-root>\/coord\/decisions\/api\/names\.md\n {4}<agents-root>\/coord\/decisions\/why\.md\n/);
+  assert.match(shown, /\n {2}Notes:\n {4}<agents-root>\/coord\/notes\/git\/deep\/more\.md\n[\s\S]* {4}<agents-root>\/coord\/notes\/z\.md\n/);
   assert.match(shown, /<agents-root> in the paths below is the --agents-root directory/);
   assert.ok(!summaryText(value).includes('Notes:'), 'the launch message has its own note index');
 
-  const notes = lineOf(launch(t, root), '- Notes');
-  assert.match(notes, /: notes\/git\/deep\/more\.md; notes\/git\/raw\.txt; notes\/git\/shared\.md; notes\/z\.md$/);
+  const notes = blockOf(launch(t, root), '- Notes');
+  assert.match(notes, /:\n {2}notes\/git\/deep\/more\.md\n {2}notes\/git\/raw\.txt\n {2}notes\/git\/shared\.md\n {2}notes\/z\.md$/);
   assert.doesNotMatch(notes, /secret|charter|prompts|_meta|link|leak/);
 });
 
@@ -101,13 +111,13 @@ test('depth, folder and list limits are stated, never silent', (t) => {
   assert.deepEqual([facts.notesCut, facts.decisionsCut], [true, true]);
 
   const shown = renderReport(report(root)).join('\n');
-  assert.match(shown, /notes: 46 \(\+more in subfolders not listed\)\n {2}Decision files: [^\n]*a\.md \(\+more in subfolders not listed\)\n/);
-  assert.match(lineOf(shown, '  Notes:'), /\(\+6 more not listed\) \(\+more in subfolders not listed\)$/);
-  assert.match(lineOf(launch(t, root), '- Notes'), /\(\+more[^)]*not listed\)$/);
+  assert.match(shown, /notes: 46 \(\+more in subfolders not listed\)\n {2}Decision files:\n[\s\S]*a\.md\n {4}\(\+more in subfolders not listed\)\n/);
+  assert.match(blockOf(shown, '  Notes:'), /\(\+6 more not listed\) \(\+more in subfolders not listed\)$/);
+  assert.match(blockOf(launch(t, root), '- Notes'), /\(\+more[^)]*not listed\)$/);
 
   const short = tmpRoot(t);
   writeFile(short, `coord/notes/${deep}/deeper/hidden.md`, 'x\n');
-  assert.equal(lineOf(launch(t, short), '- Notes').split(': ').pop(), 'none (+more in subfolders not listed)');
+  assert.equal(blockOf(launch(t, short), '- Notes').split(': ').pop(), 'none (+more in subfolders not listed)');
 });
 
 // Every "*.md" path of a text, resolved from `from`.
@@ -149,10 +159,10 @@ test('every path of both outputs opens: from --cwd, and from the cell for the la
 test('the summary names whole decision paths and counts the rest', (t) => {
   const root = tmpRoot(t);
   for (let i = 0; i < 30; i += 1) writeFile(root, `coord/decisions/choice-${String(i).padStart(2, '0')}.md`, 'x\n');
-  const line = lineOf(summaryText(report(root)), '  Decision files:');
-  assert.ok(line.length <= 302, line);
-  assert.match(line, /^ {2}Decision files: (decisions\/choice-\d\d\.md; )*decisions\/choice-\d\d\.md \(\+\d+ more not listed\)$/);
-  assert.equal(lineOf(renderReport(report(root)).join('\n'), '  Decision files:').split('; ').length, 30);
+  const block = blockOf(summaryText(report(root)), '  Decision files:');
+  assert.ok(block.length <= 340, block);
+  assert.match(block, /^ {2}Decision files:\n( {4}decisions\/choice-\d\d\.md\n)+ {4}\(\+\d+ more not listed\)$/);
+  assert.equal(blockOf(renderReport(report(root)).join('\n'), '  Decision files:').split('\n').length, 31);
 });
 
 test('a subfolder that is no longer a plain directory, or cannot be listed, refuses', (t) => {
@@ -179,4 +189,70 @@ test('a subfolder that is no longer a plain directory, or cannot be listed, refu
     return readdirSync(path, options);
   };
   assert.throws(() => launch(t, root, { list: tasksDenied }), /unreadable \(tasks listing failed: EACCES\)/);
+});
+
+// #110: notes and decisions are named with their own heading.
+const BLOCK = '```ktav agent-tree-metadata\nformat: agent-tree-knowledge\n```\n';
+
+test('the title is the first heading of the body: bounded, one line, data only', () => {
+  assert.equal(titleOf('intro\n## two\n```sh\n# a comment\n```\n# Real title ##\n'), 'Real title');
+  assert.equal(titleOf('\uFEFF# With BOM and CRLF\r\n'), 'With BOM and CRLF');
+  assert.equal(titleOf('# a\u0007b\u202Ec\u2028d\te\n'), 'a b c d e');
+  const long = titleOf(`# ${'w'.repeat(300)}\n`);
+  assert.equal(long.length, TITLE_LIMITS.chars);
+  assert.ok(long.endsWith('…'));
+  assert.equal(titleOf(`# ${'w'.repeat(98)}\u{1F600}tail\n`), `${'w'.repeat(98)}…`, 'no half of a surrogate pair');
+  for (const none of ['', 'text only\n', '# \u0001\n', `${BLOCK}# after broken metadata\n`, '```ktav agent-tree-metadata\nopen\n']) {
+    assert.equal(titleOf(none), null, JSON.stringify(none));
+  }
+  assert.equal(titleOf('text\n# cut off', true), null, 'a line cut by the read limit is not a title');
+});
+
+test('a title is read from a plain file only, and only from its head', (t) => {
+  const root = tree(t);
+  writeFile(root, 'coord/big.md', `${'x\n'.repeat(TITLE_LIMITS.bytes)}# too far\n`);
+  writeFile(root, 'coord/head.md', `# near\n${'x\n'.repeat(TITLE_LIMITS.bytes)}`);
+  assert.equal(readTitle(join(root, 'coord', 'head.md')), 'near');
+  assert.equal(readTitle(join(root, 'coord', 'big.md')), null);
+  for (const path of ['coord/notes', 'coord/notes/link', 'coord/missing.md']) assert.equal(readTitle(join(root, path)), null, path);
+  const saved = collectDeps.statEntry;
+  t.after(() => { collectDeps.statEntry = saved; });
+  collectDeps.statEntry = () => { throw new Error('EACCES'); };
+  assert.equal(readTitle(join(root, 'coord', 'head.md')), null);
+});
+
+test('recovery show names each file with its title; json-v2 keeps paths only', (t) => {
+  const root = tree(t);
+  writeFile(root, 'coord/notes/z.md', '# Delivery limits\n');
+  writeFile(root, 'coord/decisions/why.md', '# Why retries stop\n');
+  const value = report(root);
+  const lines = renderReport(value).join('\n').split('\n');
+  assert.ok(lines.includes('    <agents-root>/coord/notes/z.md — Delivery limits'));
+  assert.ok(lines.includes('    <agents-root>/coord/decisions/why.md — Why retries stop'));
+  assert.ok(lines.includes('    <agents-root>/coord/notes/git/shared.md'), 'no heading, path only');
+  const projected = JSON.stringify(projectRecoveryResult('recovery show', value));
+  assert.ok(!projected.includes('Delivery limits') && !projected.includes('Why retries'));
+
+  const bare = summaryText(report(tree(t)));
+  assert.ok(summaryText(value).includes('    decisions/why.md — Why retries stop'));
+  assert.equal(summaryText(value, bare.length), bare, 'without spare room no title');
+  assert.equal(summaryText(value, bare.length + 17), bare.replace('decisions/why.md', 'decisions/why.md — Why retries s…'));
+});
+
+test('the launch message adds titles only from the room that paths leave', (t) => {
+  const root = tree(t);
+  writeFile(root, 'coord/notes/z.md', '# Delivery limits\n');
+  writeFile(root, 'coord/decisions/why.md', '# Why retries stop\n');
+  const message = launch(t, root);
+  assert.match(message, /\n {2}notes\/z\.md — Delivery limits\n/);
+  assert.match(message, /\n {4}decisions\/why\.md — Why retries stop\n/);
+  assert.match(message, /\n {2}notes\/git\/raw\.txt\n/, 'only markdown files have titles');
+
+  const many = tmpRoot(t);
+  const name = (i) => `n${String(i).padStart(2, '0')}.md`;
+  for (let i = 0; i < 45; i += 1) writeFile(many, `coord/notes/${name(i)}`, `# ${'title '.repeat(30)}\n`);
+  const full = launch(t, many);
+  assert.ok(full.length <= 6000, String(full.length));
+  for (let i = 0; i < 40; i += 1) assert.match(full, new RegExp(`\\n {2}notes/${name(i).replace('.', '\\.')} — title`));
+  assert.match(full, /\n {2}\(\+5 more not listed\)\n/);
 });

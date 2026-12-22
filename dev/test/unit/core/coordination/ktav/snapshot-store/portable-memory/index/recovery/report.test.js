@@ -277,7 +277,7 @@ test('the summary is bounded and keeps the safety rules first', (t) => {
   assert.ok(short.endsWith('(+more not listed)'));
   const usual = summaryText(value);
   assert.ok(usual.endsWith('(+more not listed)'), 'many open tasks overflow the launch summary');
-  assert.ok(usual.includes('Decision files: decisions/why.md') && usual.includes('next step:'), 'decisions and the next step survive it');
+  assert.ok(usual.includes('Decision files:\n    decisions/why.md') && usual.includes('next step:'), 'decisions and the next step survive it');
   assert.ok(summaryText(value, 100000).split('\n').every((line) => line.length <= 302));
 });
 

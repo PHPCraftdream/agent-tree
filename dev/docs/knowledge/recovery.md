@@ -32,6 +32,16 @@ stated (`+N more not listed`, `+more in subfolders not listed`). The text report
 the json-v2 result carries `decisions` and `notes` as `{ total, paths, more_in_subfolders }` with at
 most 40 paths, so an MCP client can read the files.
 
+The text names one file per line, each with its own title: the first `# ` heading of the body
+(after the metadata block, outside code fences). The title is data: control and invisible
+characters are dropped, it is cut at 100 characters, only the first 8 KiB of a plain file are
+read (never through a link) and only for the first 40 files of each list. No heading, no title.
+In the `session new --memory` message paths come first and titles take only the room left, so
+they never push a path or a summary line out.
+
+json-v2 and `recovery_show` deliberately carry no titles: their projection holds facts and no
+document prose. A client that needs a title reads the file it is given.
+
 ## Paths
 
 Every document path in the output opens as written:
@@ -50,8 +60,10 @@ Recovery: builder (read-only; control not taken)
   File paths are relative to the --cwd directory.
   ...
   Indexes: .agents/builder/index.md present; notes: 1
-  Decision files: .agents/builder/decisions/retry-policy.md
-  Notes: .agents/builder/notes/delivery-limits.md
+  Decision files:
+    .agents/builder/decisions/retry-policy.md — Retry policy
+  Notes:
+    .agents/builder/notes/delivery-limits.md — Delivery limits
   Checkpoint .agents/builder/checkpoint.md:
 ```
 
@@ -134,8 +146,8 @@ ignores `claims` and does not enforce them.
 
 The launch message carries a recovery summary (same facts, at most 2200 characters, safety rules
 first) inside the unchanged 6000-character cap. Its note index names the files of `notes/` and its
-subfolders under the same rules (at most 40). It holds managed checkpoint and task fields, not
-document bodies. It takes no control and carries no token or native session id; native
+subfolders under the same rules (at most 40). It holds managed checkpoint and task fields and the
+headings of notes and decisions, not document bodies. It takes no control and carries no token or native session id; native
 continuation is not required. A symlinked recovery document refuses the launch; any other read
 failure is stated in the message.
 

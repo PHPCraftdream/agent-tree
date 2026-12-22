@@ -47,6 +47,7 @@ import { relative as pathRelative } from 'node:path';
 import { cellDir } from '../state.js';
 import { repositoryDeps, hashBlob } from './repository.js';
 import { haltIfKillUnconfirmed } from './orphan.js';
+import { linkNavigation, relinkNavigation } from '../../coordination/meta/knowledge-write/navigation.js';
 
 const errText = (res) => (res.stderr || '').trim();
 
@@ -247,6 +248,23 @@ const discardTemp = (p) => { try { repositoryDeps.unlink(p); } catch { /* alread
 // tree, aligned } on success; `aligned` carries each published entry's
 // resolved { rootRel, cellRel, mode, blob | remove, headMode, headBlob } for
 // the index prepare and the staged-conflict check.
+// A close commit that leaves out index.md (nobody confirmed its bytes) still moves or adds the brief's
+// link in the committed version, and nothing else of it. A staged index.md is the owner's: left alone.
+function withClosedLink(address, message, entries) {
+  const name = message.match(/^task done: (.+)$/)?.[1];
+  const brief = entries.find((entry) => entry.path === `tasks/done/${name}`);
+  if (!name || !brief || entries.some((entry) => entry.path === 'index.md')) return entries;
+  if (run(address, ['diff', '--cached', '--quiet', '--', ':(literal)index.md'], 'index.md staged').status !== 0) return entries;
+  // Only a regular file committed at HEAD: never create one here, never rewrite a link.
+  const listed = run(address, ['ls-tree', '-z', 'HEAD', '--', 'index.md'], 'index.md listed at HEAD');
+  if (listed.status !== 0 || !/^100(?:644|755) blob /.test(listed.stdout || '')) return entries;
+  const head = run(address, ['cat-file', 'blob', 'HEAD:./index.md'], 'index.md at HEAD');
+  if (head.status !== 0 || head.stdout.includes('\uFFFD')) return entries;
+  const next = relinkNavigation(head.stdout, `tasks/${name}`, `tasks/done/${name}`)
+    ?? linkNavigation(head.stdout, `tasks/done/${name}`, brief.blob.toString('utf8'));
+  return next === null ? entries : [...entries, { path: 'index.md', blob: Buffer.from(next, 'utf8'), mode: null }];
+}
+
 export function buildTaskSnapshot(address, message, entries, { fnName = 'commitTaskCell' } = {}) {
   // ===== PHASE 0: guards → read-only screening → odb-only object writes =====
   // 1. Unborn HEAD vs a broken repository: `rev-parse --verify -q HEAD` exits
@@ -277,7 +295,7 @@ export function buildTaskSnapshot(address, message, entries, { fnName = 'commitT
   if (prefix === null) { /* node:coverage ignore next 2 */ // agents root outside the repository layout
     return { result: 'failed', refused: true, reason: `the cell "${address}" is outside the project directory — refusing to publish into an unknown repository layout` };
   }
-  const rooted = entries.map((e) => ({ ...e, rootRel: `${prefix}${e.path}` }));
+  const rooted = withClosedLink(address, message, entries).map((e) => ({ ...e, rootRel: `${prefix}${e.path}` }));
   for (const e of rooted) {
     if (utf8Suspect(e.rootRel)) return utf8Refusal(e.rootRel);
   }

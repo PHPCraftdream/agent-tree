@@ -14,7 +14,7 @@ tasks need a registered node, and registering one ([agent-new](../agent-new/SKIL
 `ENGINE` and `PROJECT` are found as in [agent](../agent/SKILL.md): the engine is
 [`../agent-new/assets/agent-tree.js`](../agent-new/assets/agent-tree.js). Every command is
 `node "<ENGINE>" <command> --cwd "<PROJECT>"`. The owner names `--area`; an agent of the tree
-writes to its own area.
+writes to its own area. Any command with `--help` prints its syntax and runs nothing.
 
 ## Start or resume work
 

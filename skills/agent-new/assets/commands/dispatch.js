@@ -19,14 +19,16 @@ import { cmdProfileUpdate } from '../lib/work/profiles/profile-update.js';
 import { specialistSearch } from '../lib/views/cold/specialist.js';
 import {
   TaskBriefCollision, TaskMutexBusy, withTaskMutex,
-  writeTaskBrief, composeBrief, appendTaskFollowup, resolveTaskFile, assertNoOpenSlugClash,
+  composeBrief, resolveTaskFile, assertNoOpenSlugClash,
 } from '../lib/work/tasks.js';
+import { publishTaskBrief, publishTaskFollowup } from '../lib/work/tasks/closure.js';
 import { setDispatchedBrief, cmdSend, preflightSend, printSendResult, cmdUp, cmdRelay, setOutcomeSink } from '../lib/lifecycle/wake.js';
 import { startDetachedRun, runDetachedChild, detachRequested } from '../lib/lifecycle/wake/detach.js';
 import { cmdRunsWait, cmdRunsResult, timeoutFromFlag } from '../lib/lifecycle/wake/runs-wait.js';
 import { cmdRunsCancel } from '../lib/lifecycle/wake/runs-cancel.js';
 import { jsonRequested, runSendJson, parseAsks } from '../lib/views/json.js';
-import { dispatchOutputFormat } from '../lib/foundation/backend-call/json-v2.js';
+import { dispatchOutputFormat, helpDocument } from '../lib/foundation/backend-call/json-v2.js';
+import { helpRequested, resolveHelp } from './help/help.js';
 import { cmdNew } from '../lib/lifecycle/birth.js';
 import { cmdDelegateArea } from '../lib/lifecycle/area/request.js';
 import { cmdArea } from '../lib/lifecycle/area/decide.js';
@@ -72,8 +74,8 @@ export const defaultDispatchDeps = Object.freeze({
   writeError: (...parts) => console.error(...parts),
   eventsAppend: appendEvent,
   assertValidName, requireFlagValue, resolveSessionFlag, parseTaskVars,
-  isSafeShortName, tasksDir, tasksDoneDir, withTaskMutex, writeTaskBrief,
-  composeBrief, appendTaskFollowup, resolveTaskFile, assertNoOpenSlugClash,
+  isSafeShortName, tasksDir, tasksDoneDir, withTaskMutex, writeTaskBrief: publishTaskBrief,
+  composeBrief, appendTaskFollowup: publishTaskFollowup, resolveTaskFile, assertNoOpenSlugClash,
 });
 
 // Safe-event capture (#41): a task assignment (which caller, which node, which brief file)
@@ -91,7 +93,8 @@ function taskFlagError(flags, commandName, subName, dieFn) {
     ? `Unknown flag "${subName}"`
     : `Unknown subcommand "${flagLike ? '(missing)' : subName ?? '(missing)'}"`;
   preWork(bareFlag ? 'unknown_flag' : 'unknown_subcommand', () => dieFn(`${subject} for "${commandName}".`
-    + ` Allowed: ${Object.keys(flags).map((s) => (s ? `${commandName} ${s}` : commandName)).join(', ')}.`, 1));
+    + ` Allowed: ${Object.keys(flags).map((s) => (s ? `${commandName} ${s}` : commandName)).join(', ')}.`
+    + ` Syntax: ${commandName} --help`, 1));
 }
 
 /** Validate the command-level flags without invoking a command implementation. */
@@ -122,7 +125,8 @@ export function validateCommandFlags(commandName, subName, parsedArgs, {
   // table cannot see, so the narrowest correct gate is here at the consumption point.
   if (commandName === 'area' && subName === 'handoff' && parsedArgs.json !== undefined && parsedArgs._[1] !== 'diagnose') {
     preWork('unknown_flag', () => dieFn(`Unknown flag "--json" for "${scope}".`
-      + ' Allowed: --reason, --cwd, --agents-root, --output-format. --json is accepted only for "area handoff diagnose".', 1));
+      + ' Allowed: --reason, --cwd, --agents-root, --output-format. --json is accepted only for "area handoff diagnose".'
+      + ' Syntax: area handoff --help', 1));
   }
   // #46: `--resume` is a first-class entry of COMMAND_FLAGS.move.apply (verb-scoped flag
   // table), so the generic unknown-flag check below refuses it on `move preview` and
@@ -131,7 +135,7 @@ export function validateCommandFlags(commandName, subName, parsedArgs, {
   const unknown = Object.keys(parsedArgs).filter((key) => key !== '_' && !allowed.includes(key));
   if (unknown.length) {
     preWork('unknown_flag', () => dieFn(`Unknown flag${unknown.length > 1 ? 's' : ''} ${unknown.map((f) => `--${f}`).join(', ')} for "${scope}".`
-      + ` Allowed: ${allowed.map((f) => `--${f}`).join(', ')}.`, 1));
+      + ` Allowed: ${allowed.map((f) => `--${f}`).join(', ')}. Syntax: ${scope} --help`, 1));
   }
   return { scope, ownFlags };
 }
@@ -402,12 +406,28 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     case 'mcp': return deps.cmdMcp({ parsedArgs, dispatch, caller });
     case 'profile': return subName === 'restore' ? cmdProfileRestore(parsedArgs) : subName === 'configure' ? cmdProfileConfigure()
       : subName === 'update' ? cmdProfileUpdate({ parsedArgs, root: AGENTS_ROOT }) : deps.cmdProfile();
-    default: return dieBeforeWork('unknown_command', 'Commands: new, send, up, relay, delegate, area, specialist, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, events, migrate, move, index, integrity, doctor, knowledge, decision, profile, checkpoint, recovery, mcp', 1);
+    // Two literals: check:artifacts reads the command list from the first.
+    default: return dieBeforeWork('unknown_command', 'Commands: new, send, up, relay, delegate, area, specialist, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, events, migrate, move, index, integrity, doctor, knowledge, decision, profile, checkpoint, recovery, mcp' + '. Syntax: --help', 1);
   }
+}
+
+// Runs before the tree format check and caller resolution, and never runs the command.
+function showHelp(commandName, parsedArgs, format) {
+  const { name, text, unknown } = resolveHelp(commandName, parsedArgs);
+  if (format === 'json-v2') console.log(JSON.stringify(helpDocument(name, text), null, 2));
+  else if (text !== null) console.log(text);
+  if (text !== null) return;
+  const error = new EngineDie(`Unknown command "${unknown}". Run "help" for the list.`, 1);
+  error.outputFormatV2 = format === 'json-v2';
+  throw error;
 }
 
 export function dispatch({ commandName = processCommand, subName = processSub, parsedArgs = processArgs, argv = process.argv, deps = {} } = {}) {
   const format = parsedArgs['output-format'];
+  // Any other format is left to the dispatcher, which refuses it before touching the tree.
+  if (helpRequested(commandName, parsedArgs) && (format === undefined || format === 'json-v2')) {
+    return showHelp(commandName, parsedArgs, format);
+  }
   if (format === undefined) {
     (deps.checkTreeFormat ?? checkTreeFormat)(commandName);
     (deps.refuseWakeOnOldTree ?? refuseWakeOnOldTree)(commandName, subName);

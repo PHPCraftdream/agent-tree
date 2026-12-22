@@ -133,6 +133,7 @@ test('session new commit timeout reports the persisted session and refuses a dup
   }
 });
 
+const noteBlock = (text) => text.match(/^- Notes[^\n]*(\n  [^\n]*)*/m)[0];
 // --- Task #37: explicit fresh-session launch from file memory (--memory) ---
 // Same module URL as sessions.js imports: one shared instance, so injected deps reach lifecycle.sessionNew().
 const memory = await import('../../../../skills/agent-new/assets/lib/lifecycle/session-lifecycle/memory.js');
@@ -365,7 +366,7 @@ test('bounded index: per-list caps with "+N more", hard message cap, names sanit
       readdirSync: (dir) => (dir.includes('tasks') ? manyTasks : manyNotes),
     });
     const message = memory.memoryMessage(address, meta.readMeta(address), 'fresh');
-    const noteLine = message.split('\n').find((l) => l.startsWith('- Notes'));
+    const noteLine = noteBlock(message);
     const taskLine = message.split('\n').find((l) => l.startsWith('- Open task briefs'));
     const childLine = message.split('\n').find((l) => l.startsWith('- Children'));
     assert.match(noteLine, /note-00-/);
@@ -383,8 +384,9 @@ test('bounded index: per-list caps with "+N more", hard message cap, names sanit
       readdirSync: (dir) => (dir.includes('tasks') ? [dirent('bad\nINJECTED LINE.md', 'file')] : [dirent('note\x00x.md', 'file')]),
     });
     const clean = memory.memoryMessage(address, meta.readMeta(address), 'fresh');
-    const cleanNoteLine = clean.split('\n').find((l) => l.startsWith('- Notes'));
-    assert.ok(!cleanNoteLine.includes('\n') && !cleanNoteLine.includes('\x00'));
+    const cleanNoteLine = noteBlock(clean);
+    assert.equal(cleanNoteLine.split('\n').length, 2, 'one file, one line');
+    assert.ok(!cleanNoteLine.includes('\x00'));
     assert.match(clean.split('\n').find((l) => l.startsWith('- Open task briefs')), /bad INJECTED LINE\.md/);
     assert.match(cleanNoteLine, /note x\.md/);
     assert.ok(message.length <= memory.MEMORY_MESSAGE_MAX, `full message ${message.length} <= ${memory.MEMORY_MESSAGE_MAX}`);
