@@ -136,7 +136,7 @@ export function cmdRecovery(deps = {}) {
     output(`Recovery claim: claimed (address=${address}, target=${target}, epoch=${claimed.epoch}, attempt=${claimed.attempt})`);
     output(`  previous: ${claimed.previous ? `held by ${holderName(claimed.previous.agent)} at epoch ${claimed.previous.epoch}` : 'none'}`);
     output(`  claim: ${claimed.token}`);
-    output('  Shown once: keep it with you, never write it into a document. Pass it as --claim to task update, checkpoint save and recovery release.');
+    output('  Shown once: keep it with you, never write it into a document. Pass it as --claim to task update, task done, checkpoint save and recovery release.');
     output(`  executors: ${executors.status}`);
     if (executors.status !== 'idle') output('  Do NOT repeat a launch or external action whose outcome is unknown; inspect it first.');
     return succeed('claim', 'claimed', address, executors.status === 'idle' ? 'none' : 'inspect_state_no_retry');

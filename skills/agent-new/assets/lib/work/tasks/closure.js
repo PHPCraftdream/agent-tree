@@ -12,9 +12,10 @@ import { readTextFile } from '../../coordination/meta/knowledge-write/publicatio
 import { collectMarkdownDocuments } from '../../coordination/meta/portable-memory/collect.js';
 import { applyManagedRegion } from './record.js';
 import { doneTaskFiles } from './impl.js';
+import { assertAttemptOwnership } from './recovery/claim.js';
 
 export const CLOSE_USAGE = '--checkpoint <revision> --verification <text> --ci <passed|failed|absent> '
-  + '(--knowledge <doc-id>@<revision>... | --no-knowledge <reason>)';
+  + '(--knowledge <doc-id>@<revision>... | --no-knowledge <reason>) [--claim <token>]';
 
 const MARK = '<!-- agent-tree-close:';
 const START = `${MARK}start `;
@@ -22,12 +23,15 @@ const END = `${MARK}end -->`;
 const REPORT_TRAILER = /\n\n---\n\n## Report \([^)\n]*\)\n\n/;
 const REVISION = /^[0-9a-f]{64}$/;
 const KNOWLEDGE_KINDS = new Set(['charter', 'note', 'decision']);
+// Retrying cannot help: control moved on or the private state is damaged.
+const INSPECT_CODES = new Set(['claim_superseded', 'claim_mismatch', 'private_state_invalid']);
 const sha256 = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
 
 export function refuseClose(code, message) {
   observeOutcome({ type: 'machine_outcome', document: {
     outcome: 'pre_call_refusal', reason_code: `task_done_${code}`, exit_code: 1,
-    work_started: false, partial: false, paid_stage: 'not_started', ids: {}, safe_next_action: 'correct_request',
+    work_started: false, partial: false, paid_stage: 'not_started', ids: {},
+    safe_next_action: INSPECT_CODES.has(code) ? 'inspect_state_no_retry' : 'correct_request',
   } });
   die(`Task done refused (${code}): ${message}`, 1);
 }
@@ -85,6 +89,7 @@ export function parseCloseFlags(argv) {
   const ci = single(argv, 'ci');
   const reason = single(argv, 'no-knowledge');
   const refs = flagValues(argv, 'knowledge');
+  const claim = single(argv, 'claim');
   const missing = [
     checkpoint === undefined && '--checkpoint', verification === undefined && '--verification', ci === undefined && '--ci',
     reason === undefined && !refs.length && '--knowledge or --no-knowledge',
@@ -96,7 +101,7 @@ export function parseCloseFlags(argv) {
   if (reason !== undefined && refs.length) refuseClose('invalid_request', '--knowledge and --no-knowledge are mutually exclusive');
   return {
     checkpoint, ci, verification: statement(verification, 'verification'), knowledge: knowledgePins(refs),
-    noKnowledge: reason === undefined ? null : statement(reason, 'no-knowledge'),
+    noKnowledge: reason === undefined ? null : statement(reason, 'no-knowledge'), claim,
   };
 }
 
@@ -122,6 +127,11 @@ function locate(address, flags) {
 export function closeDocuments(address, flags) {
   return guarded(() => Object.fromEntries([['checkpoint.md', flags.checkpoint], ...locate(address, flags)
     .filter((doc) => doc.found).map((doc) => [doc.found.path.slice(`.agents/${address}/`.length), doc.revision])]));
+}
+
+// A claimed task (§13) closes only with its holder's current token; call under the task mutex.
+export function assertCloseOwnership(address, brief, agent, flags) {
+  guarded(() => assertAttemptOwnership(AGENTS_ROOT, { address, brief }, { agent }, flags.claim));
 }
 
 // Refuses unless the pins name the CURRENT checkpoint and knowledge documents; call under the task mutex.

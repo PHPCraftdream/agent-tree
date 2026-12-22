@@ -14,11 +14,11 @@ the Russian §12 note [portable-memory.md](../design/portable-memory.md#p12) in
 
 ```
 task done <address> <brief-name-or-slug> --checkpoint <sha256> --verification <text> --ci <passed|failed|absent>
-  (--knowledge <doc-id>@<sha256>... | --no-knowledge <reason>) [--confirm <cell-relative-file>@<sha256>]...
+  (--knowledge <doc-id>@<sha256>... | --no-knowledge <reason>) [--claim <token>] [--confirm <cell-relative-file>@<sha256>]...
   (report on stdin)
 ```
 
-- Every flag above except `--confirm` is required, and so is a non-empty report.
+- Every flag above except `--claim` and `--confirm` is required, and so is a non-empty report.
   A missing one refuses `report_required`; nothing is written.
 - `--checkpoint` is the current revision (sha256 of the file) of
   `<address>/checkpoint.md`, as `checkpoint save` prints it. The file must be a
@@ -33,6 +33,10 @@ task done <address> <brief-name-or-slug> --checkpoint <sha256> --verification <t
   `knowledge_stale`). `--no-knowledge` is the alternative for a change that needs
   no knowledge update, so a small fix does not need an empty note. Exactly one of
   the two forms.
+- `--claim` is required once the task was ever claimed with `recovery claim`
+  ([recovery.md](recovery.md)): only the current holder closes it. The former leader is
+  refused with its old token (`claim_superseded`) or without one (`claim_required`), also
+  when it retries a finished close. The token is neither recorded nor part of the digest.
 - Text values are at most 2000 characters. Neither they nor the report may
   contain `<!-- agent-tree-close:`.
 

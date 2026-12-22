@@ -61,7 +61,7 @@ sessions and uncommitted work of the original machine are not in a clone, and th
 - Authority: the tree owner may claim and take over anything. A specialist claims its own area
   checkpoint, or a brief of its own node or a descendant, and takes over only claims held by
   itself or its own descendants.
-- Once a target has ever been claimed it stays fenced: `task update` / `checkpoint save` need
+- Once a target has ever been claimed it stays fenced: `task update`, `task done` and `checkpoint save` need
   the current token, also after `release` (claim again). Never-claimed targets behave as before.
   So the former leader can confirm nothing after a takeover, with its old token
   (`claim_superseded`) or without one (`claim_required`).
@@ -69,8 +69,8 @@ sessions and uncommitted work of the original machine are not in a clone, and th
   `epoch-<n>`); a different `--attempt` on the write is `claim_mismatch`.
 - A claim is local to one working copy. It does not fence another clone or machine.
 
-Not fenced: `knowledge save` / `link` / `archive`, `decision record`, `send --task-resume`,
-direct file edits, and `task done` (its logic is unchanged here). This is a guard against
+Not fenced: `knowledge save` / `link` / `archive`, `decision record`, `send --task-resume` and
+direct file edits. This is a guard against
 accidents, not a security boundary: an agent with a shell can edit the private state file.
 
 ### For writers that confirm a result

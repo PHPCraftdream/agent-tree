@@ -39,6 +39,7 @@ const state = await import(`${UP}lib/foundation/state.js`);
 const { cmdTask, setTaskDisplayDepsForTests } = await import(`${UP}lib/views/display/tasks.js`);
 const closure = await import(`${UP}lib/work/tasks/closure.js`);
 const engineGit = await import(`${UP}lib/foundation/git.js`);
+const { takeClaim } = await import(`${UP}lib/work/tasks/recovery/claim.js`);
 const { projectTaskMemoryResult } = await import(`${UP}lib/work/tasks/projection.js`);
 const { setOutcomeObserver } = await import(`${UP}lib/foundation/backend-call/outcome.js`);
 const { dispatchOutputFormat } = await import(`${UP}lib/foundation/backend-call/json-v2.js`);
@@ -199,6 +200,34 @@ test('an agent close accepts with its trusted identity and leaves documents to t
   } finally { delete process.env.AGENT_TREE_CALLER; }
   assert.deepEqual(headFiles(), [`.agents/${ADDR}/tasks/done/c.md`]);
   assert.match(closed('c.md'), /by: closer/);
+});
+
+test('a claimed task closes only with the current token; the former leader is refused', () => {
+  open('h.md');
+  const close = flags(writeCheckpoint(agents, ADDR, 'stage h'));
+  const take = (extra) => takeClaim(agents, { address: ADDR, brief: 'h.md', agent: null, worktree: proj, ...extra }).token;
+  const former = take();
+  const current = take({ takeOver: 1 });
+  const events = [];
+  const stop = setOutcomeObserver((event) => events.push(event.document));
+  refused('h.md', close, /claim_required\).*epoch 2/);
+  refused('h.md', [...close, '--claim', former], /claim_superseded\).*epoch 2/);
+  stop();
+  assert.deepEqual(events.map((e) => [e.reason_code, e.safe_next_action]), [
+    ['task_done_claim_required', 'correct_request'], ['task_done_claim_superseded', 'inspect_state_no_retry'],
+  ]);
+  refused('h.md', [...close, '--claim', 'zz'], /claim_mismatch/);
+  refused('h.md', [...close, '--claim', current, '--claim', former], /--claim may be given once/);
+  process.env.AGENT_TREE_CALLER = ADDR;
+  try { refused('h.md', [...close, '--claim', current], /claim_mismatch/); }
+  finally { delete process.env.AGENT_TREE_CALLER; }
+  assert.equal(opened('h.md'), 'brief\n', 'a refusal leaves the brief open and untouched');
+
+  const { out, err, result } = done('h.md', [...close, '--claim', current]);
+  assert.equal(result.commit, 'committed');
+  assert.ok(![out, err, closed('h.md'), JSON.stringify(result)].some((text) => text.includes(current)), 'the token is never published');
+  refused('h.md', [...close, '--claim', former], /claim_superseded/);
+  assert.equal(done('h.md', [...close, '--claim', current]).result.resumed, true);
 });
 
 test('cell_commits=off creates no commit; a current-mode retry commits the waiting brief once', () => {

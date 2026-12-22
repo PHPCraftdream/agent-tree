@@ -23,7 +23,7 @@ import {
 } from '../../coordination/journal.js';
 import { commitCell, commitTaskCell, cellCommitsMode, cellGitOrphanSuspected, cellGitOrphanActiveMarkerPaths, clearCellGitOrphanSuspected, bindTaskFiles, taskTrackProblem, splitTrackRef, readTrackingStore, repositoryDeps, TASK_TRACK_LIMITS } from '../../foundation/git.js';
 import {
-  CLOSE_USAGE, assertCloseReport, closeDigest, closeDocuments, composeClosedBody, findClosed, inspectMemory, parseCloseFlags,
+  CLOSE_USAGE, assertCloseOwnership, assertCloseReport, closeDigest, closeDocuments, composeClosedBody, findClosed, inspectMemory, parseCloseFlags,
 } from '../../work/tasks/closure.js';
 import {
   TaskBriefCollision, TaskMutexBusy, withTaskMutex,
@@ -293,6 +293,7 @@ function taskDone() {
   let outcome = null;
   try {
     withTaskMutex(address, () => {
+      assertCloseOwnership(address, name, caller.agent, flags); // a retry needs it too
       if (!resumed) {
         const src = join(tasksDir(address), name);
         mkdirSync(tasksDoneDir(address), { recursive: true });
