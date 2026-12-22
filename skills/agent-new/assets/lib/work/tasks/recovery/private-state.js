@@ -2,8 +2,8 @@
 // holding executor and worktree facts separated from published Markdown.
 import {
   ensureSafeDirectories, publishTextFile, readTextFile,
-} from '../../coordination/meta/knowledge-write/publication.js';
-import { TaskMemoryError } from './record.js';
+} from '../../../coordination/meta/knowledge-write/publication.js';
+import { TaskMemoryError } from '../record.js';
 
 export const privateStateDeps = { ensureSafeDirectories, publishTextFile, readTextFile };
 const STATE_VERSION = 1;

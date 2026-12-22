@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   assertAttemptOwnership, assertClaimAuthority, claimKey, holderName, releaseClaim, takeClaim,
 } from '../../../../../../../../../../skills/agent-new/assets/lib/work/tasks/recovery/claim.js';
-import { recordTaskAttempt } from '../../../../../../../../../../skills/agent-new/assets/lib/work/tasks/private-state.js';
+import { recordTaskAttempt } from '../../../../../../../../../../skills/agent-new/assets/lib/work/tasks/recovery/private-state.js';
 import { TaskMemoryError } from '../../../../../../../../../../skills/agent-new/assets/lib/work/tasks/record.js';
 import { publishCheckpointSave, publishTaskUpdate } from '../../../../../../../../../../skills/agent-new/assets/lib/work/tasks/service.js';
 import {

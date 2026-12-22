@@ -14,7 +14,7 @@ import {
   buildRecoveryReport, renderReport, reportDeps, summaryText,
 } from '../../../../../../../../../../skills/agent-new/assets/lib/work/tasks/recovery/report.js';
 import { releaseClaim, takeClaim } from '../../../../../../../../../../skills/agent-new/assets/lib/work/tasks/recovery/claim.js';
-import { recordCheckpointAttempt, recordTaskAttempt } from '../../../../../../../../../../skills/agent-new/assets/lib/work/tasks/private-state.js';
+import { recordCheckpointAttempt, recordTaskAttempt } from '../../../../../../../../../../skills/agent-new/assets/lib/work/tasks/recovery/private-state.js';
 import { applyManagedRegion } from '../../../../../../../../../../skills/agent-new/assets/lib/work/tasks/record.js';
 import { publishCheckpointSave } from '../../../../../../../../../../skills/agent-new/assets/lib/work/tasks/service.js';
 import {

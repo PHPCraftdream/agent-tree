@@ -1,10 +1,10 @@
-// Unit tests for skills/agent-new/assets/lib/work/tasks/private-state.js
+// Unit tests for skills/agent-new/assets/lib/work/tasks/recovery/private-state.js
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { privateStateDeps, recordTaskAttempt, recordCheckpointAttempt } from '../../../../../../../../../../skills/agent-new/assets/lib/work/tasks/private-state.js';
+import { privateStateDeps, recordTaskAttempt, recordCheckpointAttempt } from '../../../../../../../../../../skills/agent-new/assets/lib/work/tasks/recovery/private-state.js';
 import { TaskMemoryError } from '../../../../../../../../../../skills/agent-new/assets/lib/work/tasks/record.js';
 
 const ID = 'task-1';

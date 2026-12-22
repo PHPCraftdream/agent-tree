@@ -1,7 +1,7 @@
 // The recovery report (§13): published facts joined with local claims, attempts,
 // Git and executor observations, plus its text and launch-message renderings.
 import { readMeta } from '../../../coordination/meta.js';
-import { readTaskMemoryState } from '../private-state.js';
+import { readTaskMemoryState } from './private-state.js';
 import { claimKey, findClaim, holderName } from './claim.js';
 import { collectPublished } from './collect.js';
 import { observeExecutors, observeGit, relateWorktree } from './observe.js';

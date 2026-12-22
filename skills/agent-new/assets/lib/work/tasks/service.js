@@ -22,7 +22,7 @@ import {
   TaskMemoryError, applyManagedRegion, assertNoSelfDependency, deterministicDocId,
   normalizeCheckpointRequest, normalizeTaskRequest,
 } from './record.js';
-import { recordCheckpointAttempt, recordTaskAttempt } from './private-state.js';
+import { recordCheckpointAttempt, recordTaskAttempt } from './recovery/private-state.js';
 import { assertAttemptOwnership } from './recovery/claim.js';
 
 export const taskMemoryDeps = {

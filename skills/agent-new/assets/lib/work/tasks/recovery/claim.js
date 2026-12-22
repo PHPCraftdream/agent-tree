@@ -2,7 +2,7 @@
 // returned once and only its hash is stored; identity comes from the trusted caller.
 import { createHash, randomBytes } from 'node:crypto';
 import { inSubtree } from '../../../foundation/state.js';
-import { readTaskMemoryState, writeTaskMemoryState } from '../private-state.js';
+import { readTaskMemoryState, writeTaskMemoryState } from './private-state.js';
 import { TaskMemoryError } from '../record.js';
 
 export const claimDeps = { randomBytes, now: () => new Date().toISOString() };
