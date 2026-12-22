@@ -67,11 +67,9 @@ epoch of a held claim for `take_over`. A repeated `recovery_claim` of a held tar
   It carries no document bodies, absolute paths, tokens or session ids, and no error message.
 - No argument names the caller or a destination path. An argument the tool does not list (`owner`,
   `agent`, `caller`, `path`, `plan` on `knowledge_move_preview`, ...) is refused with the document
-  the CLI gives for an unknown flag (`reason_code` `command_failure_outcome_unknown`); nothing is
-  written.
+  the CLI gives for an unknown flag (`reason_code` `unknown_flag`); nothing is written.
 - A value of the wrong type is refused like a flag given without a value (`*_invalid_request`).
-  Where the CLI has no such code the result is its own: `confirm` and the `address`/`brief` of
-  `task_done` give `command_failure_outcome_unknown`, a non-text `report` counts as no report
+  Where the CLI has no such code the result is its own: a non-text `report` counts as no report
   (`task_done_report_required`), `address`/`brief` of a recovery tool give
   `recovery_invalid_request`.
 - For both, a second text block lists the accepted arguments.
@@ -133,6 +131,8 @@ Run by CI, not locally: [`protocol.test.js`](../../test/unit/interface/handlers/
 [`server.test.js`](../../test/unit/interface/handlers/mcp/server.test.js),
 [`parity.test.js`](../../test/unit/interface/handlers/mcp/parity.test.js) and
 [`operations.test.js`](../../test/unit/interface/handlers/mcp/operations.test.js) (CLI and MCP on
-two identical trees; `knowledge move`, `task done`, recovery) and
+two identical trees; `knowledge move`, `task done`, recovery),
+[`refusals.test.js`](../../test/unit/interface/handlers/mcp/refusals.test.js) (refusals proven
+before any write, and the unknown outcome after one) and
 [`mcp-server.test.js`](../../test/e2e/installer/mcp-server.test.js) (installed engine, real
 process).

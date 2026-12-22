@@ -9,7 +9,7 @@
 // identities and `.agents`-relative paths; no content is read or output.
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { args, die, inSubtree } from '../../foundation/state.js';
+import { args, die, dieBeforeWork, inSubtree } from '../../foundation/state.js';
 import { segCount } from '../../coordination/meta.js';
 import { jsonRequested, emitJson } from '../json.js';
 import { safeAddress, safeName } from '../../foundation/backend-call/result-projections.js';
@@ -46,7 +46,7 @@ export function cmdMovePreview({ caller } = {}) {
   // Owner gate BEFORE any tree read: an agent (AGENT_TREE_CALLER or a cwd inside a cell) is
   // refused outright; reachOf deliberately does not classify `move preview` as a read.
   if (caller?.agent) {
-    die(`Refused: move preview is available only to the tree owner. "${caller.agent}" is an agent (identified by `
+    dieBeforeWork('owner_only', `Refused: move preview is available only to the tree owner. "${caller.agent}" is an agent (identified by `
       + `${caller.via === 'env' ? 'AGENT_TREE_CALLER' : 'its working directory'}); ask the tree owner to run it.`, 1);
   }
   const src = args._[1], target = args._[2] ?? null;

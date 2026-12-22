@@ -176,7 +176,7 @@ test('memory message: role, child map, note index, task refs, untrusted-content 
   try {
     memory.setMemoryDeps({
       lstatSync: (dir) => (dir.includes('tasks') ? (() => { throw ENOENT(); })() : plainDir()),
-      readdirSync: () => [dirent('control.md', 'file'), dirent('skipped-dir', 'dir'), dirent('link.md', 'link')],
+      readdirSync: (dir) => (lastSeg(dir) === 'skipped-dir' ? [] : [dirent('control.md', 'file'), dirent('skipped-dir', 'dir'), dirent('link.md', 'link')]),
     });
     const message = memory.memoryMessage(address, meta.readMeta(address), 'fresh');
     assert.match(message, /brand-new session "fresh"/);

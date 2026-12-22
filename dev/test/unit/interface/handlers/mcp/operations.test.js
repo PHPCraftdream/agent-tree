@@ -20,7 +20,6 @@ const HEX = 'f'.repeat(64);
 const REPORT = 'secret-REPORT';
 const AS_COORD = { AGENT_TREE_CALLER: 'coord' };
 const AS_CHILD = { AGENT_TREE_CALLER: 'coord/child' };
-const UNKNOWN = 'command_failure_outcome_unknown';
 
 const saveNote = (same, id, key) => same('knowledge_save_published',
   [['knowledge', 'save', '--area', 'coord', '--id', id, '--key', key, '--kind', 'note'], `# ${key}\nsecret-BODY\n`],
@@ -136,10 +135,10 @@ test('task done: every close condition, a concurrent edit, the retry and agent r
   done('task_done_invalid_request', { knowledge: [`${ID_A}@${noteA}`] });
   done('task_done_invalid_request', pinned(`${ID_A}@${noteA}`, `${ID_A}@${HEX}`));
   done('task_done_knowledge_stale', pinned(`${ID_A}@${HEX}`));
-  done(UNKNOWN, {}, AS_CHILD);
-  done(UNKNOWN, { confirm: [`notes/alpha.md@${noteA}`] });
-  done(UNKNOWN, { brief: undefined });
-  done(UNKNOWN, { owner: 'owner' });
+  done('outside_reach', {}, AS_CHILD);
+  done('task_done_confirm_mode', { confirm: [`notes/alpha.md@${noteA}`] });
+  done('task_done_invalid_request', { brief: undefined });
+  done('unknown_flag', { owner: 'owner' });
 
   // Edits between reading a revision and closing.
   const current = {};
@@ -154,7 +153,7 @@ test('task done: every close condition, a concurrent edit, the retry and agent r
   const closed = done('command_succeeded', accepted);
   assert.equal(closed.document.result.knowledge_updates, 2);
   assert.equal(done('command_succeeded', accepted).document.result.resumed, true);
-  assert.equal(done(UNKNOWN, { ...accepted, report: `other ${REPORT}` }).document.exit_code, 2);
+  assert.equal(done('task_done_already_closed', { ...accepted, report: `other ${REPORT}` }).document.exit_code, 2);
 
   // An agent closes a child's task with its own identity.
   for (const project of projects) {
@@ -205,7 +204,7 @@ test('task_done repeats --confirm into a real commit; an agent never confirms', 
   };
   const head = git('rev-parse', 'HEAD');
   const refused = close('coord/child', 'sub', ['c'], AS_COORD);
-  assert.equal(refused.reason_code, UNKNOWN);
+  assert.equal(refused.reason_code, 'task_done_confirm_forbidden');
   assert.equal(refused.exit_code, 1);
   assert.deepEqual(git('rev-parse', 'HEAD'), head);
   assert.equal(existsSync(join(agents, 'coord', 'child', 'tasks', 'done')), false);
@@ -282,8 +281,8 @@ test('handoff: the token comes once, the former leader confirms nothing', (t) =>
   release('recovery_release_claim_superseded', 'alpha', former);
   release('recovery_release_claim_required', 'alpha');
 
-  show(UNKNOWN, AS_CHILD);
-  same(UNKNOWN, [['recovery', 'claim', 'coord']], ['recovery_claim', { address: 'coord' }], AS_CHILD);
+  show('outside_reach', AS_CHILD);
+  same('outside_reach', [['recovery', 'claim', 'coord']], ['recovery_claim', { address: 'coord' }], AS_CHILD);
   claimRefused('forbidden', 1, ['coord/child'], { address: 'coord/child' }, AS_COORD);
   claimRefused('forbidden', 1, ['coord', 'alpha', '--take-over', '2'], { ...brief, take_over: 2 }, AS_COORD);
 

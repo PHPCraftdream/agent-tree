@@ -1,7 +1,7 @@
 // `runs wait <run-id>` and `runs result <run-id>`: collect a detached call (send --detach,
 // delegate task --detach). Exit 10 means still running (nothing is stopped); exit 4 means lost
 // (its process is gone with no end record: never resubmitted here); otherwise the exit code of the call.
-import { die, sleepMs, refuseOutOfReach, engineHint } from '../../foundation/state.js';
+import { die, sleepMs, preWork, refuseOutOfReach, engineHint } from '../../foundation/state.js';
 import { readRunDescriptor, validRunId, effectiveRunState } from '../../foundation/state/runs.js';
 import { emitJson } from '../../views/json.js';
 import { observeOutcome } from '../../foundation/backend-call/outcome.js';
@@ -16,7 +16,7 @@ export function readRunForCaller(runId, caller, verb) {
   const d = readRunDescriptor(runId);
   if (!d) die(`Refused: no run "${runId}". Run ids are printed by send --detach and delegate task --detach; runs <address> lists them.`, 3);
   if (caller && caller.agent && d.caller !== caller.agent) {
-    refuseOutOfReach(caller, { verb, address: d.address, mode: 'strict' });
+    preWork('outside_reach', () => refuseOutOfReach(caller, { verb, address: d.address, mode: 'strict' }));
   }
   return d;
 }

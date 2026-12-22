@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { emitJson } from '../json.js';
 import {
   LIMIT_FIELDS,
-  EngineDie, die, MutexTimeoutError,
+  EngineDie, die, dieBeforeWork, preWork, MutexTimeoutError,
   parseNumberArg, parseBudgetArg, parseLimitFieldValue, parseTaskVars,
   args, sub,
   META_ROOT,
@@ -213,14 +213,21 @@ export function cmdTask({ parsedArgs = args, argv = process.argv, readStdin = ta
   return taskDone(parsedArgs._, argv, readStdin);
 }
 
+// `task done` refusals raised before the first write of this invocation.
+const DONE_NEXT = { already_closed: 'inspect_state_no_retry', brief_conflict: 'inspect_state_no_retry', mutex_busy: 'retry_from_start' };
+function refuseDone(code, message, exitCode = 1) {
+  dieBeforeWork(`task_done_${code}`, message, exitCode, DONE_NEXT[code]);
+}
+const collision = (miss, message) => Object.assign(new TaskBriefCollision(message), { miss });
+
 /// Acceptance of a task (§12): the report, the pinned checkpoint, what was verified
 /// and which knowledge changed. The executor's claim is the checkpoint it saved.
 function taskDone([, address, needle], argv, readStdin) {
-  if (!address || !needle) die(TASK_USAGE, 1);
+  if (!address || !needle) refuseDone('invalid_request', TASK_USAGE);
   // An address typo must read as "Agent not found" (exit 3, same as
   // task list) — not as "<address> has no tasks" from resolveTaskFile,
   // which sends the router hunting for briefs that were never the problem.
-  if (!readMeta(address)) die(`Agent "${address}" not found.`, 3);
+  if (!readMeta(address)) refuseDone('agent_not_found', `Agent "${address}" not found.`, 3);
 
   // H7: --confirm is a task-mode flag (mirroring the --track rule), refused
   // BEFORE any write; under task mode each named path must be tracked by the
@@ -228,7 +235,7 @@ function taskDone([, address, needle], argv, readStdin) {
   // CURRENT content), checked after resolveTaskFile names the brief — a
   // hand-edited store entry cannot throw here, and another brief's tracked
   // file cannot be confirmed by a close that is not its own.
-  const confirms = parseTaskConfirms(argv);
+  const confirms = preWork('task_done_invalid_request', () => parseTaskConfirms(argv));
   // Confirming file contents claims the tree owner's consent (H7): an agent
   // caller (a parent confirming a child's task) may close plain — the close
   // then reports every changed tracked file as unconfirmed — but never passes
@@ -238,10 +245,10 @@ function taskDone([, address, needle], argv, readStdin) {
   const caller = resolveCaller();
   if (Object.keys(confirms).length && caller.agent) {
     const how = caller.via === 'env' ? CALLER_ENV : 'its working directory';
-    die(`Refused: --confirm is owner-only — "${caller.agent}" is an agent (identified by ${how}) and cannot confirm file contents for a task commit. Close without --confirm; the tree owner confirms the final bytes.`, 1);
+    refuseDone('confirm_forbidden', `Refused: --confirm is owner-only — "${caller.agent}" is an agent (identified by ${how}) and cannot confirm file contents for a task commit. Close without --confirm; the tree owner confirms the final bytes.`);
   }
   const mode = cellCommitsMode();
-  if (Object.keys(confirms).length && mode !== 'task') die('--confirm applies only under cell_commits=task', 1);
+  if (Object.keys(confirms).length && mode !== 'task') refuseDone('confirm_mode', '--confirm applies only under cell_commits=task');
 
   const flags = parseCloseFlags(argv);
   const by = caller.agent ?? 'owner';
@@ -255,7 +262,8 @@ function taskDone([, address, needle], argv, readStdin) {
     if (!(error instanceof EngineDie)) throw error;
     report = readStdin().trim();
     name = findClosed(address, needle, closeDigest(by, report, flags));
-    if (!name) throw error;
+    const miss = error.miss ?? 'task_not_found';
+    if (!name) preWork(`task_done_${miss}`, () => { throw error; }, DONE_NEXT[miss]);
     resumed = true;
   }
   if (!resumed && Object.keys(confirms).length) {
@@ -264,7 +272,7 @@ function taskDone([, address, needle], argv, readStdin) {
       ? bound.filter((e) => e && typeof e.path === 'string').map((e) => e.path) : []);
     for (const p of Object.keys(confirms)) {
       // index.md: the navigation index a knowledge write refreshed (never tracked).
-      if (p !== 'index.md' && !tracked.has(p)) die(`--confirm "${p}" refused: no open task of this cell tracks "${p}"`, 1);
+      if (p !== 'index.md' && !tracked.has(p)) refuseDone('confirm_untracked', `--confirm "${p}" refused: no open task of this cell tracks "${p}"`);
     }
   }
 
@@ -294,9 +302,13 @@ function taskDone([, address, needle], argv, readStdin) {
   try {
     withTaskMutex(address, () => {
       assertCloseOwnership(address, name, caller.agent, flags); // a retry needs it too
+      // Read before the first write: a refusal here leaves the task untouched.
+      // An agent close cannot confirm file contents (H7): its documents stay for the owner.
+      const declare = () => (mode !== 'task' || caller.agent ? {}
+        : { ...closeDocuments(address, flags), ...(confirms['index.md'] && { 'index.md': confirms['index.md'] }) });
+      let declared;
       if (!resumed) {
         const src = join(tasksDir(address), name);
-        mkdirSync(tasksDoneDir(address), { recursive: true });
         const dstPath = join(tasksDoneDir(address), name);
         // resolveTaskFile() ran BEFORE this mutex — a second concurrent
         // `task done` (or `send --task-resume`) that resolved the same
@@ -306,16 +318,18 @@ function taskDone([, address, needle], argv, readStdin) {
         // instead of a clean refusal.
         if (!taskPathExists(src)) {
           if (taskPathExists(dstPath)) {
-            throw new TaskBriefCollision(`${address}/tasks/${name} was already closed by a concurrent \`task done\` — see ${address}/tasks/done/${name}`);
+            throw collision('already_closed', `${address}/tasks/${name} was already closed by a concurrent \`task done\` — see ${address}/tasks/done/${name}`);
           }
-          throw new TaskBriefCollision(`${address}/tasks/${name} no longer exists — it may have just been closed or removed by another process`);
+          throw collision('task_not_found', `${address}/tasks/${name} no longer exists — it may have just been closed or removed by another process`);
         }
         if (taskPathExists(dstPath)) {
-          throw new TaskBriefCollision(`${address}/tasks/done/${name} already exists — refusing to overwrite a closed brief`);
+          throw collision('brief_conflict', `${address}/tasks/done/${name} already exists — refusing to overwrite a closed brief`);
         }
         // Under the mutex `checkpoint save` shares; refuses before any write.
         const memory = inspectMemory(address, flags);
+        declared = declare();
         const body = readFileSync(src, 'utf8').replace(/\s+$/, '');
+        mkdirSync(tasksDoneDir(address), { recursive: true });
         writeJsonAtomic(src, composeClosedBody(body, {
           report, when: stamp(), digest: closeDigest(by, report, flags), by, flags, memory,
         }));
@@ -325,17 +339,15 @@ function taskDone([, address, needle], argv, readStdin) {
       // failed — instead of the caller assuming success. current/off keep the
       // whole-cell commitCell.
       if (mode === 'task') {
-        // An agent close cannot confirm file contents (H7): its documents stay for the owner.
-        const declared = caller.agent ? {}
-          : { ...closeDocuments(address, flags), ...(confirms['index.md'] && { 'index.md': confirms['index.md'] }) };
-        outcome = commitTaskCell(address, `task done: ${name}`, { brief: name, cellMutexHeld: true, confirms, declared });
+        outcome = commitTaskCell(address, `task done: ${name}`, { brief: name, cellMutexHeld: true, confirms, declared: declared ?? declare() });
       } else if (!resumed || (mode === 'current' && uncommitted(address, `tasks/done/${name}`))) {
         commitCell(address, `task done: ${name}`, { cellMutexHeld: true });
       }
     });
   } catch (e) {
-    if (e instanceof TaskBriefCollision) die(e.message, 2);
-    if (e instanceof TaskMutexBusy) die(e.message, 7);
+    // Both are thrown before any write; every other failure stays unclassified.
+    if (e instanceof TaskBriefCollision) refuseDone(e.miss, e.message, 2);
+    if (e instanceof TaskMutexBusy) refuseDone('mutex_busy', e.message, 7);
     throw e;
   }
   console.log(`tasks/done/${name}`);

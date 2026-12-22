@@ -8,7 +8,7 @@
 import { mkdirSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  die, taskFileName, normalizeSlug, cellDir, tasksDir, tasksDoneDir, META_ROOT, writeJsonAtomic,
+  die, EngineDie, taskFileName, normalizeSlug, cellDir, tasksDir, tasksDoneDir, META_ROOT, writeJsonAtomic,
 } from '../../foundation/state.js';
 import { withCellMutex, MUTEX_TIMEOUT } from '../../coordination/locks-core.js';
 import { stamp } from '../../coordination/meta.js';
@@ -252,12 +252,17 @@ export function resolveTaskFile(address, rawNeedle) {
     // brief ever existed", and otherwise they read identically.
     const closedHit = doneTaskFiles(address).find(matches(needle))
       || (normNeedle && normNeedle !== needle ? doneTaskFiles(address).find(matches(normNeedle)) : null);
-    if (closedHit) die(`"${needle}" matches an already-closed brief: tasks/done/${closedHit}`, 2);
+    if (closedHit) dieMiss('already_closed', `"${needle}" matches an already-closed brief: tasks/done/${closedHit}`);
     if (!open.length) die(`${address} has no open briefs in tasks/`, 2);
     die(`no open brief in ${address}/tasks/ matches "${needle}". Open: ${open.join(', ')}`, 2);
   }
-  if (hits.length > 1) die(`"${needle}" is ambiguous in ${address}/tasks/: ${hits.join(', ')}`, 2);
+  if (hits.length > 1) dieMiss('brief_ambiguous', `"${needle}" is ambiguous in ${address}/tasks/: ${hits.join(', ')}`);
   return hits[0];
+}
+
+// `miss` names why no single open brief matched, so a caller never reads it off the message.
+function dieMiss(miss, message) {
+  throw Object.assign(new EngineDie(message, 2), { miss });
 }
 
 /// An open brief already containing this slug makes the slug ambiguous

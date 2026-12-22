@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- json-v2 and MCP (task #100): refusals raised before any write or model call (unknown flag, subcommand or command, outside the caller's reach, owner-only, the `task done` operand, node, task, closed-brief and `--confirm` refusals) are now `pre_call_refusal` with `work_started: false` and their own `reason_code` instead of `command_failure_outcome_unknown`; CLI texts, exit codes and permission checks are unchanged, and a failure after a write may have started stays `unknown`.
+- `recovery show` and the `session new --memory` message (task #100) now name notes and decisions in subfolders by relative path, within stated limits and never from another node's cell; `recovery show` lists the notes it used to only count. Its json-v2 result (and `recovery_show` over MCP) carries both lists.
+
 ### Added
 
 - Skill `agent-memory` (task #98): resuming, checkpoints, decisions, notes, closing and handing over, without a model call. `agent` and `agent-new` are now short entries; everything they held moved to `skills/agent/references/` (`commands.md`, `access.md`, `tasks.md`, `results-and-errors.md`, `prompt-journal.md`) and `skills/agent-new/references/birth-details.md`. The installer ships three skills. `check:artifacts` reads the command table from `commands.md`, checks a table in any `SKILL.md`, and limits a `SKILL.md` to 8 KB.

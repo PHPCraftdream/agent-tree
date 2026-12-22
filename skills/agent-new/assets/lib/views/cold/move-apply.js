@@ -43,7 +43,7 @@
 // No model call anywhere: apply/rollback are pure filesystem and passport operations.
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { args, die, MutexTimeoutError } from '../../foundation/state.js';
+import { args, die, dieBeforeWork, MutexTimeoutError } from '../../foundation/state.js';
 import { withMutexAt } from '../../coordination/locks-core.js';
 import { jsonRequested, emitJson } from '../json.js';
 import { safeAddress } from '../../foundation/backend-call/result-projections.js';
@@ -64,7 +64,7 @@ export const moveApplyDeps = { executeRollback };
 
 function ownerGate(caller, verb) {
   if (caller?.agent) {
-    die(`Refused: ${verb} is available only to the tree owner. "${caller.agent}" is an agent (identified by `
+    dieBeforeWork('owner_only', `Refused: ${verb} is available only to the tree owner. "${caller.agent}" is an agent (identified by `
       + `${caller.via === 'env' ? 'AGENT_TREE_CALLER' : 'its working directory'}); ask the tree owner to run it.`, 1);
   }
 }

@@ -23,12 +23,21 @@ No model, no backend call, no launch, no retry. A `<brief>` is a slug, filename 
 `tasks/<name>`; without it the target is the area checkpoint. `release` also accepts the full
 filename of a brief that has been closed since.
 
+`decisions/` and `notes/` are listed with their subfolders, by relative path
+(`notes/git/shared.md`). A subfolder with its own `charter.md` is another node's area and is not
+entered; neither is a `decisions/` folder with a profile (`node.json`, `agent.ktav`), a private
+folder (`_meta`, `prompts`, `prompt-journal`, `.git`) or a link. The walk stops at 4 folder levels
+and 100 subfolders per tree, and `recovery show` names at most 40 notes; what is left out is
+stated (`+N more not listed`, `+more in subfolders not listed`). The text report names the notes;
+the json-v2 result carries `decisions` and `notes` as `{ total, paths, more_in_subfolders }` with at
+most 40 paths, so an MCP client can read the files.
+
 ## Reading is not taking control
 
 `recovery show` writes nothing. It joins:
 
 - published facts: managed checkpoint fields, open briefs (status, goal, next step), closed
-  count, `decisions/`, note count, `index.md`, document links;
+  count, `decisions/`, notes, `index.md`, document links;
 - local claims and the latest recorded attempt per target;
 - Git: branch, `HEAD`, uncommitted path count; per document the last commit, commits since and
   uncommitted changes; where an attempt ran (`current`, `other` with branch and dirt,
@@ -95,7 +104,8 @@ ignores `claims` and does not enforce them.
 ## `session new --memory`
 
 The launch message carries a recovery summary (same facts, at most 2200 characters, safety rules
-first) inside the unchanged 6000-character cap. It holds managed checkpoint and task fields, not
+first) inside the unchanged 6000-character cap. Its note index names the files of `notes/` and its
+subfolders under the same rules (at most 40). It holds managed checkpoint and task fields, not
 document bodies. It takes no control and carries no token or native session id; native
 continuation is not required. A symlinked recovery document refuses the launch; any other read
 failure is stated in the message.
@@ -135,6 +145,7 @@ No live run on these four harnesses has been done; the tests use a stub backend.
 ## Tests and verification
 
 [`dev/test/unit/core/coordination/ktav/snapshot-store/portable-memory/index/recovery/`](../../test/unit/core/coordination/ktav/snapshot-store/portable-memory/index/recovery):
-`claim.test.js`, `report.test.js`, `command.test.js`, `scenario.test.js` (real processes: the #43
+`claim.test.js`, `report.test.js`, `folders.test.js` (subfolders of `notes/` and `decisions/`),
+`command.test.js`, `scenario.test.js` (real processes: the #43
 scenario, two concurrent takers, a clean clone), `full-loss.test.js` (the §15 chain, see
 [session-loss.md](session-loss.md)). Verification is GitHub CI only.

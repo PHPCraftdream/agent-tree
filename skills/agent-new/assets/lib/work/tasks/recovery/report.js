@@ -10,6 +10,7 @@ export const reportDeps = { readMeta, collectPublished, observeExecutors, observ
 
 const GIT_DOCUMENT_LIMIT = 10;
 const LINE_MAX = 300;
+const NOTE_LIST_LIMIT = 40;
 export const RECOVERY_SUMMARY_MAX = 2200;
 
 function localHistory(root, address) {
@@ -97,6 +98,14 @@ function worktreeText(worktree) {
 function listText(values) {
   return values && values.length ? values.join('; ') : 'none';
 }
+const cutText = (cut) => (cut ? ' (+more in subfolders not listed)' : '');
+// `recovery show` only: the launch message has its own note index.
+function noteLines({ notes, notesCut }) {
+  if (!notes.length) return [];
+  const paths = notes.slice(0, NOTE_LIST_LIMIT).map((file) => `notes/${file}`);
+  const hidden = notes.length - paths.length;
+  return [`Notes: ${paths.join('; ')}${hidden ? ` (+${hidden} more not listed)` : ''}${cutText(notesCut)}`];
+}
 function checkpointLines(checkpoint) {
   if (checkpoint === null) return ['Checkpoint: none recorded'];
   if (checkpoint.error) return [`Checkpoint: unreadable (${checkpoint.error}) — read ${checkpoint.path} by hand`];
@@ -154,7 +163,7 @@ function executorLines(executors) {
 }
 
 // Safety facts first: a clipped summary keeps them.
-function reportLines(report) {
+function reportLines(report, listNotes = false) {
   const { published } = report;
   return [
     ...(report.safe_next_action === 'none' ? [] : ['Do NOT repeat a launch or external action whose outcome is unknown; inspect it first.']),
@@ -162,7 +171,8 @@ function reportLines(report) {
     `Local state: ${LOCAL_STATE[report.local_state]}`,
     ...(report.history === 'invalid' ? ['Private attempt history is damaged: claims cannot be checked and guarded writes refuse.'] : []),
     ...executorLines(report.executors),
-    `Indexes: index.md ${published.navigation ? 'present' : 'absent'}; decisions/: ${listText(published.decisions)}; notes: ${published.notes.length}`,
+    `Indexes: index.md ${published.navigation ? 'present' : 'absent'}; decisions/: ${listText(published.decisions)}${cutText(published.decisionsCut)}; notes: ${published.notes.length}${cutText(published.notesCut)}`,
+    ...(listNotes ? noteLines(published) : []),
     ...checkpointLines(published.checkpoint),
     ...controlLines(report.claims),
     ...gitLines(report.git),
@@ -176,7 +186,7 @@ function sanitized(line) {
 }
 
 export function renderReport(report) {
-  return [`Recovery: ${report.address} (read-only; control not taken)`, ...reportLines(report).map((line) => `  ${sanitized(line)}`)];
+  return [`Recovery: ${report.address} (read-only; control not taken)`, ...reportLines(report, true).map((line) => `  ${sanitized(line)}`)];
 }
 
 export function summaryText(report, max = RECOVERY_SUMMARY_MAX) {
