@@ -14,16 +14,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  # One full run with the coverage gate first: most failures show here without queueing the matrix.
+  first:
     name: test (${{ matrix.os }}, node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
-      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        node: ['18.17.0', '20.x', '22.x', '24.x']
-    steps:
+        os: [ubuntu-latest]
+        node: ['24.x']
+    steps: &steps
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -39,3 +39,18 @@ jobs:
         env:
           KNOWLEDGE_IMPACT_BASE: ${{ github.event.pull_request.base.sha || (github.event.before && github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || github.sha }}
         run: node dev/checks/portable-memory.js
+
+  test:
+    name: test (${{ matrix.os }}, node ${{ matrix.node }})
+    needs: first
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: ['18.17.0', '20.x', '22.x', '24.x']
+        exclude:
+          - os: ubuntu-latest
+            node: '24.x'
+    steps: *steps
