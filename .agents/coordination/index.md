@@ -12,7 +12,7 @@
 - [locks-and-stamp-rules](notes/locks-and-stamp-rules.md) — note
 - [pitfalls](notes/pitfalls.md) — note
 - [prompt-journal](notes/prompt-journal.md) — note
-- [notes/reach-table.md](notes/reach-table.md) (legacy)
+- [reach-table](notes/reach-table.md) — note
 - [notes/subtree.md](notes/subtree.md) (legacy)
 - [tree-format-migrations](notes/tree-format-migrations.md) — note
 - [tasks/2026-12-22-1407-stale-next-step.md](tasks/2026-12-22-1407-stale-next-step.md) (legacy)
