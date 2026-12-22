@@ -21,7 +21,10 @@ import {
   ensureJournalMigratedLocked, journalEntriesLocked, readCostJournalLocked, journalAppendLocked,
   nodeLedgerFromJournal, journalPath,
 } from '../../coordination/journal.js';
-import { commitCell, commitTaskCell, cellCommitsMode, cellGitOrphanSuspected, cellGitOrphanActiveMarkerPaths, clearCellGitOrphanSuspected, bindTaskFiles, taskTrackProblem, splitTrackRef, readTrackingStore, TASK_TRACK_LIMITS } from '../../foundation/git.js';
+import { commitCell, commitTaskCell, cellCommitsMode, cellGitOrphanSuspected, cellGitOrphanActiveMarkerPaths, clearCellGitOrphanSuspected, bindTaskFiles, taskTrackProblem, splitTrackRef, readTrackingStore, repositoryDeps, TASK_TRACK_LIMITS } from '../../foundation/git.js';
+import {
+  CLOSE_USAGE, assertCloseReport, closeDigest, closeDocuments, composeClosedBody, findClosed, inspectMemory, parseCloseFlags,
+} from '../../work/tasks/closure.js';
 import {
   TaskBriefCollision, TaskMutexBusy, withTaskMutex,
   writeTaskBriefLocked, composeBrief, listTaskBriefs, resolveTaskFile, assertNoOpenSlugClash,
@@ -45,7 +48,7 @@ export function setTaskDisplayDepsForTests({ existsSync: exists = existsSync, re
 const TASK_USAGE = 'Usage: task list [address] [--json] '
   + '| task open <address> --slug <slug> [--task-var k=v ...] [--track <cell-relative-file>]...   (brief body comes from stdin) '
   + '| task resolve <address> <brief-name-or-slug> '
-  + '| task done <address> <brief-name-or-slug> [--confirm <cell-relative-file>@<sha256>]...   (report comes from stdin)';
+  + `| task done <address> <brief-name-or-slug> ${CLOSE_USAGE} [--confirm <cell-relative-file>@<sha256>]...   (report comes from stdin)`;
 
 /// Repeatable --track <path> for `task open`, parsed the same way
 /// parseTaskVars is (scan argv, bypassing parseArgs — a repeatable flag whose
@@ -193,12 +196,24 @@ function taskOpen() {
   console.error(`[task open: ${address} | ${rel} | 0 backend calls — dispatch with: send ${address} --task-file ${rel}]`);
 }
 
+/// Current mode only: whether a closed brief still waits for its commit.
+function uncommitted(address, rel) {
+  const res = repositoryDeps.gitCell(address, ['status', '--porcelain', '--untracked-files=all', '--', `:(literal)${rel}`]);
+  return res.status !== 0 || !!(res.stdout || '').trim();
+}
+
 export function cmdTask() {
   const sub = args._[0];
   if (sub === 'list') return taskList();
   if (sub === 'open') return taskOpen();
   if (sub === 'resolve') return taskResolve();
   if (sub !== 'done') die(TASK_USAGE, 1);
+  return taskDone();
+}
+
+/// Acceptance of a task (§12): the report, the pinned checkpoint, what was verified
+/// and which knowledge changed. The executor's claim is the checkpoint it saved.
+function taskDone() {
   const address = args._[1];
   const needle = args._[2];
   if (!address || !needle) die(TASK_USAGE, 1);
@@ -219,27 +234,42 @@ export function cmdTask() {
   // then reports every changed tracked file as unconfirmed — but never passes
   // --confirm. Refused BEFORE the tracking-store pre-check and before any
   // mutex or write, mirroring the dispatcher's owner-only refusals.
-  if (Object.keys(confirms).length) {
-    const caller = resolveCaller();
-    if (caller.agent) {
-      const how = caller.via === 'env' ? CALLER_ENV : 'its working directory';
-      die(`Refused: --confirm is owner-only — "${caller.agent}" is an agent (identified by ${how}) and cannot confirm file contents for a task commit. Close without --confirm; the tree owner confirms the final bytes.`, 1);
-    }
+  // Identity comes from the trusted context only, never from a flag.
+  const caller = resolveCaller();
+  if (Object.keys(confirms).length && caller.agent) {
+    const how = caller.via === 'env' ? CALLER_ENV : 'its working directory';
+    die(`Refused: --confirm is owner-only — "${caller.agent}" is an agent (identified by ${how}) and cannot confirm file contents for a task commit. Close without --confirm; the tree owner confirms the final bytes.`, 1);
   }
-  if (Object.keys(confirms).length && cellCommitsMode() !== 'task') die('--confirm applies only under cell_commits=task', 1);
+  const mode = cellCommitsMode();
+  if (Object.keys(confirms).length && mode !== 'task') die('--confirm applies only under cell_commits=task', 1);
 
-  const name = resolveTaskFile(address, needle);
-  if (Object.keys(confirms).length) {
+  const flags = parseCloseFlags(process.argv);
+  const by = caller.agent ?? 'owner';
+  let report = null;
+  let name;
+  let resumed = false;
+  try {
+    name = resolveTaskFile(address, needle);
+  } catch (error) {
+    // Not open: only the very request that closed it may finish an interrupted commit.
+    if (!(error instanceof EngineDie)) throw error;
+    report = taskReadStdin().trim();
+    name = findClosed(address, needle, closeDigest(by, report, flags));
+    if (!name) throw error;
+    resumed = true;
+  }
+  if (!resumed && Object.keys(confirms).length) {
     const bound = readTrackingStore(address)[name];
     const tracked = new Set(Array.isArray(bound)
       ? bound.filter((e) => e && typeof e.path === 'string').map((e) => e.path) : []);
     for (const p of Object.keys(confirms)) {
-      if (!tracked.has(p)) die(`--confirm "${p}" refused: no open task of this cell tracks "${p}"`, 1);
+      // index.md: the navigation index a knowledge write refreshed (never tracked).
+      if (p !== 'index.md' && !tracked.has(p)) die(`--confirm "${p}" refused: no open task of this cell tracks "${p}"`, 1);
     }
   }
 
-  const report = taskReadStdin().trim();
-  if (!report) die('refusing to close a task with an empty report — pipe the report on stdin', 1);
+  report ??= taskReadStdin().trim();
+  assertCloseReport(report);
 
   // Same mutex as writeTaskBrief/appendTaskFollowup: a plain
   // existsSync-then-write-then-rename let a concurrent --task-resume
@@ -263,45 +293,42 @@ export function cmdTask() {
   let outcome = null;
   try {
     withTaskMutex(address, () => {
-      const src = join(tasksDir(address), name);
-      mkdirSync(tasksDoneDir(address), { recursive: true });
-      const dstPath = join(tasksDoneDir(address), name);
-      // resolveTaskFile() ran BEFORE this mutex — a second concurrent
-      // `task done` (or `send --task-resume`) that resolved the same
-      // open brief first, and already moved it to done/ while this
-      // call waited for the mutex, leaves `src` gone. Without this
-      // check, the readFileSync below throws a raw, unhandled ENOENT
-      // instead of a clean refusal.
-      if (!taskPathExists(src)) {
-        if (taskPathExists(dstPath)) {
-          throw new TaskBriefCollision(`${address}/tasks/${name} was already closed by a concurrent \`task done\` — see ${address}/tasks/done/${name}`);
+      if (!resumed) {
+        const src = join(tasksDir(address), name);
+        mkdirSync(tasksDoneDir(address), { recursive: true });
+        const dstPath = join(tasksDoneDir(address), name);
+        // resolveTaskFile() ran BEFORE this mutex — a second concurrent
+        // `task done` (or `send --task-resume`) that resolved the same
+        // open brief first, and already moved it to done/ while this
+        // call waited for the mutex, leaves `src` gone. Without this
+        // check, the readFileSync below throws a raw, unhandled ENOENT
+        // instead of a clean refusal.
+        if (!taskPathExists(src)) {
+          if (taskPathExists(dstPath)) {
+            throw new TaskBriefCollision(`${address}/tasks/${name} was already closed by a concurrent \`task done\` — see ${address}/tasks/done/${name}`);
+          }
+          throw new TaskBriefCollision(`${address}/tasks/${name} no longer exists — it may have just been closed or removed by another process`);
         }
-        throw new TaskBriefCollision(`${address}/tasks/${name} no longer exists — it may have just been closed or removed by another process`);
+        if (taskPathExists(dstPath)) {
+          throw new TaskBriefCollision(`${address}/tasks/done/${name} already exists — refusing to overwrite a closed brief`);
+        }
+        // Under the mutex `checkpoint save` shares; refuses before any write.
+        const memory = inspectMemory(address, flags);
+        const body = readFileSync(src, 'utf8').replace(/\s+$/, '');
+        writeJsonAtomic(src, composeClosedBody(body, {
+          report, when: stamp(), digest: closeDigest(by, report, flags), by, flags, memory,
+        }));
+        renameSync(src, dstPath);
       }
-      if (taskPathExists(dstPath)) {
-        throw new TaskBriefCollision(`${address}/tasks/done/${name} already exists — refusing to overwrite a closed brief`);
-      }
-      const body = readFileSync(src, 'utf8').replace(/\s+$/, '');
-      // Crash between the write below and the rename left the report
-      // already appended in tasks/: a retry must move the file, not
-      // stack a second report on top of the first. Requires the FULL
-      // structural trailer this write below actually produces (blank
-      // line, "---", blank line, the heading, blank line) — not a bare
-      // "\n## Report (" substring test on just the heading fragment.
-      // The brief, a follow-up, or the report text itself is
-      // user-authored and could plausibly contain that one heading
-      // line in prose; reproducing this exact five-part sequence by
-      // accident is a far narrower, unrealistic coincidence.
-      if (!/\n\n---\n\n## Report \([^)\n]*\)\n\n/.test(body)) {
-        writeJsonAtomic(src, `${body}\n\n---\n\n## Report (${stamp()})\n\n${report}\n`);
-      }
-      renameSync(src, dstPath);
       // R5: the commit layer reports the truth — committed / empty / skipped /
       // failed — instead of the caller assuming success. current/off keep the
-      // whole-cell commitCell and the historical stderr line, byte-for-byte.
-      if (cellCommitsMode() === 'task') {
-        outcome = commitTaskCell(address, `task done: ${name}`, { brief: name, cellMutexHeld: true, confirms });
-      } else {
+      // whole-cell commitCell.
+      if (mode === 'task') {
+        // An agent close cannot confirm file contents (H7): its documents stay for the owner.
+        const declared = caller.agent ? {}
+          : { ...closeDocuments(address, flags), ...(confirms['index.md'] && { 'index.md': confirms['index.md'] }) };
+        outcome = commitTaskCell(address, `task done: ${name}`, { brief: name, cellMutexHeld: true, confirms, declared });
+      } else if (!resumed || (mode === 'current' && uncommitted(address, `tasks/done/${name}`))) {
         commitCell(address, `task done: ${name}`, { cellMutexHeld: true });
       }
     });
@@ -311,6 +338,8 @@ export function cmdTask() {
     throw e;
   }
   console.log(`tasks/done/${name}`);
+  if (resumed) console.error(`[task done: ${address} | ${name} | already closed by this same request; only the commit was retried]`);
+  console.error(`[task done: ${address} | ${name} | accepted by ${by}; ${flags.ci === 'passed' ? 'ci=passed' : 'ci=absent: not verified by CI'}]`);
   if (outcome) {
     // Diagnostics shared by the committed and failed/skipped branches: what
     // the close did NOT take, and why. These stay on disk either way.
@@ -353,8 +382,13 @@ export function cmdTask() {
     }
     extras.forEach((line) => console.error(`[task done: ${address} | ${line}]`));
   } else {
-    console.error(`[task done: ${address} | ${name} | committed to the project repository]`);
+    const done = mode === 'off' ? 'closed; cell_commits=off: nothing committed' : 'committed to the project repository';
+    console.error(`[task done: ${address} | ${name} | ${done}]`);
   }
+  return {
+    operation: 'task done', brief: name, resumed, ci: flags.ci, checkpoint: flags.checkpoint,
+    knowledge: flags.knowledge.length, commit: outcome?.result ?? mode,
+  };
 }
 
 /// COLD read of the call ledger — "did that dispatch finish?", answered
