@@ -7,7 +7,7 @@
 - [mcp-owner-is-explicit](decisions/mcp-owner-is-explicit.md) — decision
 - [refusal-before-work](decisions/refusal-before-work.md) — decision
 - [area-requests](notes/area-requests.md) — note
-- [notes/lessons.md](notes/lessons.md) (legacy)
+- [lessons](notes/lessons.md) — note
 - [list-json-shapes](notes/list-json-shapes.md) — note
 - [locks-and-stamp-rules](notes/locks-and-stamp-rules.md) — note
 - [pitfalls](notes/pitfalls.md) — note
