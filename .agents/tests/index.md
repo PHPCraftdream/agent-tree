@@ -6,7 +6,7 @@
 - [check-artifacts](notes/check-artifacts.md) — note
 - [ci-host-independence](notes/ci-host-independence.md) — note
 - [process-tests-cpu-cap](notes/process-tests-cpu-cap.md) — note
-- [notes/promote.md](notes/promote.md) (legacy)
+- [promote](notes/promote.md) — note
 - [tasks/done/2026-12-09-1058-serial-runner.md](tasks/done/2026-12-09-1058-serial-runner.md) (legacy)
 - [tasks/done/2026-12-09-1140-check-artifacts.md](tasks/done/2026-12-09-1140-check-artifacts.md) (legacy)
 - [tasks/done/2026-12-09-1214-promote-script.md](tasks/done/2026-12-09-1214-promote-script.md) (legacy)
