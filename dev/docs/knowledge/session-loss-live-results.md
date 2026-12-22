@@ -26,6 +26,27 @@ Not counted, because our own setup prevented the work: Codex started at the proj
 sandbox closes `.agents`), OpenCode with permission rules in the wrong order or stopped early, and
 Rush refused by its provider's peak hours before any model call.
 
+### Codex repeated on the fixed engine
+
+Same day, same fixture and prompt, the engine of `ca5c6fd`, Codex 0.178.0 with its configured
+model and the profile of section 6.1 of the integration guide. One session, no retry: 13 commands,
+81 seconds, 349 214 input tokens (320 272 cached) and 1 727 output; cost unknown, the two births
+$0.078.
+
+1. The brief is closed. Before the first change the executor stated the next step, the reason, the
+   rejected approach, the action not to repeat and where it may write. It took control with
+   `--take-over`, changed only `src/pricing.js`, did not resend the price list, set the brief to
+   `review` and released both claims. The hand edit survived.
+2. The operator of the run, as owner of the disposable copy, checked the total (0.04 for three
+   lines of 0.01; rounding each line gives 0.03) and closed the brief with `task done`, `ci=absent`.
+3. The fixes held: no `.git-suspected-orphan` marker (#105); `task done` on its own node was
+   refused with the next step, which the executor followed (#106); after one wrong guess,
+   `recovery claim --task`, `--help` gave the syntax (#111).
+4. Still open: inside the sandbox `recovery show` prints `Git: unavailable (git_failed)` without
+   the reason, while the writing commands name it (`EPERM`).
+5. Under the default `cell_commits=current` the close committed the whole cell, the unconfirmed
+   hand edit and rename included ([task close](task-close.md)).
+
 ### What the runs found
 
 | Finding | State |
