@@ -28,20 +28,19 @@ export const processDeps = {
 let probeSeq = 0;
 
 // Windows only, evidence-gated: CREATE_NEW can report a permission-class code
-// (EPERM/EACCES/EBUSY) while the previous lock/guard name is pending deletion
-// (its last reader has not closed). That transient state is NOT assumed from
-// the error code: a unique probe file must be exclusively created and removed
-// in the same directory (so the directory itself accepts creates) AND one
-// immediate retry of the SAME exclusive create must succeed. Returns true when
-// the retry created the file, false when the retry lost to EEXIST (ordinary
-// contention — the caller handles it exactly like EEXIST). Every other case
-// rethrows the ORIGINAL error unchanged: no waiting, no corpse/reclaim
-// analysis, no section entry. Never starts a reclaim and never touches the
-// lock path on a permission verdict alone.
+// (EPERM/EACCES/EBUSY) while the previous lock/guard name is pending deletion:
+// it frees up only when its last reader closes, and nothing signals that.
+// The state is NOT assumed from the error code: a unique probe file must be
+// exclusively created and removed in the same directory, so the refusal is
+// about this name only. Then the SAME exclusive create is repeated, at once
+// and every NAME_RETRY_STEP_MS, for at most NAME_RETRY_MS. Returns true when it
+// created the file, false when it lost to EEXIST (ordinary contention). Every
+// other case rethrows the ORIGINAL error: no reclaim, no section entry.
+const NAME_REFUSED = new Set(['EPERM', 'EACCES', 'EBUSY']);
+const NAME_RETRY_MS = 2000;
+const NAME_RETRY_STEP_MS = 20;
 export function retryExclusiveCreate(deps, path, body, error) {
-  if (processDeps.platform !== 'win32') throw error;
-  const code = error && error.code;
-  if (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY') throw error;
+  if (processDeps.platform !== 'win32' || !NAME_REFUSED.has(error?.code)) throw error;
   const probe = `${path}.probe-${process.pid}-${++probeSeq}`;
   try {
     deps.writeFileSync(probe, '', { flag: 'wx' });
@@ -49,12 +48,15 @@ export function retryExclusiveCreate(deps, path, body, error) {
     throw error; // the directory refuses creates: a persistent access failure
   }
   try { deps.unlinkSync(probe); } catch { /* best-effort cleanup; a probe name is never a lock */ }
-  try {
-    deps.writeFileSync(path, body, { flag: 'wx' });
-    return true;
-  } catch (e2) {
-    if (e2 && e2.code === 'EEXIST') return false;
-    throw error; // still refusing the same name: report the original error
+  for (let waited = 0; ; waited += NAME_RETRY_STEP_MS) {
+    try {
+      deps.writeFileSync(path, body, { flag: 'wx' });
+      return true;
+    } catch (again) {
+      if (again?.code === 'EEXIST') return false;
+      if (!NAME_REFUSED.has(again?.code) || waited >= NAME_RETRY_MS) throw error;
+    }
+    processDeps.sleep(NAME_RETRY_STEP_MS);
   }
 }
 
@@ -358,10 +360,10 @@ export function claimReclaimedPath(p, corpseToken, body, corpseParsed) {
       held = true;
     } catch (e) {
       if (e.code !== 'EEXIST') {
-        // Evidence-gated Windows transient name conflict: retried once after a
+        // Evidence-gated Windows transient name conflict: retried briefly after a
         // successful directory probe; false means the retry lost to EEXIST and
         // the guard is therefore occupied (handled identically below). Any
-        // persistent failure rethrows the original error immediately.
+        // persistent failure rethrows the original error.
         if (retryExclusiveCreate(processDeps, guardPath, guardBody, e)) held = true;
       }
       if (!held) {
