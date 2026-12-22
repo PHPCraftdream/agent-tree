@@ -3,7 +3,7 @@
 // and the shared outcome envelope. Everything typed is a ReturnRefusal routed
 // through finishReturn/refuseFromError; input/authorization errors die(…, 1).
 // This layer never calls jsonRequested itself — finishReturn owns the envelope.
-import { args, die, requireFlagValue, resolveCaller, inSubtree } from '../foundation/state.js';
+import { args, die, dieBeforeWork, requireFlagValue, resolveCaller, inSubtree } from '../foundation/state.js';
 import { safeAddress } from '../foundation/backend-call/result-projections.js';
 import { opId, notePath, invalid } from './model.js';
 import { scanReturn } from './scan.js';
@@ -73,13 +73,13 @@ function returnOptions() {
 
 function assertPreviewScope(caller, address) {
   if (caller?.agent && !inSubtree(caller.agent, address)) {
-    die(`Refused: "${address}" is outside your subtree. "${caller.agent}" is an agent and may inspect only itself and its descendants.`, 1);
+    dieBeforeWork('outside_reach', `Refused: "${address}" is outside your subtree. "${caller.agent}" is an agent and may inspect only itself and its descendants.`, 1);
   }
 }
 
 function assertRequestScope(caller, address) {
   if (caller?.agent && caller.agent !== address) {
-    die(`Refused: only the specialist "${address}" may request returning its area ("${caller.agent}" cannot).`, 1);
+    dieBeforeWork('outside_reach', `Refused: only the specialist "${address}" may request returning its area ("${caller.agent}" cannot).`, 1);
   }
 }
 

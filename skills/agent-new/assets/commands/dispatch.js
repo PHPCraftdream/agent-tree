@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  EngineDie, die, command as processCommand, sub as processSub, args as processArgs,
+  EngineDie, die, preWork, dieBeforeWork, command as processCommand, sub as processSub, args as processArgs,
   COMMAND_FLAGS, GLOBAL_FLAGS, parseTaskVars, AGENTS_ROOT,
   isSafeShortName, assertValidName, requireFlagValue, resolveSessionFlag,
   tasksDir, tasksDoneDir, resolveCaller, refuseAgentOwnerCommand,
@@ -86,11 +86,12 @@ function noteTaskAssigned(deps, caller, address, brief) {
 
 function taskFlagError(flags, commandName, subName, dieFn) {
   const flagLike = typeof subName === 'string' && subName.startsWith('--');
-  const subject = flagLike && Object.prototype.hasOwnProperty.call(flags, '')
+  const bareFlag = flagLike && Object.prototype.hasOwnProperty.call(flags, '');
+  const subject = bareFlag
     ? `Unknown flag "${subName}"`
     : `Unknown subcommand "${flagLike ? '(missing)' : subName ?? '(missing)'}"`;
-  dieFn(`${subject} for "${commandName}".`
-    + ` Allowed: ${Object.keys(flags).map((s) => (s ? `${commandName} ${s}` : commandName)).join(', ')}.`, 1);
+  preWork(bareFlag ? 'unknown_flag' : 'unknown_subcommand', () => dieFn(`${subject} for "${commandName}".`
+    + ` Allowed: ${Object.keys(flags).map((s) => (s ? `${commandName} ${s}` : commandName)).join(', ')}.`, 1));
 }
 
 /** Validate the command-level flags without invoking a command implementation. */
@@ -120,8 +121,8 @@ export function validateCommandFlags(commandName, subName, parsedArgs, {
   // status X --json` used to be silently tolerated. The action lives in `_[1]`, which the flag
   // table cannot see, so the narrowest correct gate is here at the consumption point.
   if (commandName === 'area' && subName === 'handoff' && parsedArgs.json !== undefined && parsedArgs._[1] !== 'diagnose') {
-    dieFn(`Unknown flag "--json" for "${scope}".`
-      + ' Allowed: --reason, --cwd, --agents-root, --output-format. --json is accepted only for "area handoff diagnose".', 1);
+    preWork('unknown_flag', () => dieFn(`Unknown flag "--json" for "${scope}".`
+      + ' Allowed: --reason, --cwd, --agents-root, --output-format. --json is accepted only for "area handoff diagnose".', 1));
   }
   // #46: `--resume` is a first-class entry of COMMAND_FLAGS.move.apply (verb-scoped flag
   // table), so the generic unknown-flag check below refuses it on `move preview` and
@@ -129,8 +130,8 @@ export function validateCommandFlags(commandName, subName, parsedArgs, {
   const allowed = [...ownFlags, ...globalFlags];
   const unknown = Object.keys(parsedArgs).filter((key) => key !== '_' && !allowed.includes(key));
   if (unknown.length) {
-    dieFn(`Unknown flag${unknown.length > 1 ? 's' : ''} ${unknown.map((f) => `--${f}`).join(', ')} for "${scope}".`
-      + ` Allowed: ${allowed.map((f) => `--${f}`).join(', ')}.`, 1);
+    preWork('unknown_flag', () => dieFn(`Unknown flag${unknown.length > 1 ? 's' : ''} ${unknown.map((f) => `--${f}`).join(', ')} for "${scope}".`
+      + ` Allowed: ${allowed.map((f) => `--${f}`).join(', ')}.`, 1));
   }
   return { scope, ownFlags };
 }
@@ -286,7 +287,7 @@ function delegateDispatch(parsedArgs, argv, deps, caller, detach = false) {
   if (!deps.requireFlagValue('task', '--task requires a slug: delegate task <address> --task <slug>')) {
     die('delegate task needs --task <slug>: the brief is written under that slug.', 1);
   }
-  refuseOnOwnChain(caller, address);
+  preWork('outside_reach', () => refuseOnOwnChain(caller, address));
   return taskDispatch(address, parsedArgs, argv, deps, caller, delegationOf(caller, address), detach);
 }
 
@@ -307,13 +308,13 @@ function refuseRelayContact(caller, parsedArgs, deps) {
   const address = parsedArgs._[0];
   if (!caller?.agent || !address || typeof parsedArgs.to !== 'string') return;
   const contact = ((deps.readMeta(address) || {}).contacts || []).find((c) => c.name === parsedArgs.to);
-  if (contact) refuseOutOfReach(caller, { verb: 'relay', address: contact.address, mode: 'strict' });
+  if (contact) preWork('outside_reach', () => refuseOutOfReach(caller, { verb: 'relay', address: contact.address, mode: 'strict' }));
 }
 
 // `caller` is resolved once per invocation (state/caller.js): an invalid
 // AGENT_TREE_CALLER dies here for every command, and an agent is refused owner-only commands.
 export function dispatchCommand(commandName, subName, parsedArgs, {
-  argv = process.argv, deps: overrides = {}, validate = validateCommandFlags, caller = resolveCaller(),
+  argv = process.argv, deps: overrides = {}, validate = validateCommandFlags, caller = preWork('invalid_caller', resolveCaller),
 } = {}) {
   const deps = { ...defaultDispatchDeps, ...overrides };
   validate(commandName, subName, parsedArgs, { readAgent: deps.readMeta });
@@ -322,9 +323,9 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
   if (commandName === 'profile' && subName !== 'export' && subName !== 'restore' && parsedArgs.apply !== undefined) die('--apply is only valid for profile export or restore.', 1);
   if (commandName === 'profile' && parsedArgs['confirm-root'] !== undefined && !['export', 'restore'].includes(subName)) die('--confirm-root is only valid for profile export or restore.', 1);
   if (commandName === 'profile' && !['export', 'restore', 'configure', 'update'].includes(subName)) die('Usage: profile export|restore|configure|update ...', 1);
-  refuseAgentOwnerCommand(commandName, subName, parsedArgs, caller);
+  preWork('owner_only', () => refuseAgentOwnerCommand(commandName, subName, parsedArgs, caller));
   const reach = reachOf(commandName, subName, parsedArgs);
-  refuseOutOfReach(caller, reach);
+  preWork(reach?.address ? 'outside_reach' : 'address_required', () => refuseOutOfReach(caller, reach));
   if (commandName === 'relay') refuseRelayContact(caller, parsedArgs, deps);
   // An agent's read without a node covers its own subtree: the command gets that scope.
   // The owner's call stays argument-free, as before.
@@ -383,7 +384,7 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
       }
       if (subName === 'result') return cmdRunsResult({ runId: parsedArgs._[1], json: jsonRequested(parsedArgs), caller });
       if (subName === 'cancel') return cmdRunsCancel({ runId: parsedArgs._[1], json: jsonRequested(parsedArgs), caller });
-      if (parsedArgs.timeout !== undefined) die('--timeout applies to "runs wait" only.', 1);
+      if (parsedArgs.timeout !== undefined) dieBeforeWork('unknown_flag', '--timeout applies to "runs wait" only.', 1);
       return deps.cmdRuns(...scoped);
     }
     case 'events': return deps.cmdEvents(...scoped);
@@ -401,7 +402,7 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     case 'mcp': return deps.cmdMcp({ parsedArgs, dispatch });
     case 'profile': return subName === 'restore' ? cmdProfileRestore(parsedArgs) : subName === 'configure' ? cmdProfileConfigure()
       : subName === 'update' ? cmdProfileUpdate({ parsedArgs, root: AGENTS_ROOT }) : deps.cmdProfile();
-    default: return die('Commands: new, send, up, relay, delegate, area, specialist, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, events, migrate, move, index, integrity, doctor, knowledge, decision, profile, checkpoint, recovery, mcp', 1);
+    default: return dieBeforeWork('unknown_command', 'Commands: new, send, up, relay, delegate, area, specialist, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, events, migrate, move, index, integrity, doctor, knowledge, decision, profile, checkpoint, recovery, mcp', 1);
   }
 }
 

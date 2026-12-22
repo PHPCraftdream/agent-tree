@@ -8,7 +8,7 @@ const root = sandbox('agent-tree-json-v2-gaps-');
 useAgentsRoot(root);
 const { dispatchOutputFormat } = await import('../../../../../../skills/agent-new/assets/lib/foundation/backend-call/json-v2.js');
 const { observeOutcome } = await import('../../../../../../skills/agent-new/assets/lib/foundation/backend-call/outcome.js');
-const { EngineDie } = await import('../../../../../../skills/agent-new/assets/lib/foundation/state.js');
+const { EngineDie, dieBeforeWork, preWork } = await import('../../../../../../skills/agent-new/assets/lib/foundation/state.js');
 
 const OP = '90000000-0000-4000-8000-000000000001';
 
@@ -144,6 +144,25 @@ test('a die without an observed machine outcome is classified from the backend e
   assert.equal(fail('runs', { _: ['wait', '12-34'] }, []).doc.ids.run_id, '12-34');
   const noInteger = run('send', { _: ['lead'] }, () => { throw new EngineDie('boom', 'x'); });
   assert.equal(noInteger.doc.exit_code, 1);
+});
+
+test('a proven pre-work refusal is classified by its raise site, never over a backend event', () => {
+  const fail = (events, raise) => run('send', { _: ['lead'] }, () => { emit(...events)()(); raise(); }).doc;
+  const marked = () => dieBeforeWork('owner_only', 'boom', 1);
+  const facts = (doc) => [doc.outcome, doc.reason_code, doc.work_started, doc.safe_next_action];
+  assert.deepEqual(facts(fail([], marked)), ['pre_call_refusal', 'owner_only', false, 'correct_request']);
+  assert.deepEqual(facts(fail([], () => dieBeforeWork('busy', 'boom', 7, 'retry_from_start'))),
+    ['pre_call_refusal', 'busy', false, 'retry_from_start']);
+  for (const event of ['backend_started', 'backend_responded', 'backend_failed', 'partial_result']) {
+    const doc = fail([ev(event)], marked);
+    assert.notEqual(doc.outcome, 'pre_call_refusal', event);
+    assert.notEqual(doc.reason_code, 'owner_only', event);
+  }
+  assert.deepEqual(facts(fail([ev('backend_started')], marked)),
+    ['unknown', 'backend_started_outcome_unknown', null, 'inspect_state_no_retry']);
+  // Only an engine refusal is marked: any other error keeps the honest unknown.
+  const bug = fail([], () => preWork('owner_only', () => { throw new Error('bug'); }));
+  assert.deepEqual(facts(bug), ['unknown', 'command_failure_outcome_unknown', null, 'inspect_state_no_retry']);
 });
 
 test('a die that already carries an outcome keeps it', () => {

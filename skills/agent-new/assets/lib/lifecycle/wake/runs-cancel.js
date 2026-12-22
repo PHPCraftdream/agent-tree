@@ -8,7 +8,7 @@
 //   3  unknown run id; 1  usage, or neither the starter nor the owner.
 // A stopped run also gets its end record in <address>/runs.jsonl (outcome cancelled), written here.
 import { readFileSync } from 'node:fs';
-import { die, engineHint, lockPath } from '../../foundation/state.js';
+import { die, dieBeforeWork, engineHint, lockPath } from '../../foundation/state.js';
 import {
   readRunDescriptor, updateRunDescriptor, validRunId, processAlive, isTerminalRun,
   withCancelRequest, cancelledRun, RUN_CANCELLED_EXIT,
@@ -88,7 +88,7 @@ export function cmdRunsCancel({ runId, json = false, caller = null, now = () => 
   if (!d) die(`Refused: no run "${runId}". Run ids are printed by send --detach and delegate task --detach; runs <address> lists them.`, 3);
   const agent = caller && caller.agent;
   if (agent && d.caller !== agent) {
-    die(`Refused: run ${runId} on "${d.address}" was started by ${d.caller ? `"${d.caller}"` : 'the owner'}. Only its starter or the owner may cancel it; "${agent}" may read it with runs wait or runs result.`, 1);
+    dieBeforeWork('outside_reach', `Refused: run ${runId} on "${d.address}" was started by ${d.caller ? `"${d.caller}"` : 'the owner'}. Only its starter or the owner may cancel it; "${agent}" may read it with runs wait or runs result.`, 1);
   }
   const by = agent || 'owner';
 

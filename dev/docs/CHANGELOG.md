@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- json-v2 and MCP (task #100): refusals raised before any write or model call (unknown flag, subcommand or command, outside the caller's reach, owner-only, the `task done` operand, node, task, closed-brief and `--confirm` refusals) are now `pre_call_refusal` with `work_started: false` and their own `reason_code` instead of `command_failure_outcome_unknown`; CLI texts, exit codes and permission checks are unchanged, and a failure after a write may have started stays `unknown`.
+- `recovery show` and the `session new --memory` message (task #100) now name notes and decisions in subfolders by relative path, within stated limits and never from another node's cell; `recovery show` lists the notes it used to only count.
+
 ### Added
 
 - End-to-end check of total session loss (task #97, §15 of the portable-memory plan): one real-process chain with stub backends, from assignment through loss of native sessions and index, hand edits, recovery by another backend and close to a clean clone, with each acceptance criterion asserted; plus the description of a voluntary paid live run and pilot, which has not been done. The launch summary now lists decisions before the task list, so many open tasks cannot cut them off. See `dev/docs/knowledge/session-loss.md` and `session-loss-live-run.md`.

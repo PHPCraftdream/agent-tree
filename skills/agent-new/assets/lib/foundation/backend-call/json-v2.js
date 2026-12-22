@@ -233,7 +233,11 @@ function responded(events) {
   return events.some((e) => ['backend_responded', 'backend_failed', 'backend_malformed'].includes(e.type));
 }
 
+const WORK_EVENTS = ['backend_started', ...TERMINAL_EVENTS, 'partial_result'];
+
 function classify(error, command, events, parsedArgs) {
+  // The raise site proves no write and no call (state/errors.js preWork); any backend event overrides it.
+  const proven = events.some((e) => WORK_EVENTS.includes(e.type)) ? null : error.preWork;
   const admissionIndex = events.findIndex((e) => e.type === 'admission_refusal');
   const refusedIndex = events.findIndex((e) => e.type === 'backend_refused');
   const failed = events.some((e) => ['backend_failed', 'backend_malformed'].includes(e.type));
@@ -246,14 +250,14 @@ function classify(error, command, events, parsedArgs) {
     && events.slice(0, refusedIndex).some((e) => e.type === 'backend_started')
     && !events.slice(0, refusedIndex).some((e) => ['backend_responded', 'backend_failed', 'backend_malformed'].includes(e.type));
   const unresolved = unresolvedBackendStart(events);
-  const safe = !unresolved && (noCall || rejectedBeforeWork) && !complete && !failed && !priorSuccess;
+  const safe = Boolean(proven) || (!unresolved && (noCall || rejectedBeforeWork) && !complete && !failed && !priorSuccess);
   const after = complete || failed || priorSuccess;
   const lifecycleCommand = ['runs cancel', 'runs wait', 'runs result', 'delegate area'].includes(command);
   return {
     outcome: unresolved ? 'unknown' : partial ? 'partial' : safe ? 'pre_call_refusal'
       : after ? 'failure_after_work' : 'unknown',
     reason_code: unresolved ? 'backend_started_outcome_unknown' : partial ? 'partial_result'
-      : safe ? (noCall ? 'target_not_found' : 'backend_rejected_before_work')
+      : safe ? proven?.reason ?? (noCall ? 'target_not_found' : 'backend_rejected_before_work')
         : failed ? 'backend_returned_failure' : after ? 'post_backend_command_failure' : 'command_failure_outcome_unknown',
     exit_code: Number.isInteger(error.outcome?.exit_code) ? error.outcome.exit_code
       : Number.isInteger(error.code) ? error.code : 1,
@@ -263,7 +267,7 @@ function classify(error, command, events, parsedArgs) {
       : lifecycleCommand && !events.some((e) => e.type === 'backend_started') ? 'unknown' : paidStage(events),
     ids: idsFor(command, parsedArgs),
     safe_next_action: unresolved ? 'inspect_state_no_retry' : partial ? 'review_partial_result_no_automatic_retry'
-      : safe ? 'correct_request' : 'inspect_state_no_retry',
+      : safe ? proven?.next ?? 'correct_request' : 'inspect_state_no_retry',
     coverage: coverageFor(command, undefined, parsedArgs),
   };
 }

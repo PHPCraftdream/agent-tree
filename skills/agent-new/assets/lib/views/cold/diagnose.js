@@ -13,7 +13,7 @@
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
-import { AGENTS_ROOT, args, die, EngineDie, inSubtree } from '../../foundation/state.js';
+import { AGENTS_ROOT, args, die, dieBeforeWork, EngineDie, inSubtree } from '../../foundation/state.js';
 import { readMeta, walkMeta } from '../../coordination/meta.js';
 import { jsonRequested, emitJson } from '../json.js';
 import { readManifest, stateOf } from '../../lifecycle/area/handoff.js';
@@ -224,7 +224,7 @@ function manifestStates(push, scope, maps, invalidIds, inScope) {
 export function cmdHandoffDiagnose({ caller } = {}) {
   const agent = caller?.agent ?? null, address = args._[2];
   if (agent && address && !inSubtree(agent, address)) {
-    die(`Refused: "${address}" is outside your subtree. "${agent}" is an agent and may diagnose only itself and its descendants ("${agent}" and "${agent}/...").`, 1);
+    dieBeforeWork('outside_reach', `Refused: "${address}" is outside your subtree. "${agent}" is an agent and may diagnose only itself and its descendants ("${agent}" and "${agent}/...").`, 1);
   }
   checkTreeRoot();
   const scope = address ?? agent ?? null, findings = [];

@@ -61,9 +61,9 @@ number. Everything else under `_meta` stays ignored.
 
 Read from the code while the check was written.
 
-- The launch message and `recovery show` count and list only the files directly in `notes/`
-  and `decisions/`. A note moved into a subfolder is still indexed, but it is not named at
-  launch.
+- The launch message and `recovery show` name the files of `notes/` and `decisions/` with their
+  subfolders, within the limits in [recovery.md](recovery.md). This chain moves a note only
+  inside `notes/`.
 - `index sync` does not refresh the navigation `index.md`. After a hand move its link is stale
   until the next knowledge write in that area.
 - `task update` and `checkpoint save` take the current file and merge their fields; they do not

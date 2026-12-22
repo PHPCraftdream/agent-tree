@@ -79,11 +79,8 @@ const PREFIX = {
 };
 // The CLI's refusal of one wrongly typed argument, where it is not `<prefix>_invalid_request`.
 function refusalOf(tool, name) {
-  if (['address', 'brief'].includes(name) && tool !== 'task_update') {
-    return tool === 'task_done' ? 'command_failure_outcome_unknown' : 'recovery_invalid_request';
-  }
+  if (['address', 'brief'].includes(name) && tool.startsWith('recovery_')) return 'recovery_invalid_request';
   if (tool === 'task_done' && name === 'report') return 'task_done_report_required';
-  if (tool === 'task_done' && name === 'confirm') return 'command_failure_outcome_unknown';
   return `${PREFIX[tool]}_invalid_request`;
 }
 
@@ -150,8 +147,7 @@ test('a value of the wrong type is refused like a CLI flag without a value', () 
       const reason = refusalOf(tool.name, name);
       assert.equal(result.isError, true, label);
       assert.equal(result.structuredContent.reason_code, reason, label);
-      assert.equal(result.structuredContent.outcome,
-        reason === 'command_failure_outcome_unknown' ? 'unknown' : 'pre_call_refusal', label);
+      assert.equal(result.structuredContent.outcome, 'pre_call_refusal', label);
       assert.ok(result.content[1].text.startsWith(`${tool.name} accepts only: `), label);
     }
   }
@@ -171,6 +167,7 @@ test('owner, caller, path and every other unknown argument is refused, not ignor
     assert.equal(result.isError, true, name);
     assert.equal(result.structuredContent.exit_code, 1, name);
     assert.equal(result.structuredContent.command, 'knowledge link', name);
+    assert.equal(result.structuredContent.reason_code, 'unknown_flag', name);
     assert.match(result.content[1].text, /accepts only: area \(string\), source/);
   }
   assert.deepEqual(portableFiles(project), before);
