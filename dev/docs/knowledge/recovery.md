@@ -169,7 +169,8 @@ Order: `show`; inspect executors reported `active` or `unknown` before repeating
 `claim` (add `--take-over` only after checking the previous leader stopped); read the listed
 documents; write with `--claim`; before handing over, `checkpoint save`, then `release`.
 
-No live run on these four harnesses has been done; the tests use a stub backend.
+The tests use a stub backend. A live run on these four harnesses is described in
+[session-loss-live-results.md](session-loss-live-results.md).
 
 ## Tests and verification
 

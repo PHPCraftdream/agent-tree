@@ -1,6 +1,7 @@
 # Voluntary live run and pilot after session loss (#97, §15)
 
-**No live run has been done.** Nothing on this page has been executed. The automated check
+This is the procedure. It was run on 2026-12-22: see the
+[results and lessons](session-loss-live-results.md) before repeating it. The automated check
 ([session-loss.md](session-loss.md)) uses stub backends and is not a live run. A live run calls
 paid models: it needs the owner's explicit permission, separately for the run and for any change
 of the project's working memory.
@@ -55,8 +56,8 @@ none for it).
 | Harness | Note |
 | --- | --- |
 | Claude Code | The `/agent` skill or the same CLI line |
-| Codex | On Windows, shell and file calls under the engine's own adapter did not complete ([README](../../../README.md#backends)). Check that the harness can run a command before counting a failure against memory |
-| OpenCode | CLI only |
+| Codex | Its sandbox closes `.agents` in the working folder: start it in `<COPY>/.agents` with a permission profile, [integration guide](../../../skills/agent/references/integration.md) 6.1 |
+| OpenCode | CLI only. Private `opencode serve` and `--server`, `permissions` with the general rule first |
 | Rush | It restricts nothing by itself; keep it inside `<COPY>` |
 
 A variant, only if wanted: the engine launches the heir with `session new builder heir --memory
@@ -80,7 +81,8 @@ The working memory of the project is not touched.
    `task open`, `decision record --area <node>` (with a rejected approach) and `checkpoint save
    --area <node> --next-step ... --links <doc-id>`. Write the answer key.
 5. Make a second copy for the control: the same source and the same task text, with `notes/`,
-   `decisions/`, `checkpoint.md` and `index.md` of that node removed and a new git history
+   `decisions/`, `tasks/`, `prompts/`, `checkpoint.md` and `index.md` of that node, its `dialog.md`
+   and `legacy-cell.git` in `_meta` removed, and a new git history
    (`git init` anew), so that the removed files cannot be read back.
 
 ### Run and compare
