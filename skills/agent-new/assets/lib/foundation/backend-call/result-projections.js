@@ -11,7 +11,7 @@
 import { projectIndexResult } from './index-projections.js';
 import { projectIntegrityResult } from '../../coordination/meta/portable-memory-integrity/projections.js';
 import { projectKnowledgeImpactResult } from '../../coordination/meta/knowledge-impact/projections.js';
-import { projectKnowledgePublicationResult } from '../../coordination/meta/knowledge-command/projections.js';
+import { projectKnowledgeMoveResult, projectKnowledgePublicationResult } from '../../coordination/meta/knowledge-command/projections.js';
 import { unsafeSegmentReason, ROOT_RESERVED_META_NAMES } from '../state.js';
 import { projectEventRow } from '../../events/schema.js';
 
@@ -136,7 +136,7 @@ function returnMachineResult(machine) {
 export function machineResult(command, machine) {
   if (command === 'integrity check' || command === 'doctor') return machine?.result ? projectIntegrityResult(command === 'doctor' ? 'doctor' : 'check', machine.result) : undefined;
   if (command === 'knowledge impact') return machine?.result ? projectKnowledgeImpactResult(machine.result) : undefined;
-  if (['knowledge save', 'knowledge link', 'knowledge archive', 'decision record'].includes(command)) return machine?.result ? projectKnowledgePublicationResult(machine.result) : undefined;
+  if (['knowledge save', 'knowledge link', 'knowledge archive', 'decision record', 'knowledge move'].includes(command)) return machine?.result ? (command === 'knowledge move' ? projectKnowledgeMoveResult(machine.result) : projectKnowledgePublicationResult(machine.result)) : undefined;
   if (command === 'runs wait' || command === 'runs result') {
     if (machine.outcome === 'success') return { status: 'finished', exit: machine.exit_code, ...callerAnswer(machine.answer) };
     // A failed run that did paid work may carry a saved (partial) answer: the projection exposes only status/exit/answer.
@@ -495,6 +495,6 @@ export function projectResult(command, result, parsedArgs) {
   if (command === 'integrity check' || command === 'integrity repair' || command === 'doctor') return projectIntegrityResult(command === 'doctor' ? 'doctor' : command === 'integrity check' ? 'check' : 'repair', result);
   if (command === 'index sync' || command === 'index rebuild') return projectIndexResult(result);
   if (command === 'knowledge impact') return projectKnowledgeImpactResult(result);
-  if (command === 'knowledge save' || command === 'knowledge link' || command === 'knowledge archive' || command === 'decision record') return projectKnowledgePublicationResult(result);
+  if (command === 'knowledge save' || command === 'knowledge link' || command === 'knowledge archive' || command === 'decision record' || command === 'knowledge move') return command === 'knowledge move' ? projectKnowledgeMoveResult(result) : projectKnowledgePublicationResult(result);
   return undefined;
 }

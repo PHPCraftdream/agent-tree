@@ -278,6 +278,7 @@ export const COMMAND_FLAGS = {
     save: ['area', 'id', 'key', 'kind', 'expected-revision', 'links', 'sources', 'superseded-by', 'verified'],
     link: ['area', 'source', 'target', 'expected-revision'],
     archive: ['area', 'id', 'superseded-by', 'expected-revision'],
+    move: ['area', 'id', 'to', 'plan', 'operation'],
   },
   decision: { record: ['area', 'id', 'key', 'links', 'sources', 'superseded-by', 'verified'] },
   profile: {

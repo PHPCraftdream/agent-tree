@@ -39,7 +39,7 @@ import { cmdMoveApply, cmdMoveRollback } from '../lib/views/cold/move-apply.js';
 import { cmdIndex } from '../lib/coordination/meta/portable-memory/index.js';
 import { cmdDoctor, cmdIntegrity } from '../lib/coordination/meta/portable-memory-integrity/index.js';
 import { cmdKnowledge } from '../lib/coordination/meta/knowledge-impact/index.js';
-import { cmdDecisionRecord, cmdKnowledgeWrite } from '../lib/coordination/meta/knowledge-write/index.js';
+import { cmdDecisionRecord, cmdKnowledgeMove, cmdKnowledgeWrite } from '../lib/coordination/meta/knowledge-write/index.js';
 import { cmdEvents } from '../lib/events/view.js';
 import { cmdRetire, cmdCompact } from '../lib/lifecycle/session-lifecycle.js';
 import { cmdTaskUpdate, cmdCheckpointSave } from '../lib/work/tasks/command.js';
@@ -62,6 +62,7 @@ export const defaultDispatchDeps = Object.freeze({
   cmdDoctor,
   cmdKnowledge,
   cmdKnowledgeWrite,
+  cmdKnowledgeMove,
   cmdDecisionRecord,
   cmdMoveApply,
   cmdMoveRollback,
@@ -389,6 +390,7 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     case 'knowledge': {
       const verb = Array.isArray(parsedArgs?._) ? parsedArgs._[0] : undefined;
       if (verb === 'impact') return deps.cmdKnowledge({ parsedArgs });
+      if (verb === 'move') return deps.cmdKnowledgeMove({ parsedArgs, caller });
       return deps.cmdKnowledgeWrite({ parsedArgs, caller });
     }
     case 'decision': return deps.cmdDecisionRecord({ parsedArgs, caller });

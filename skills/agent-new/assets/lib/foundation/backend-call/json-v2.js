@@ -41,7 +41,7 @@ const SUBCOMMANDS = {
   move: { verbs: ['preview', 'apply', 'rollback'], addressOperand: 1 },
   index: { verbs: ['sync', 'rebuild'], addressOperand: null },
   integrity: { verbs: ['check', 'repair'], addressOperand: null },
-  knowledge: { verbs: ['impact', 'save', 'link', 'archive'], addressOperand: null },
+  knowledge: { verbs: ['impact', 'save', 'link', 'archive', 'move'], addressOperand: null },
   decision: { verbs: ['record'], addressOperand: null },
 };
 
