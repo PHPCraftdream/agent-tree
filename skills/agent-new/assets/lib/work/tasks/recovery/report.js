@@ -162,11 +162,11 @@ function reportLines(report) {
     `Local state: ${LOCAL_STATE[report.local_state]}`,
     ...(report.history === 'invalid' ? ['Private attempt history is damaged: claims cannot be checked and guarded writes refuse.'] : []),
     ...executorLines(report.executors),
+    `Indexes: index.md ${published.navigation ? 'present' : 'absent'}; decisions/: ${listText(published.decisions)}; notes: ${published.notes.length}`,
     ...checkpointLines(published.checkpoint),
     ...controlLines(report.claims),
     ...gitLines(report.git),
     ...taskLines(published),
-    `Indexes: index.md ${published.navigation ? 'present' : 'absent'}; decisions/: ${listText(published.decisions)}; notes: ${published.notes.length}`,
     ...attemptLines(report.attempts),
   ];
 }
