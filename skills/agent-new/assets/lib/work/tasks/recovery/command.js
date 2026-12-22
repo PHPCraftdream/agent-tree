@@ -106,7 +106,9 @@ export function cmdRecovery(deps = {}) {
     die(RECOVERY_USAGE, 1);
   }
   try {
-    if (verb === 'claim' && parsedArgs['output-format'] !== undefined) {
+    // `claimOutput`: an in-process host (MCP) takes the claim text itself, so the token
+    // never enters the document. The CLI passes none and keeps text only.
+    if (verb === 'claim' && parsedArgs['output-format'] !== undefined && !deps.claimOutput) {
       throw new TaskMemoryError('text_only', 'claim prints a one-time token and has text output only: drop --output-format');
     }
     normalizeTaskAddress(address);
@@ -133,12 +135,13 @@ export function cmdRecovery(deps = {}) {
     const executors = observeExecutors(address); // before the write: a failure must not strand the token
     const claimed = taskMemoryDeps.withTaskMutex(root, address,
       () => takeClaim(root, { address, brief, agent, attempt, takeOver, worktree }));
-    output(`Recovery claim: claimed (address=${address}, target=${target}, epoch=${claimed.epoch}, attempt=${claimed.attempt})`);
-    output(`  previous: ${claimed.previous ? `held by ${holderName(claimed.previous.agent)} at epoch ${claimed.previous.epoch}` : 'none'}`);
-    output(`  claim: ${claimed.token}`);
-    output('  Shown once: keep it with you, never write it into a document. Pass it as --claim to task update, task done, checkpoint save and recovery release.');
-    output(`  executors: ${executors.status}`);
-    if (executors.status !== 'idle') output('  Do NOT repeat a launch or external action whose outcome is unknown; inspect it first.');
+    const say = deps.claimOutput ?? output;
+    say(`Recovery claim: claimed (address=${address}, target=${target}, epoch=${claimed.epoch}, attempt=${claimed.attempt})`);
+    say(`  previous: ${claimed.previous ? `held by ${holderName(claimed.previous.agent)} at epoch ${claimed.previous.epoch}` : 'none'}`);
+    say(`  claim: ${claimed.token}`);
+    say('  Shown once: keep it with you, never write it into a document. Pass it as --claim to task update, task done, checkpoint save and recovery release.');
+    say(`  executors: ${executors.status}`);
+    if (executors.status !== 'idle') say('  Do NOT repeat a launch or external action whose outcome is unknown; inspect it first.');
     return succeed('claim', 'claimed', address, executors.status === 'idle' ? 'none' : 'inspect_state_no_retry');
   } catch (error) {
     if (![TaskMemoryError, TaskMutexBusy, KnowledgePublicationError].some((kind) => error instanceof kind)) throw error;

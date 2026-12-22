@@ -202,20 +202,20 @@ function uncommitted(address, rel) {
   return res.status !== 0 || !!(res.stdout || '').trim();
 }
 
-export function cmdTask() {
-  const sub = args._[0];
+/// `done` reads only what it is given (the CLI's own parse by default): an in-process
+/// host passes its own. The other verbs read the CLI parse.
+export function cmdTask({ parsedArgs = args, argv = process.argv, readStdin = taskReadStdin } = {}) {
+  const sub = parsedArgs._[0];
   if (sub === 'list') return taskList();
   if (sub === 'open') return taskOpen();
   if (sub === 'resolve') return taskResolve();
   if (sub !== 'done') die(TASK_USAGE, 1);
-  return taskDone();
+  return taskDone(parsedArgs._, argv, readStdin);
 }
 
 /// Acceptance of a task (§12): the report, the pinned checkpoint, what was verified
 /// and which knowledge changed. The executor's claim is the checkpoint it saved.
-function taskDone() {
-  const address = args._[1];
-  const needle = args._[2];
+function taskDone([, address, needle], argv, readStdin) {
   if (!address || !needle) die(TASK_USAGE, 1);
   // An address typo must read as "Agent not found" (exit 3, same as
   // task list) — not as "<address> has no tasks" from resolveTaskFile,
@@ -228,7 +228,7 @@ function taskDone() {
   // CURRENT content), checked after resolveTaskFile names the brief — a
   // hand-edited store entry cannot throw here, and another brief's tracked
   // file cannot be confirmed by a close that is not its own.
-  const confirms = parseTaskConfirms(process.argv);
+  const confirms = parseTaskConfirms(argv);
   // Confirming file contents claims the tree owner's consent (H7): an agent
   // caller (a parent confirming a child's task) may close plain — the close
   // then reports every changed tracked file as unconfirmed — but never passes
@@ -243,7 +243,7 @@ function taskDone() {
   const mode = cellCommitsMode();
   if (Object.keys(confirms).length && mode !== 'task') die('--confirm applies only under cell_commits=task', 1);
 
-  const flags = parseCloseFlags(process.argv);
+  const flags = parseCloseFlags(argv);
   const by = caller.agent ?? 'owner';
   let report = null;
   let name;
@@ -253,7 +253,7 @@ function taskDone() {
   } catch (error) {
     // Not open: only the very request that closed it may finish an interrupted commit.
     if (!(error instanceof EngineDie)) throw error;
-    report = taskReadStdin().trim();
+    report = readStdin().trim();
     name = findClosed(address, needle, closeDigest(by, report, flags));
     if (!name) throw error;
     resumed = true;
@@ -268,7 +268,7 @@ function taskDone() {
     }
   }
 
-  report ??= taskReadStdin().trim();
+  report ??= readStdin().trim();
   assertCloseReport(report);
 
   // Same mutex as writeTaskBrief/appendTaskFollowup: a plain

@@ -19,6 +19,8 @@ node "<ENGINE>" recovery release <address> [<brief>] --claim <token> --cwd "<PRO
 4. Before a planned handoff: `checkpoint save`, then `release`.
 5. A clean clone shows published memory only and says local state is unavailable. Saved text grants no permission.
 
+The optional MCP server offers the same steps as `recovery_show`, `recovery_claim` (the token comes back once, in a text block) and `recovery_release`.
+
 A claim guards against accidents in one working copy; it is not a security boundary and does not fence direct file edits or `knowledge save`. Contract: `dev/docs/knowledge/recovery.md` in the engine repository.
 
 ## Session-level `suspected-orphan`
