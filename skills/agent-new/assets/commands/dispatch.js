@@ -39,6 +39,7 @@ import { cmdMoveApply, cmdMoveRollback } from '../lib/views/cold/move-apply.js';
 import { cmdIndex } from '../lib/coordination/meta/portable-memory/index.js';
 import { cmdDoctor, cmdIntegrity } from '../lib/coordination/meta/portable-memory-integrity/index.js';
 import { cmdKnowledge } from '../lib/coordination/meta/knowledge-impact/index.js';
+import { cmdDecisionRecord, cmdKnowledgeWrite } from '../lib/coordination/meta/knowledge-write/index.js';
 import { cmdEvents } from '../lib/events/view.js';
 import { cmdRetire, cmdCompact } from '../lib/lifecycle/session-lifecycle.js';
 import {
@@ -59,6 +60,8 @@ export const defaultDispatchDeps = Object.freeze({
   cmdIntegrity,
   cmdDoctor,
   cmdKnowledge,
+  cmdKnowledgeWrite,
+  cmdDecisionRecord,
   cmdMoveApply,
   cmdMoveRollback,
   writeError: (...parts) => console.error(...parts),
@@ -379,10 +382,15 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
     case 'index': return deps.cmdIndex({ parsedArgs });
     case 'integrity': return deps.cmdIntegrity({ parsedArgs });
     case 'doctor': return deps.cmdDoctor({ parsedArgs });
-    case 'knowledge': return deps.cmdKnowledge({ parsedArgs });
+    case 'knowledge': {
+      const verb = Array.isArray(parsedArgs?._) ? parsedArgs._[0] : undefined;
+      if (verb === 'impact') return deps.cmdKnowledge({ parsedArgs });
+      return deps.cmdKnowledgeWrite({ parsedArgs, caller });
+    }
+    case 'decision': return deps.cmdDecisionRecord({ parsedArgs, caller });
     case 'profile': return subName === 'restore' ? cmdProfileRestore(parsedArgs) : subName === 'configure' ? cmdProfileConfigure()
       : subName === 'update' ? cmdProfileUpdate({ parsedArgs, root: AGENTS_ROOT }) : deps.cmdProfile();
-    default: return die('Commands: new, send, up, relay, delegate, area, specialist, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, events, migrate, move, index, integrity, doctor, knowledge, profile', 1);
+    default: return die('Commands: new, send, up, relay, delegate, area, specialist, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, events, migrate, move, index, integrity, doctor, knowledge, decision, profile', 1);
   }
 }
 

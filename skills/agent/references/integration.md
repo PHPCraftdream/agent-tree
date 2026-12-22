@@ -101,6 +101,61 @@ runs it through `dev/checks/portable-memory.js`: projects without an installed
 missing base fails explicitly. See
 [knowledge-impact.md](../../../dev/docs/knowledge/knowledge-impact.md).
 
+`knowledge save|link|archive` and `decision record` (#91) drive the unchanged
+#90 knowledge publication service. The CLI layer only parses flags, reads
+stdin and reports outcomes; planning, filesystem publication, locking and git
+stay in the service (full contract:
+[knowledge-write-cli.md](../../../dev/docs/knowledge/knowledge-write-cli.md)).
+Flags are exactly those in `COMMAND_FLAGS` (`knowledge.save|link|archive`,
+`decision.record`) plus the global `--cwd`, `--agents-root`,
+`--output-format json-v2`; there is no `--json` schema 1 and no
+`--path`/`--owner`/`--body` flag — destination paths are derived and the author
+is the trusted context owner. `save` and `decision record` take the markdown
+body on raw UTF-8 stdin without trimming: non-empty stdin becomes
+`request.body`, empty stdin omits it (a metadata-only save update preserves
+the author body; a create or decision without a body is refused by the
+planner/service; a body cannot be deleted to empty through this CLI), and
+`link`/`archive` never read stdin. `--links`/`--sources` are comma-separated
+(`""` = explicit empty list) or a JSON array of strings; `--expected-revision`
+`'null'` maps to null (any other present string, including `""`, passes
+through for planner validation; absent omits it); `--superseded-by`
+`''`/`'null'` maps to null and is required (present) for `archive`;
+`--verified` is a JSON object or null. Unknown or extra parsed flags are
+refused; parsed owner/path keys are never copied into the request. Text
+output is `Knowledge <op>: <status> (area=<area>, id=<id>)` (or
+`Decision record: <status> ...`) plus the document/navigation/index/git
+stages — no bodies, no absolute roots. Exit 0 for `published`/`unchanged`;
+exit 1 for a `partial` result (the document may exist; stdout explains,
+stderr is empty) and for refusals except `publication_locked` (exit 7), whose
+stderr is `Knowledge <op> refused (<code>): <message>` / `Decision record
+refused (<code>): <message>`. Machine outcomes: reason codes
+`knowledge_<save|link|archive>_<status>` and `decision_record_<status>`,
+refusals `knowledge_<code>` / `decision_<code>` with `outcome:
+pre_call_refusal`; always `work_started: false`, `paid_stage: not_started`,
+`ids: {}`; `stale_write`/`revision_conflict`/`publication_locked` map to
+`retry_from_start`, request/context/scope/path/metadata/planner request
+errors to `correct_request`, otherwise `inspect_state_no_retry`; partial uses
+`review_partial_result_no_automatic_retry`, success `none`. Only
+`KnowledgePublicationError`, `KnowledgeWriteError`, `MarkdownDocumentError`,
+`MarkdownIndexError` and `PortableMemoryError` map to refusals; anything else
+propagates unchanged. The json-v2 result projection is the pure allowlist of
+[json-output.md](json-output.md#version-selection-and-boundaries).
+
+Ownership and authority for these commands are enforced inside the knowledge
+module, not by the shared reach gate. Dispatch resolves the caller once
+(`AGENT_TREE_CALLER` naming an existing passport, else a working directory
+inside an existing cell, else the tree owner) and the shared handler
+`handleKnowledgeWrite(operation, agentsRoot, caller, request, options)`
+derives context only from `caller.agent`: the tree owner becomes
+`{ owner: 'owner' }`, a specialist `{ owner: agent, agent }`. `caller.owner`
+and `request.owner`/`request.path` are never used. The service re-validates
+the context, binds the author to `context.owner`, requires the tree owner to
+name `--area`, defaults a specialist's area to its own address and refuses a
+different area (`forbidden`), and validates every target path against its
+real discovered area (nested areas are separate) before any write.
+`metadata.owner` never grants scope. A future MCP host would call the same
+handler with its own authenticated caller.
+
 Commands that print a schema-1 document: `tree`, `subtree`, `specialist search`, `status`, `log`, `cost`, `send`, `up`, `relay`, `delegate task`, `delegate area`, `area list`, `locks list`, `contacts list`, `task list`, `session list`, `runs` (listing), `cost unresolved`, and the `runs wait|result` results. The list commands put their rows under one plural key (`locks`, `contacts`, `briefs`, `sessions`, `runs`, `entries`) next to `scope`; see [json-output.md](json-output.md#list-commands).
 
 ## 3. Who may do what
