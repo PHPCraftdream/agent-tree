@@ -17,7 +17,7 @@ goal: Memory in files that survives lost sessions and a change of harness
 done: [
     plan portable-memory sections 1-15
     tree migrated to format 7
-    live run on Claude Code and Codex
+    live runs on Claude Code and Codex and OpenCode and Rush
 ]
 decisions: [
     files-are-the-memory
