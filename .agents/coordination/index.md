@@ -7,7 +7,7 @@
 - [refusal-before-work](decisions/refusal-before-work.md) — decision
 - [notes/area-requests.md](notes/area-requests.md) (legacy)
 - [notes/lessons.md](notes/lessons.md) (legacy)
-- [notes/list-json-shapes.md](notes/list-json-shapes.md) (legacy)
+- [list-json-shapes](notes/list-json-shapes.md) — note
 - [notes/locks-and-stamp-rules.md](notes/locks-and-stamp-rules.md) (legacy)
 - [notes/pitfalls.md](notes/pitfalls.md) (legacy)
 - [notes/prompt-journal.md](notes/prompt-journal.md) (legacy)
