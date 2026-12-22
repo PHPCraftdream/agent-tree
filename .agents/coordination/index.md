@@ -9,7 +9,7 @@
 - [notes/lessons.md](notes/lessons.md) (legacy)
 - [list-json-shapes](notes/list-json-shapes.md) — note
 - [locks-and-stamp-rules](notes/locks-and-stamp-rules.md) — note
-- [notes/pitfalls.md](notes/pitfalls.md) (legacy)
+- [pitfalls](notes/pitfalls.md) — note
 - [notes/prompt-journal.md](notes/prompt-journal.md) (legacy)
 - [notes/reach-table.md](notes/reach-table.md) (legacy)
 - [notes/subtree.md](notes/subtree.md) (legacy)
