@@ -70,7 +70,7 @@ export function ownerOnlyName(commandName, subName, parsedArgs) {
   if (commandName === 'migrate' && parsedArgs.check === undefined) return 'migrate';
   if (commandName === 'index') return 'index';
   if (commandName === 'integrity' || commandName === 'doctor') return commandName;
-  if (commandName === 'knowledge') return 'knowledge impact';
+  if (commandName === 'knowledge' && (subName === 'impact' || (Array.isArray(parsedArgs?._) && parsedArgs._[0] === 'impact'))) return 'knowledge impact';
   if (commandName === 'profile' && subName === 'configure') return 'profile configure';
   if (commandName === 'profile' && subName === 'update') return 'profile update';
   if (commandName === 'profile' && subName === 'export' && parsedArgs.apply === true) return 'profile export --apply';

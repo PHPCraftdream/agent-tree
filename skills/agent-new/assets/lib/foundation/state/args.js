@@ -269,7 +269,13 @@ export const COMMAND_FLAGS = {
   index: { sync: [], rebuild: [] },
   integrity: { check: ['owners', 'sources'], repair: ['confirm', 'owners', 'sources'] },
   doctor: ['owners', 'sources'],
-  knowledge: { impact: ['base', 'owners', 'sources'] },
+  knowledge: {
+    impact: ['base', 'owners', 'sources'],
+    save: ['area', 'id', 'key', 'kind', 'expected-revision', 'links', 'sources', 'superseded-by', 'verified'],
+    link: ['area', 'source', 'target', 'expected-revision'],
+    archive: ['area', 'id', 'superseded-by', 'expected-revision'],
+  },
+  decision: { record: ['area', 'id', 'key', 'links', 'sources', 'superseded-by', 'verified'] },
   profile: {
     export: ['apply', 'confirm-root', 'dry-run'],
     restore: ['check', 'apply', 'confirm-root'],

@@ -11,6 +11,7 @@
 import { projectIndexResult } from './index-projections.js';
 import { projectIntegrityResult } from '../../coordination/meta/portable-memory-integrity/projections.js';
 import { projectKnowledgeImpactResult } from '../../coordination/meta/knowledge-impact/projections.js';
+import { projectKnowledgePublicationResult } from '../../coordination/meta/knowledge-command/projections.js';
 import { unsafeSegmentReason, ROOT_RESERVED_META_NAMES } from '../state.js';
 import { projectEventRow } from '../../events/schema.js';
 
@@ -38,7 +39,6 @@ export function safeName(value) {
 export const RUN = /^\d+-\d+$/;
 export const OP = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const SESSION_OK = (v) => safeName(v) && v.length <= 64;
-
 // The caller-facing answer of a stored/observed outcome: present only when it
 // is a usable string. Backend session ids, prompts, and error prose never pass.
 export function callerAnswer(value) {
@@ -52,7 +52,6 @@ const RETURN_FINDING_CODES = ['specialist_missing', 'parent_missing', 'not_direc
 const RETURN_STATUSES = ['awaiting_approval', 'accepted', 'in_progress', 'rolling_back', 'complete', 'rejected', 'rolled_back', 'absent'];
 const RETURN_NOTE_ACTIONS = ['copy', 'identical', 'conflict', 'skip', 'blocked'];
 const HASH = /^[0-9a-f]{64}$/;
-
 // A safe .agents-relative file path (return note paths): string, non-empty, no backslash,
 // not absolute, no drive literal, no traversal segment, length-capped.
 function safeRelativePath(value) {
@@ -137,6 +136,7 @@ function returnMachineResult(machine) {
 export function machineResult(command, machine) {
   if (command === 'integrity check' || command === 'doctor') return machine?.result ? projectIntegrityResult(command === 'doctor' ? 'doctor' : 'check', machine.result) : undefined;
   if (command === 'knowledge impact') return machine?.result ? projectKnowledgeImpactResult(machine.result) : undefined;
+  if (['knowledge save', 'knowledge link', 'knowledge archive', 'decision record'].includes(command)) return machine?.result ? projectKnowledgePublicationResult(machine.result) : undefined;
   if (command === 'runs wait' || command === 'runs result') {
     if (machine.outcome === 'success') return { status: 'finished', exit: machine.exit_code, ...callerAnswer(machine.answer) };
     // A failed run that did paid work may carry a saved (partial) answer: the projection exposes only status/exit/answer.
@@ -495,5 +495,6 @@ export function projectResult(command, result, parsedArgs) {
   if (command === 'integrity check' || command === 'integrity repair' || command === 'doctor') return projectIntegrityResult(command === 'doctor' ? 'doctor' : command === 'integrity check' ? 'check' : 'repair', result);
   if (command === 'index sync' || command === 'index rebuild') return projectIndexResult(result);
   if (command === 'knowledge impact') return projectKnowledgeImpactResult(result);
+  if (command === 'knowledge save' || command === 'knowledge link' || command === 'knowledge archive' || command === 'decision record') return projectKnowledgePublicationResult(result);
   return undefined;
 }
