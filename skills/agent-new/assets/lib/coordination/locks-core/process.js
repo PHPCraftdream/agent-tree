@@ -10,11 +10,11 @@
 // locks-display.js instead.
 
 import { mkdirSync, writeFileSync, readFileSync, readdirSync, unlinkSync, renameSync, existsSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join, dirname, relative, isAbsolute, sep } from 'node:path';
 import {
   die, MutexTimeoutError,
   CELL_MUTEX_WAIT_MS, CELL_MUTEX_STALE_MS, LOCK_STALE_GRACE_MS, LOCK_STALE_MS,
-  META_ROOT, metaDir, lockPath, shortName, sleepMs, writeJsonAtomic,
+  META_ROOT, metaDir, lockPath, shortName, sleepMs, writeJsonAtomic, projectDir, AGENTS_ROOT,
   backendReturnedMalformed, backendMalformedRaw,
 } from '../../foundation/state.js';
 
@@ -55,6 +55,60 @@ export function retryExclusiveCreate(deps, path, body, error) {
   } catch (e2) {
     if (e2 && e2.code === 'EEXIST') return false;
     throw error; // still refusing the same name: report the original error
+  }
+}
+
+const DENIED = new Set(['EPERM', 'EACCES', 'EROFS']);
+
+// Never an absolute path: relative to the project, else named from the agents root.
+function shownDirectory(dir) {
+  const inside = relative(projectDir, dir);
+  const outside = inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside);
+  return (outside ? join('<agents-root>', relative(AGENTS_ROOT, dir)) : inside || '.').split(sep).join('/');
+}
+
+// A lock could not be created. Only a directory that also refuses a probe file is closed
+// (a sandbox, permissions); anything else, a name pending deletion on Windows included,
+// rethrows the error unchanged. Always throws.
+export function refuseClosedDirectory(error, directory) {
+  if (!DENIED.has(error?.code)) throw error;
+  let existing = directory;
+  while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
+  const probe = join(existing, `.write-probe-${process.pid}-${++probeSeq}`);
+  try {
+    processDeps.writeFileSync(probe, '', { flag: 'wx' });
+  } catch (refused) {
+    if (!DENIED.has(refused?.code)) throw error;
+    try {
+      die(`Refused: writing in "${shownDirectory(existing)}" is denied (${error.code}), so no lock can be taken there. `
+        + 'This is usually a harness sandbox (Codex keeps .agents read-only): see "Codex" in the agent skill\'s '
+        + 'references/integration.md, or check the permissions of the directory.', 1);
+    } catch (refusal) {
+      throw Object.assign(refusal, { closedDirectory: true, cause: error });
+    }
+  }
+  try { processDeps.unlinkSync(probe); } catch { /* a probe name is never a lock */ }
+  throw error;
+}
+
+// The lock directory made by a checked walk that wraps the file error as `cause`.
+export function openLockDirectory(ensure, directory) {
+  try { ensure(); }
+  catch (error) {
+    try { if (error.cause) refuseClosedDirectory(error.cause, directory); }
+    catch (refusal) { if (refusal.closedDirectory) throw refusal; }
+    throw error;
+  }
+}
+
+// For a command whose first write is this lock: a closed directory then proves nothing was written.
+export function beforeFirstWrite(lock, body) {
+  let entered = false;
+  try {
+    return lock(() => { entered = true; return body(); });
+  } catch (error) {
+    if (!entered && error.closedDirectory) error.preWork ??= { reason: 'directory_not_writable', next: 'correct_request' };
+    throw error;
   }
 }
 

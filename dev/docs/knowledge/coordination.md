@@ -181,7 +181,7 @@ Portable profiles (task #81, §4): a node's tracked portable profile is `agent.k
 ## Node reach and delegation
 
 Reach is checked before a node is read: `reachOf` and `refuseOutOfReach` in [caller.js][reach-code]
-(strict descendants; own node or below; own node only for `up`, `request-limit`, `area list`).
+(strict descendants; own node or below, `task list` included; own node only for `up`, `request-limit`, `area list`).
 `delegate task` ([dispatch][delegate-code]) is `send --task` with the delegator (`user` for the owner) recorded.
 A nested delegation can be refused by budget: the outer call's reserve counts in the shared scope (untested).
 

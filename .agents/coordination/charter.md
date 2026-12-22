@@ -44,8 +44,8 @@ Role: owns session locks, process identity and reclaim, the cost journal, passpo
 - Machine-readable output: `--json` on `tree`, `subtree`, `status`, `log`, `cost`, `send`, `up`, `relay`, `delegate task`, `delegate area`, `area list`, `locks list`, `contacts list`, `task list`, `session list`, `runs [address]`, `cost unresolved` (list commands: rows under one plural key beside `scope`, empty = empty array). One schema-1 document; shapes in skills/agent/references/json-output.md. Send-like documents carry the cost line as `cost_footer` (string or null). `area approve|refuse` have no `--json`.
 - Subtree view: `subtree [address] [--depth N] [--knowledge] [--lines N] [--json]`. Read-only: no backend call, no write, no lock deletion, no outbox replay, no journal migration. An agent may ask only for itself and descendants (exit 1 otherwise); the owner any node. Node JSON carries `pending_limit_requests` and `pending_area_requests`.
 - Node reach (`reachOf`, `refuseOutOfReach` in caller.js; refusal exit 1 before the node is read). The owner is never restricted. Guard rail, not a sandbox.
-  - Strict descendants only: `send`, `relay`, `delegate task`, `delegate area` (direct child), `area approve|refuse`, `task open|done|resolve|list`, `retire`. `task done` on its own brief stays refused.
-  - Own node or descendant: `session new|close|list`, `compact`.
+  - Strict descendants only: `send`, `relay`, `delegate task`, `delegate area` (direct child), `area approve|refuse`, `task open|done|resolve`, `retire`. `task done` on its own brief stays refused.
+  - Own node or descendant: `session new|close|list`, `task list`, `compact`.
   - Own node only: `up`, `request-limit`, `area list` (no address = own view).
   - Reads with the subtree message: `status`, `log`, `runs`, `cost`, `cost unresolved`, `tree`, `locks list`, `contacts list`.
   - Owner-only (agent refused, exit 1): `new`, `config set`, `limits approve`, `migrate` (not `--check`), `locks release`, `locks clear-git-orphan`, `cost acknowledge`, `contacts add|remove`, any `--policy`.

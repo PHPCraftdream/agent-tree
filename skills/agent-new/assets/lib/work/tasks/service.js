@@ -6,7 +6,7 @@ import { parseMarkdownDocument } from '../../../markdown/index.js';
 import { buildMarkdownIndex } from '../../../markdown/derived-index.js';
 import { statEntry } from '../../../markdown/snapshot-fs.js';
 import { inSubtree } from '../../foundation/state.js';
-import { MUTEX_TIMEOUT, withMutexAt } from '../../coordination/locks-core.js';
+import { MUTEX_TIMEOUT, beforeFirstWrite, openLockDirectory, withMutexAt } from '../../coordination/locks-core.js';
 import { TaskMutexBusy } from '../tasks.js';
 import {
   KnowledgePublicationError, publishKnowledgeSave,
@@ -39,17 +39,20 @@ function isPlain(value) {
 }
 function withTaskMutexAt(root, address, fn) {
   const resolved = resolveRoot(root);
-  ensureSafeDirectories(resolved, ['_meta', ...address.split('/'), 'locks'], 'task lock directory');
-  const mutexPath = join(resolved, '_meta', ...address.split('/'), 'locks', '_cell.mutex');
-  const entry = statEntry(mutexPath);
-  if (entry !== null && (entry.isSymbolicLink() || !entry.isFile())) {
-    throw new KnowledgePublicationError('unsafe_path', 'task mutex path is a symbolic link or not a regular file');
-  }
-  const result = taskMemoryDeps.withMutexAt(mutexPath, `${address}, task`, fn, { failClosed: true });
-  if (result === MUTEX_TIMEOUT) {
-    throw new TaskMutexBusy(`"${address}" is busy handling another task-file operation right now — retry shortly.`);
-  }
-  return result;
+  const parts = ['_meta', ...address.split('/'), 'locks'];
+  const mutexPath = join(resolved, ...parts, '_cell.mutex');
+  return beforeFirstWrite((body) => {
+    openLockDirectory(() => ensureSafeDirectories(resolved, parts, 'task lock directory'), join(resolved, ...parts));
+    const entry = statEntry(mutexPath);
+    if (entry !== null && (entry.isSymbolicLink() || !entry.isFile())) {
+      throw new KnowledgePublicationError('unsafe_path', 'task mutex path is a symbolic link or not a regular file');
+    }
+    const result = taskMemoryDeps.withMutexAt(mutexPath, `${address}, task`, body, { failClosed: true });
+    if (result === MUTEX_TIMEOUT) {
+      throw new TaskMutexBusy(`"${address}" is busy handling another task-file operation right now — retry shortly.`);
+    }
+    return result;
+  }, fn);
 }
 function normalizeTrustedContext(context) {
   if (!isPlain(context)) throw new KnowledgePublicationError('invalid_context', 'context must be a plain object with a trusted owner, agent and worktree');

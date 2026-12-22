@@ -25,10 +25,11 @@ node outside its reach (the message names the rule). The owner is never restrict
 - Strict descendants only, never its own node: `send`, `relay` (the asked node, and
   the contact if `--to` names one), `delegate task`, `delegate area` (a direct child only),
   `area approve`, `area refuse` (the caller must also be the requester's direct parent),
-  `task open`, `task done`, `task resolve`, `task list`, `retire`. `task done` on its
-  own brief stays refused: the delegator verifies the work and closes the brief.
+  `task open`, `task done`, `task resolve`, `retire`. `task open|done|resolve` on its
+  own node stays refused: the owner or the parent verifies the work and closes the brief. The
+  executor saves a checkpoint and reports the closing data to them.
 - Its own node or a descendant: `session new`, `session close`, `session list`,
-  `compact`, `task update`, `recovery show`, `recovery claim`, `recovery release` (an
+  `compact`, `task list`, `task update`, `recovery show`, `recovery claim`, `recovery release` (an
   area checkpoint is claimed only by the area itself or the owner).
 - Its own node only: `up`, `request-limit`, and `area list` (no address: its own requests
   and its direct children's). An agent forwards its own message to its parent and asks

@@ -348,6 +348,9 @@ export function gitCell(address, args, opts = {}) {
     try { gitCellDeps.unlinkSync(cfg.outPath); } catch { /* best effort — same posture as runViaWorker's outPath */ }
   }
 }
+// Opens the reason of every git call whose supervisor never existed.
+export const GIT_NOT_STARTED = 'git was not run';
+
 // Turn the supervisor's report into the spawnSync-shaped result every
 // gitCell caller already consumes (gitCellChecked reads status/stderr,
 // commitCell reads status). When the supervisor died without reporting —
@@ -362,6 +365,15 @@ export function readGitSupervisorResult(sup, cfg) {
     if (r.error) res.error = Object.assign(new Error(r.error.message), { code: r.error.code });
     if (r.killConfirmed !== undefined) res.killConfirmed = r.killConfirmed === true;
     return res;
+  }
+  // Node reports no pid, exit status or signal only when the process was never created
+  // (a sandbox that forbids child processes): then there is nothing that may still run.
+  if (sup.error && sup.error.code !== 'ETIMEDOUT' && !sup.pid && sup.status === null && sup.signal === null) {
+    const note = `${GIT_NOT_STARTED}: the process that runs git could not be started (${sup.error.code ?? 'no error code'})`;
+    return {
+      pid: null, status: null, signal: null, stdout: '', stderr: `[agent-tree] ${note}`,
+      error: Object.assign(new Error(note), { code: 'EGITNOTSTARTED' }),
+    };
   }
   const lostNote = sup.error && sup.error.code === 'ETIMEDOUT'
     ? `git supervision lost: the supervisor did not report within ${GIT_SUPERVISOR_WATCHDOG_MS}ms — git ${cfg.args[0]} was killed but its process tree could NOT be confirmed dead and may still be running`

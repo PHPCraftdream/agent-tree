@@ -32,6 +32,13 @@ function captureErr(fn) {
   return lines.join('\n');
 }
 
+// A git add, as GIT_TRACE prints it (git's own -c options may precede the subcommand).
+const GIT_ADD_TRACE = /built-in: git (?:-c \S+ )*add\b/;
+function restoreTrace(old) {
+  if (old === undefined) delete process.env.GIT_TRACE;
+  else process.env.GIT_TRACE = old;
+}
+
 function initProject() {
   assert.equal(run(proj, ['init', '-q']).status, 0);
   writeFileSync(join(proj, 'README.md'), 'owner\n');
@@ -109,15 +116,34 @@ test('a merge in progress skips the engine commit, says so once, and leaves the 
   writeFileSync(mergeHead, `${head(proj)}\n`);
   const before = head(proj);
   const indexBefore = run(proj, ['ls-files', '-s']).stdout;
+  // GIT_TRACE makes every git child that inherits this env log its argv, so the
+  // skipped commits' git calls are visible: a git add would appear as a trace line.
+  const trace = join(base, 'merge-skip-git-trace.log');
+  const oldTrace = process.env.GIT_TRACE;
   let lines;
+  process.env.GIT_TRACE = trace;
   try {
     lines = captureErr(() => { commitCell('alpha', 'alpha: during merge'); commitCell('alpha', 'alpha: again'); });
   } finally {
+    restoreTrace(oldTrace);
     rmSync(mergeHead, { force: true });
   }
   assert.equal(head(proj), before);
   assert.equal(run(proj, ['ls-files', '-s']).stdout, indexBefore, 'the index is not touched');
   assert.equal(lines.split('\n').filter((l) => /middle of a merge/.test(l)).length, 1);
+  const skippedGit = existsSync(trace) ? readFileSync(trace, 'utf8') : '';
+  assert.doesNotMatch(skippedGit, GIT_ADD_TRACE, 'no git add ran during the skipped commits');
+
+  // Control: the same trace does show a real add, so the absence above is not a blind spot.
+  const controlTrace = join(base, 'merge-skip-control-trace.log');
+  writeFileSync(join(agents, 'alpha', 'notes', 'n3-control.md'), 'control\n');
+  process.env.GIT_TRACE = controlTrace;
+  try {
+    commitCell('alpha', 'alpha: trace control');
+  } finally {
+    restoreTrace(oldTrace);
+  }
+  assert.match(readFileSync(controlTrace, 'utf8'), GIT_ADD_TRACE, 'the trace records a real git add');
 });
 
 test('unmerged cell paths from a real conflict skip the commit', () => {

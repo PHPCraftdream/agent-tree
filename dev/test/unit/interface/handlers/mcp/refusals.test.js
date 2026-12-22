@@ -84,6 +84,8 @@ test('outside the caller\'s subtree, wherever the gate sits', (t) => {
   outside(['send', 'other']);
   outside(['subtree', 'other']);
   outside(['task', 'resolve', 'coord', 'alpha']);
+  outside(['task', 'done', 'coord/child', 'alpha']);
+  outside(['task', 'list', 'coord']);
   outside(['recovery', 'show', 'coord']);
   outside(['relay', 'coord/child', '--to', 'peer'], COORD);
   outside(['area', 'approve', 'coord/child'], COORD);
@@ -123,6 +125,7 @@ test('task done: every refusal before the write, the same over MCP', (t) => {
   }
   const confirm = [`notes/a.txt@${HEX}`];
 
+  done('outside_reach', { address: 'coord/child' }, { env: CHILD });
   done('task_done_invalid_request', { brief: undefined });
   done('task_done_invalid_request', { confirm: ['notes/a.txt@short'] });
   done('task_done_agent_not_found', { address: 'ghost' }, { exit: 3 });

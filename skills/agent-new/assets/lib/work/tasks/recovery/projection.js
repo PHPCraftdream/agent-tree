@@ -11,6 +11,14 @@ const token = (value) => (typeof value === 'string' && /^[A-Za-z0-9._/-]{1,128}$
 const target = (value) => value === 'checkpoint' || BRIEF.test(value ?? '');
 const documentPath = (value) => typeof value === 'string' && value.endsWith('.md') && safeAddress(value);
 
+// What the relative paths below start at, seen from --cwd; null when the agents root is outside it.
+function pathBase(base, address) {
+  if (typeof base !== 'string' || /[\x00-\x1F\x7F:]/.test(base) || base.startsWith('/') || base.split('/').includes('..')) {
+    return { documents: null, listings: null };
+  }
+  return { documents: base || '.', listings: base ? `${base}/${address}` : address };
+}
+
 function document(value) {
   return {
     path: documentPath(value.path) ? value.path : null,
@@ -65,6 +73,7 @@ export function projectRecoveryResult(command, result) {
   const { published } = result;
   return {
     ...head,
+    path_base: pathBase(result.agentsBase, result.address),
     local_state: oneOf(result.local_state, ['available', 'unavailable', 'partial', 'restored']),
     history: oneOf(result.history, ['available', 'absent', 'invalid']),
     checkpoint: published.checkpoint === null ? null : document(published.checkpoint),
