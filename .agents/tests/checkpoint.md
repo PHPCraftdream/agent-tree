@@ -17,6 +17,7 @@ done: [
     coverage gate at 100 percent
     one job first and then seven
     second memory pilot
+    live runs on four harnesses recorded
 ]
 decisions: [
     ci-first-job-then-matrix
