@@ -145,6 +145,9 @@ export function reachOf(commandName, subName, parsedArgs) {
       return ['approve', 'refuse'].includes(subName)
         ? { verb: `area ${subName}`, address: at[1] ?? null, mode: 'strict', required: true } : null;
     case 'task':
+      if (subName === 'update' || (subName === undefined && at[0] === 'update')) {
+        return { verb: 'task update', address: at[1] ?? null, mode: 'own' };
+      }
       return ['open', 'done', 'resolve', 'list'].includes(subName)
         ? { verb: `task ${subName}`, address: at[1] ?? null, mode: 'strict', required: subName === 'list' } : null;
     case 'session':

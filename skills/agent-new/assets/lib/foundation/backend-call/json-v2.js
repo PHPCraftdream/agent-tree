@@ -14,6 +14,7 @@ import { setOutcomeObserver } from './outcome.js';
 import {
   safeAddress, SESSION_OK, RUN, OP, projectResult, machineResult, callerAnswer,
 } from './result-projections.js';
+import { projectTaskMemoryResult } from '../../work/tasks/projection.js';
 
 // ---------------------------------------------------------------------------
 // One command metadata table. Every behavior below (subcommand normalization,
@@ -31,7 +32,8 @@ const SUBCOMMANDS = {
   runs: { verbs: ['cancel', 'wait', 'result'], addressOperand: null },
   profile: { verbs: ['export', 'restore', 'configure', 'update'], addressOperand: null },
   specialist: { verbs: ['search'], addressOperand: null },
-  task: { verbs: ['list', 'open', 'resolve', 'done'], addressOperand: 1 },
+  task: { verbs: ['list', 'open', 'resolve', 'done', 'update'], addressOperand: 1 },
+  checkpoint: { verbs: ['save'], addressOperand: null },
   config: { verbs: ['get', 'set'], addressOperand: null },
   contacts: { verbs: ['add', 'remove', 'list'], addressOperand: 1 },
   locks: { verbs: ['list', 'release', 'clear-git-orphan'], addressOperand: 1 },
@@ -304,7 +306,8 @@ export function dispatchOutputFormat({
     const partial = Boolean(result?.partial || events.some((e) => e.type === 'partial_result'));
     const hasResponse = responded(events);
     const started = events.some((e) => e.type === 'backend_started');
-    const data = lifecycleResult(command, parsedArgs, result) ?? projectResult(command, result, parsedArgs);
+    const data = lifecycleResult(command, parsedArgs, result) ?? projectResult(command, result, parsedArgs)
+      ?? projectTaskMemoryResult(command, result);
     const runId = detached && RUN.test(data?.run_id ?? '') ? { run_id: data.run_id } : {};
     realLog(JSON.stringify({
       schema: 2,
@@ -338,7 +341,7 @@ export function dispatchOutputFormat({
         // The envelope's exit_code equals the code the CLI process exits with.
         caught.outcome = machine;
         caught.code = Number.isInteger(machine.exit_code) ? machine.exit_code : caught.code;
-        const result = machineResult(command, machine);
+        const result = machineResult(command, machine) ?? projectTaskMemoryResult(command, machine.result);
         realLog(JSON.stringify({
           schema: 2, command, ...machineEnvelope(machine),
           ...(result ? { result } : {}), coverage: coverage(),
