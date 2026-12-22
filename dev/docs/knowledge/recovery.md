@@ -32,6 +32,35 @@ stated (`+N more not listed`, `+more in subfolders not listed`). The text report
 the json-v2 result carries `decisions` and `notes` as `{ total, paths, more_in_subfolders }` with at
 most 40 paths, so an MCP client can read the files.
 
+## Paths
+
+Every document path in the output opens as written:
+
+| Output | Paths are relative to | Example |
+| --- | --- | --- |
+| `recovery show` text | `--cwd` | `.agents/builder/notes/git/shared.md` |
+| summary of `session new --memory`, with its note and brief lists | the node's cell, where the executor starts | `notes/git/shared.md` |
+
+The first lines of `recovery show` and of the summary's heading say which. With an `--agents-root`
+outside `--cwd` the text writes `<agents-root>/builder/...` and says what the placeholder is:
+absolute paths are never printed.
+
+```text
+Recovery: builder (read-only; control not taken)
+  File paths are relative to the --cwd directory.
+  ...
+  Indexes: .agents/builder/index.md present; notes: 1
+  Decision files: .agents/builder/decisions/retry-policy.md
+  Notes: .agents/builder/notes/delivery-limits.md
+  Checkpoint .agents/builder/checkpoint.md:
+```
+
+The json-v2 fields keep their form, so existing readers are unaffected: `checkpoint.path`,
+`tasks[].path` and `git.documents[].path` are relative to the agents root, `decisions.paths` and
+`notes.paths` to the node. The added `path_base` names both bases as seen from `--cwd`:
+`{ "documents": ".agents", "listings": ".agents/builder" }`, `"."` when the agents root is the
+project itself, and `null` in both when it is outside (join with your `--agents-root` then).
+
 ## Reading is not taking control
 
 `recovery show` writes nothing. It joins:

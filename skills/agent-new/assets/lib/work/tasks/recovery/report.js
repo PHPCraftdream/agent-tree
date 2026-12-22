@@ -1,5 +1,6 @@
 // The recovery report (§13): published facts joined with local claims, attempts,
 // Git and executor observations, plus its text and launch-message renderings.
+import { isAbsolute, relative, sep } from 'node:path';
 import { readMeta } from '../../../coordination/meta.js';
 import { readTaskMemoryState } from './private-state.js';
 import { claimKey, findClaim, holderName } from './claim.js';
@@ -59,6 +60,13 @@ function localFacts(state, address, targets, projectDir) {
   return { claims, attempts };
 }
 
+// The agents root as seen from the project (--cwd); null when outside it: never an absolute path.
+function baseIn(projectDir, root) {
+  const path = relative(projectDir, root);
+  if (path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) return null;
+  return path.split(sep).join('/');
+}
+
 export function buildRecoveryReport(root, address, { projectDir }) {
   const published = reportDeps.collectPublished(root, address);
   const meta = reportDeps.readMeta(address);
@@ -74,6 +82,7 @@ export function buildRecoveryReport(root, address, { projectDir }) {
     version: 1,
     operation: 'recovery show',
     address,
+    agentsBase: baseIn(projectDir, root),
     local_state: localState,
     history,
     published,
@@ -99,19 +108,30 @@ function listText(values) {
   return values && values.length ? values.join('; ') : 'none';
 }
 const cutText = (cut) => (cut ? ' (+more in subfolders not listed)' : '');
+// `at` turns a path inside the node's cell into the path the reader can open.
 // `recovery show` only: the launch message has its own note index.
-function noteLines({ notes, notesCut }) {
+function noteLines({ notes, notesCut }, at) {
   if (!notes.length) return [];
-  const paths = notes.slice(0, NOTE_LIST_LIMIT).map((file) => `notes/${file}`);
+  const paths = notes.slice(0, NOTE_LIST_LIMIT).map((file) => at(`notes/${file}`));
   const hidden = notes.length - paths.length;
   return [`Notes: ${paths.join('; ')}${hidden ? ` (+${hidden} more not listed)` : ''}${cutText(notesCut)}`];
 }
-function checkpointLines(checkpoint) {
+// Whole paths only: what does not fit is counted, never cut in half.
+function decisionLine({ decisions, decisionsCut }, at, max) {
+  const paths = decisions.map((file) => at(`decisions/${file}`));
+  const line = (shown) => `Decision files: ${listText(paths.slice(0, shown))}`
+    + `${shown < paths.length ? ` (+${paths.length - shown} more not listed)` : ''}${cutText(decisionsCut)}`;
+  let shown = paths.length;
+  while (shown > 0 && line(shown).length > max) shown -= 1;
+  return line(shown);
+}
+function checkpointLines(checkpoint, at) {
   if (checkpoint === null) return ['Checkpoint: none recorded'];
-  if (checkpoint.error) return [`Checkpoint: unreadable (${checkpoint.error}) — read ${checkpoint.path} by hand`];
+  const path = at('checkpoint.md');
+  if (checkpoint.error) return [`Checkpoint: unreadable (${checkpoint.error}) — read ${path} by hand`];
   const { fields } = checkpoint;
   return [
-    `Checkpoint ${checkpoint.path}:`,
+    `Checkpoint ${path}:`,
     `  next step: ${fields.next_step ?? 'none'}`,
     `  goal: ${fields.goal ?? 'none'}`,
     `  last confirmation (as reported): ${fields.verification ?? 'none'}`,
@@ -121,10 +141,11 @@ function checkpointLines(checkpoint) {
     `  links: ${listText(checkpoint.links)}`,
   ];
 }
-function taskLines(published) {
+function taskLines(published, at) {
   const rows = published.tasks.map((task) => {
-    if (task.error) return `  tasks/${task.brief}: unreadable (${task.error})`;
-    return `  tasks/${task.brief} [${task.fields.status ?? 'no status'}] next: ${task.fields.next_step ?? 'none'}`
+    const path = at(`tasks/${task.brief}`);
+    if (task.error) return `  ${path}: unreadable (${task.error})`;
+    return `  ${path} [${task.fields.status ?? 'no status'}] next: ${task.fields.next_step ?? 'none'}`
       + `; goal: ${task.fields.goal ?? 'none'}`;
   });
   const hidden = published.tasksTotal - published.tasks.length;
@@ -133,25 +154,27 @@ function taskLines(published) {
     ...rows,
   ];
 }
-function gitLines(git) {
+function gitLines(git, at, address) {
   if (!git.available) return [`Git: unavailable (${git.reason})`];
   return [
     `Git: branch ${git.branch ?? 'none'} at ${git.head ?? 'no commit'}, ${git.dirty} uncommitted path(s)`,
     ...git.documents.map((document) => {
       const committed = document.committed === null ? 'never committed'
         : `committed ${document.committed.commit} at ${document.committed.at}, ${document.commitsSince ?? 'unknown'} commit(s) since`;
-      return `  ${document.path}: ${committed}${document.modified ? '; uncommitted changes' : ''}`;
+      return `  ${at(document.path.slice(address.length + 1))}: ${committed}${document.modified ? '; uncommitted changes' : ''}`;
     }),
   ];
 }
-function controlLines(claims) {
+// A claim or attempt target is the checkpoint or an open brief.
+const targetText = (target, at) => (target === 'checkpoint' ? target : at(`tasks/${target}`));
+function controlLines(claims, at) {
   if (!claims.length) return ['Control: no claims recorded here'];
-  return ['Control:', ...claims.map((claim) => `  ${claim.target}: epoch ${claim.epoch} `
+  return ['Control:', ...claims.map((claim) => `  ${targetText(claim.target, at)}: epoch ${claim.epoch} `
     + `${claim.active ? `held by ${holderName(claim.agent)} (attempt ${claim.attempt}, worktree ${worktreeText(claim.worktree)})` : 'released'}`)];
 }
-function attemptLines(attempts) {
+function attemptLines(attempts, at) {
   if (!attempts.length) return ['Attempts: none recorded here'];
-  return ['Attempts (latest per target):', ...attempts.map((row) => `  ${row.target}: ${row.attempt} by ${row.executor} at ${row.at}, `
+  return ['Attempts (latest per target):', ...attempts.map((row) => `  ${targetText(row.target, at)}: ${row.attempt} by ${row.executor} at ${row.at}, `
     + `worktree ${worktreeText(row.worktree)}; ${row.count} recorded`)];
 }
 function executorLines(executors) {
@@ -163,7 +186,7 @@ function executorLines(executors) {
 }
 
 // Safety facts first: a clipped summary keeps them.
-function reportLines(report, listNotes = false) {
+function reportLines(report, at, { listNotes = false, max = Infinity } = {}) {
   const { published } = report;
   return [
     ...(report.safe_next_action === 'none' ? [] : ['Do NOT repeat a launch or external action whose outcome is unknown; inspect it first.']),
@@ -171,13 +194,14 @@ function reportLines(report, listNotes = false) {
     `Local state: ${LOCAL_STATE[report.local_state]}`,
     ...(report.history === 'invalid' ? ['Private attempt history is damaged: claims cannot be checked and guarded writes refuse.'] : []),
     ...executorLines(report.executors),
-    `Indexes: index.md ${published.navigation ? 'present' : 'absent'}; decisions/: ${listText(published.decisions)}${cutText(published.decisionsCut)}; notes: ${published.notes.length}${cutText(published.notesCut)}`,
-    ...(listNotes ? noteLines(published) : []),
-    ...checkpointLines(published.checkpoint),
-    ...controlLines(report.claims),
-    ...gitLines(report.git),
-    ...taskLines(published),
-    ...attemptLines(report.attempts),
+    `Indexes: ${published.navigation ? `${at('index.md')} present` : 'no index file'}; notes: ${published.notes.length}${cutText(published.notesCut)}`,
+    decisionLine(published, at, max),
+    ...(listNotes ? noteLines(published, at) : []),
+    ...checkpointLines(published.checkpoint, at),
+    ...controlLines(report.claims, at),
+    ...gitLines(report.git, at, report.address),
+    ...taskLines(published, at),
+    ...attemptLines(report.attempts, at),
   ];
 }
 
@@ -185,12 +209,20 @@ function sanitized(line) {
   return String(line).replace(/[\x00-\x1F\x7F]/g, ' ');
 }
 
+// Paths open from --cwd.
 export function renderReport(report) {
-  return [`Recovery: ${report.address} (read-only; control not taken)`, ...reportLines(report, true).map((line) => `  ${sanitized(line)}`)];
+  const { agentsBase: base, address } = report;
+  const prefix = base === null ? '<agents-root>/' : base && `${base}/`;
+  const origin = base === null
+    ? '<agents-root> in the paths below is the --agents-root directory, which is outside --cwd.'
+    : 'File paths are relative to the --cwd directory.';
+  const lines = reportLines(report, (path) => `${prefix}${address}/${path}`, { listNotes: true });
+  return [`Recovery: ${address} (read-only; control not taken)`, ...[origin, ...lines].map((line) => `  ${sanitized(line)}`)];
 }
 
+// Paths are relative to the node's cell, where the launched executor starts.
 export function summaryText(report, max = RECOVERY_SUMMARY_MAX) {
-  const text = reportLines(report).map((line) => {
+  const text = reportLines(report, (path) => path, { max: LINE_MAX }).map((line) => {
     const clean = sanitized(line);
     return `  ${clean.length <= LINE_MAX ? clean : `${clean.slice(0, LINE_MAX - 1)}…`}`;
   }).join('\n');

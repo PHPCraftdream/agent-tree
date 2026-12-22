@@ -13,7 +13,7 @@ node "<ENGINE>" task update <address> <brief> --next-step "..." --claim <token> 
 node "<ENGINE>" recovery release <address> [<brief>] --claim <token> --cwd "<PROJECT>"
 ```
 
-1. `show` first. While it reports executors `active` or `unknown`, or local state other than `available`, do not repeat a launch or external action whose outcome is unknown.
+1. `show` first. Its file paths open from `--cwd`; those in the `session new --memory` message open from the cell. While it reports executors `active` or `unknown`, or local state other than `available`, do not repeat a launch or external action whose outcome is unknown.
 2. `claim` without `<brief>` takes the area checkpoint. A held claim (exit 7, `claim_held`) moves only with `--take-over <epoch>`, after checking that the previous leader stopped. After that the former token confirms nothing.
 3. Once claimed, a target stays fenced: `task update`, `task done` and `checkpoint save` need the current `--claim`, also after `release`.
 4. Before a planned handoff: `checkpoint save`, then `release`.
