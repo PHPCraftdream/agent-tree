@@ -246,7 +246,7 @@ export const COMMAND_FLAGS = {
     list: ['json'],
     open: ['slug', 'task-var', 'track'],
     resolve: [],
-    done: ['confirm'],
+    done: ['confirm', 'checkpoint', 'verification', 'ci', 'knowledge', 'no-knowledge'],
     update: ['goal', 'criteria', 'depends-on', 'status', 'next-step', 'links', 'attempt', 'claim'],
   },
   checkpoint: {

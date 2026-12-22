@@ -6,6 +6,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { sandbox, assetsRoot } from '../../helpers/lifecycle/fixture.js';
+import { closeFlags } from '../../helpers/lifecycle/task-close.js';
 
 // Consumer-contract harness for the #41 `events` command: isolated temporary
 // tree, stubbed backend, no model. Every assertion runs the real CLI in a
@@ -290,7 +291,7 @@ test('the tree-local key is created exclusively, persisted, and fails closed whe
 });
 
 test('task_assigned fires only after the brief file is confirmed: never for a missing or closed --task-file', () => {
-  const { run, journal } = setup();
+  const { run, agents } = setup();
   assert.equal(run(['new', 'root', '--backend', 'stub']).status, 0);
   const rowsOf = (kind) => readAll(run).events.filter((e) => e.kind === kind);
 
@@ -303,7 +304,7 @@ test('task_assigned fires only after the brief file is confirmed: never for a mi
   const opened = run(['task', 'open', 'root', '--slug', 'gone'], { input: 'brief body' });
   assert.equal(opened.status, 0, opened.stderr);
   const briefName = opened.stdout.trim().replace(/^tasks\//, '');
-  assert.equal(run(['task', 'done', 'root', briefName], { input: 'done report' }).status, 0);
+  assert.equal(run(['task', 'done', 'root', briefName, ...closeFlags(agents, 'root')], { input: 'done report' }).status, 0);
   const closed = run(['send', 'root', '--task-file', briefName, '--reason', 'r'], { input: '' });
   assert.notEqual(closed.status, 0);
   assert.equal(rowsOf('task_assigned').length, 0, 'a task_assigned event was emitted for a closed brief');

@@ -58,6 +58,17 @@ function run(address, args, label, opts) {
 
 const failed = (reason) => ({ result: 'failed', reason });
 
+// The close documents (§12, path -> pinned sha256) that need a commit; a clean one is left
+// out. When git cannot answer, all stay and the per-path screening fails closed.
+export function changedDocuments(address, declared) {
+  const paths = Object.keys(declared);
+  if (!paths.length) return declared;
+  const res = run(address, ['ls-files', '-m', '-o', '--exclude-standard', '-z', '--', ...paths.map((p) => `:(literal)${p}`)], 'close documents');
+  if (res.status !== 0) return declared;
+  const changed = new Set((res.stdout || '').split('\0'));
+  return Object.fromEntries(paths.filter((p) => changed.has(p)).map((p) => [p, declared[p]]));
+}
+
 // Every id git answers with is validated: empty or non-hex output is an
 // infrastructure failure. 40-hex (sha1) or 64-hex (sha256 repos) accepted.
 const SHA_RE = /^[0-9a-f]{40}([0-9a-f]{24})?$/;

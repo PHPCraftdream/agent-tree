@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { createScriptedGit, captureIo, PUB } from '../../fixtures/task-commits-helpers.js';
 import { writeKtavTreeConfig } from '../../helpers/lifecycle/fixture.js';
-
+import { closeFlags } from '../../helpers/lifecycle/task-close.js';
 const base = mkdtempSync(join(tmpdir(), 'agent-tree-task-store-'));
 const proj = join(base, 'project');
 const agents = join(proj, '.agents');
@@ -51,7 +51,8 @@ function setCmd(positional, flags = {}) {
   }
   state.args._ = positional;
   Object.assign(state.args, flags);
-  process.argv = [process.execPath, 'agent-tree.js', 'task', ...positional, '--agents-root', agents, '--cwd', proj];
+  const close = positional[0] === 'done' ? closeFlags(agents, positional[1]) : [];
+  process.argv = [process.execPath, 'agent-tree.js', 'task', ...positional, ...close, '--agents-root', agents, '--cwd', proj];
 }
 function capture(fn) {
   return captureIo(fn);
