@@ -182,10 +182,10 @@ export function withMutexAt(mutexPath, label, fn, { failClosed = false, cheapTok
       break;
     } catch (e) {
       if (e.code !== 'EEXIST') {
-        // Evidence-gated Windows transient name conflict: one immediate retry
-        // after a same-directory probe succeeds; false means that retry lost
+        // Evidence-gated Windows transient name conflict: a short bounded retry
+        // after a same-directory probe succeeds; false means that it lost
         // to EEXIST → ordinary contention below. A persistent refusal rethrows
-        // the original error at once (no wait, no body, no reclaim).
+        // the original error (no body, no reclaim).
         try { if (retryExclusiveCreate(mutexDeps, mutexPath, body, e)) break; }
         catch (refused) { refuseClosedDirectory(refused, dirname(mutexPath)); }
       }

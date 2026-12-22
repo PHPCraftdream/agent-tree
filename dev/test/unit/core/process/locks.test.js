@@ -201,7 +201,7 @@ test('mutex timeout honors fail-closed and typed deadline behavior', () => {
   rmSync(p, { force: true });
 });
 
-test('withMutexAt retries a Windows transient name conflict once after a probe, and fails fast with the original error on a persistent refusal', () => {
+test('withMutexAt retries a Windows transient name conflict after a probe, and gives the original error on a persistent refusal', () => {
   const p = join(root, 'win-conflict.mutex');
   mkdirSync(root, { recursive: true });
   const oldMutex = { ...locks.mutexDeps };
@@ -234,10 +234,11 @@ test('withMutexAt retries a Windows transient name conflict once after a probe, 
       if (path === p2) { lockWrites++; throw persistent; }
       probeWrites++;
     };
-    const t0 = Date.now();
+    let waited = 0;
+    locks.processDeps.sleep = (ms) => { waited += ms; };
     assert.throws(() => locks.withMutexAt(p2, 'win-persist', () => { bodyRuns++; return 'no'; }), (e) => e === persistent);
-    assert.ok(Date.now() - t0 < 1000, 'a persistent permission failure must fail fast, not wait for the mutex deadline');
-    assert.equal(lockWrites, 2);
+    assert.equal(waited, 2000, 'a persistent refusal waits its own short limit, not the mutex deadline');
+    assert.equal(lockWrites, 102);
     assert.equal(probeWrites, 1);
     assert.equal(bodyRuns, 1, 'the section body must not run on a persistent refusal');
 

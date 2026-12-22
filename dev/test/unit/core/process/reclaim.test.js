@@ -110,13 +110,41 @@ test('a Windows transient name conflict is retried once after a successful direc
   });
 });
 
-test('a persistent permission failure on a claim create throws the original error at once, without retry loops or reclaim analysis', () => {
+test('a name pending deletion longer than one retry is waited for; another error meanwhile ends the wait', () => {
+  for (const later of [null, 'EEXIST', 'EIO']) {
+    let lockWrites = 0;
+    let waits = 0;
+    const original = failure('EPERM');
+    withDeps({
+      sleep: () => { waits++; },
+      writeFileSync: (path) => {
+        if (path !== 'lock') return;
+        lockWrites++;
+        if (lockWrites === 1) throw original;
+        if (lockWrites < 5) throw failure(lockWrites % 2 ? 'EBUSY' : 'EPERM');
+        if (later) throw failure(later);
+      },
+      readFileSync: () => JSON.stringify({ token: 'corpse' }),
+      unlinkSync: () => {},
+    }, () => {
+      const claim = () => claimReclaimedPath('lock', 'corpse', '{}', true);
+      if (later === 'EIO') assert.throws(claim, (e) => e === original);
+      else assert.equal(claim(), later === null);
+      assert.equal(lockWrites, 5);
+      assert.equal(waits, 3);
+    });
+  }
+});
+
+test('a persistent permission failure on a claim create throws the original error after a bounded wait, without reclaim analysis', () => {
   const original = failure('EACCES');
+  let waited = 0;
   let writes = 0;
   let probes = 0;
   let reads = 0;
   const removed = [];
   withDeps({
+    sleep: (ms) => { waited += ms; },
     writeFileSync: (path) => {
       writes++;
       if (path === 'lock.reclaim') throw original;
@@ -126,7 +154,8 @@ test('a persistent permission failure on a claim create throws the original erro
     unlinkSync: (path) => { if (!path.includes('.probe-')) removed.push(path); },
   }, () => {
     assert.throws(() => claimReclaimedPath('lock', 'corpse', '{}', true), (e) => e === original);
-    assert.equal(writes, 3, 'guard create, probe create, one retry of the guard create');
+    assert.equal(waited, 2000);
+    assert.equal(writes, 2 + 101, 'guard create, probe create, one retry at once and one per 20 ms step');
     assert.equal(probes, 1);
     assert.equal(reads, 0, 'no corpse or guard analysis was started');
     assert.deepEqual(removed, []);
