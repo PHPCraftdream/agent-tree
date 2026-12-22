@@ -129,6 +129,7 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 | `knowledge link [--area <area>] --source <doc-id> --target <doc-id> [--expected-revision <sha256\|null>] [--output-format json-v2]` | Model-free: append the target's stable ID to the source document's `links`. Same area authority as `knowledge save` (the target may live in another area, read-only); same exit codes; stdin is not read. |
 | `knowledge archive [--area <area>] --id <doc-id> --superseded-by <doc-id> [--expected-revision <sha256\|null>] [--output-format json-v2]` | Model-free: mark a document superseded by a unique replacement ID (metadata-only; no move/rename). `--superseded-by` is required; `--superseded-by <doc-id>` names the unique replacement (a null/empty value is refused). Clearing an existing `superseded_by` is a `knowledge save` update with `--superseded-by null`. Same area authority and exit codes; stdin is not read. |
 | `decision record [--area <area>] --id <doc-id> --key <key> [--links <list>] [--sources <list>] [--superseded-by <doc-id\|null>] [--verified <json>] [--output-format json-v2]` | Model-free, create-only: record a decision at `decisions/<key>.md` with a stable ID. Body on raw UTF-8 stdin (a body is required). An identical retry is an exact no-op; any divergence refuses `already_exists`. Same area authority and exit codes. |
+| `knowledge move preview|apply|resume|rollback [--id <doc-id>] [--to <area>] [--area <area>] [--plan <sha256>] [--operation <uuid>] [--output-format json-v2]` | Model-free, preview read-only and returns a plan id; `apply` requires the current `--plan` id. Moves ONE note document (`notes/`) between areas keeping its stable ID, recomputing relative body links and both navigation indexes; state lives in the journal `_meta/knowledge-moves/`; `resume`/`rollback` take `--operation <uuid>` (rollback only an interrupted operation). Authority: tree owner any area, specialist its own area only, so a move between areas is the owner's; a destination or incoming link outside the caller's authority surfaces as a `blocked` obstacle before any write. Shared §8 publication mutex; git policy respected; exit codes 0/1/7; no `--json`; see `dev/docs/knowledge/knowledge-move.md`. |
 | `profile export --agents-root <tree> [--dry-run]` | Inspect format-5/6/7 passports and propose minimal portable profiles without model calls: `agent.ktav` on a format-7 Ktav tree, legacy `node.json` on format-5/6 trees; updates keep the existing file kind. Dry-run is default; writes require `--apply --confirm-root <exact-root>`. Unknown schemas, conflicts or links stop export; missing role/state requires owner-supplied confirmation. |
 | `profile restore --check --agents-root <tree>` | Read-only validation; owner-only `--apply --confirm-root <exact-root>` creates missing local passports from stable ID, role, state and portable competencies/boundaries (schema 1 imports the two new lists as empty). Profiles may be `agent.ktav` (format-7 trees) or legacy `node.json`; having both for one address refuses. IDs and fields stay matched across clone export/restore. |
 | `profile configure <address> --backend <name> --model <name> --depth-max N --fanout-max N --budget N` | Owner-only local activation for an active restored profile; no backend call. Local activation/settings go to the address's private section in `_meta/local.ktav`, not `passport.json` (readers overlay the section; a disagreement fails closed). After any required `migrate`, run this before `session new`; it stores the local model and safe default effort (`low`), then pins both backend and model for its first explicit session and rejects conflicting overrides. |
@@ -153,10 +154,10 @@ node with `delegate area` instead; this covers the `--budget`, `--depth-max` and
 `integrity`, `doctor`, and `knowledge impact` (`integrity check|repair`, `doctor`
 and `knowledge impact` are the portable-memory commands; they never call a
 backend or a model). The other knowledge/decision commands — `knowledge save`,
-`knowledge link`, `knowledge archive` and `decision record` — are NOT
-owner-only: a specialist may run them for its own area and the tree owner for
-any area, and the knowledge module itself enforces that authority (see the
-module-authority note below).
+`knowledge link`, `knowledge archive`, `knowledge move` and `decision record` —
+are NOT owner-only: a specialist may run them for its own area and the tree
+owner for any area, and the knowledge module itself enforces that authority
+(see the module-authority note below).
 `locks release`,
 `locks clear-git-orphan`, `cost acknowledge`, `contacts add`, `contacts remove`, and any `--policy`.
 
@@ -186,10 +187,13 @@ and `migrate --check` (format only). Some commands enforce their scope inside th
 module rather than through this shared reach gate: `area return` checks preview against the
 caller's subtree, restricts `request` to the specialist itself, `accept`/`reject` to the
 direct parent (or the tree owner), and `status`/`resume`/`rollback` to the operation's two
-parties or the owner. The same applies to `knowledge save|link|archive` and
-`decision record`: authority is enforced inside the knowledge module (a
-specialist defaults `--area` to its own address and any other area refuses
-`forbidden`; every target path is re-checked against its real discovered area),
+parties or the owner. The same applies to `knowledge save|link|archive`,
+`knowledge move` and `decision record`: authority is enforced inside the
+knowledge module (a specialist defaults `--area` to its own address and any
+other area refuses `forbidden`; for `knowledge move` the source area comes
+from `--area` and the destination and every incoming-link area are checked per
+real discovered area — a specialist may write only its own area, not its
+descendants, and the tree owner must name `--area`),
 so no reach-table row is needed for them; `knowledge impact` stays owner-only.
 `task update` names the target cell directly (reach: the agent's own node or a
 descendant, the owner any node); the shared service re-checks the same
