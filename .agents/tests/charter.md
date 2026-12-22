@@ -1,3 +1,14 @@
+```ktav agent-tree-metadata
+format: 1
+id: doc-07de0e82-fea1-4383-8f42-48c36fa41d28
+key: charter
+owner: owner
+kind: charter
+links: []
+sources: []
+superseded_by: null
+verified: null
+```
 # Contract: tests
 
 Role: owns the test runner, coverage and structure gates, process-test cleanup and timing, the promotion of the frozen engine copy (`dev/scripts/promote.js`), and CI (dev/test/, dev/scripts/, .github/workflows/); keeps dev/docs/knowledge/tests.md accurate.
@@ -49,7 +60,7 @@ None.
 - Promote design: the stable worktree is found by branch, not path; the lock check fails closed (only `reclaimable`, `reclaim-guard-stranded`, `mutex-reclaim-guard-stranded` do not block); the format gate reads the target's `ENGINE_FORMAT_VERSION` via git before anything moves; the project root is the first entry of `git worktree list`; post-fast-forward failures leave the branch moved without a tag and say so. `locks list` and `migrate` are called with `--cwd` set to the project root.
 - Artifact gate `--to` rule: no temporary worktree. Reason: it would write git metadata even in a dry run and needs cleanup code; refusing a non-HEAD target is exact and simpler. Consequence: default `main` is refused while the main checkout sits on another branch.
 - Branch names: `feature/`, `bugfix/` or `dev/` prefixes only.
-- Tree format is 3 (shared project repository; `migrate` upgrades to it). The artifact check reads `ENGINE_FORMAT_VERSION` and the changelog `format_version` entries against it.
+- Tree format is 7 (settings in Ktav; `migrate` upgrades to it). The artifact check reads `ENGINE_FORMAT_VERSION` and the changelog `format_version` entries against it.
 - Known side effect not owned by promote: the engine's `locks list` unlinks legacy `_meta/<address>/lock.json` files.
 - Folder budget: `dev/test/unit/tooling/` holds 7 entries (the limit); a new test there needs a new home or a merge.
 - Host independence: the eight CI lessons live in `dev/docs/knowledge/tests.md` (section "Host independence"); CONTRIBUTING states the three author rules. Scan findings are listed in `notes/ci-host-independence.md`, not fixed, because the task allowed only one-line obvious fixes.

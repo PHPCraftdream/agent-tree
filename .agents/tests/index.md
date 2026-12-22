@@ -1,5 +1,5 @@
 <!-- agent-tree-navigation:start -->
-- [charter.md](charter.md) (legacy)
+- [charter](charter.md) — charter
 - [ci-first-job-then-matrix](decisions/ci-first-job-then-matrix.md) — decision
 - [memory-comparison-needs-hidden-fact](decisions/memory-comparison-needs-hidden-fact.md) — decision
 - [notes/check-artifacts.md](notes/check-artifacts.md) (legacy)
