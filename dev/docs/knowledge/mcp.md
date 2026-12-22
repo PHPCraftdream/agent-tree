@@ -159,16 +159,27 @@ MCP client, without a model.
       "agent-tree": {
         "type": "local",
         "command": ["node", "<ENGINE>", "mcp", "--cwd", "<PROJECT>"],
+        "codemode": false,
         "environment": { "AGENT_TREE_CALLER": "<ADDRESS>" }
       }
     }
-  }
+  },
+  "permissions": [
+    { "action": "*", "resource": "*", "effect": "deny" },
+    { "action": "agent-tree_*", "resource": "*", "effect": "allow" }
+  ]
 }
 ```
 
+These are version 2 keys. With the version 1 form (`mcp.<name>`, `permission` as an object) the
+server connected, but the model saw no tools. By OpenCode's documentation, MCP tools are otherwise
+reachable only inside its `execute` tool; `"codemode": false` lists them directly. The last
+matching permission wins, so the general rule comes first; this example allows nothing but Agent
+Tree. Checked by a model's own call of `recovery_show` for another node (`outside_reach`).
+
 The shared background service gives servers the environment of whoever started it, so set the
-identity in `environment` only. The connection is checked; a call made by a model is still being
-checked.
+identity in `environment` only. `opencode run` without `--server` starts that service and leaves it
+running: for a separate run start `opencode serve` on its own port and pass `--server`.
 
 ### Rush
 
