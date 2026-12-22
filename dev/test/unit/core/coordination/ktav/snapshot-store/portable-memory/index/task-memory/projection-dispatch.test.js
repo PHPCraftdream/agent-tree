@@ -237,12 +237,12 @@ test('ownerOnlyName leaves task update and checkpoint save open to agents', () =
 
 test('validateCommandFlags reports the task update scope and own flags', () => {
   assert.deepEqual(validateCommandFlags('task', 'update', { _: ['update'], goal: 'g' }),
-    { scope: 'task update', ownFlags: ['goal', 'criteria', 'depends-on', 'status', 'next-step', 'links', 'attempt'] });
+    { scope: 'task update', ownFlags: ['goal', 'criteria', 'depends-on', 'status', 'next-step', 'links', 'attempt', 'claim'] });
 });
 
 test('validateCommandFlags reports the checkpoint save scope and own flags', () => {
   assert.deepEqual(validateCommandFlags('checkpoint', 'save', { _: ['save'], area: 'coord', goal: 'g' }),
-    { scope: 'checkpoint save', ownFlags: ['area', 'goal', 'done', 'decisions', 'blockers', 'verification', 'next-step', 'links', 'attempt'] });
+    { scope: 'checkpoint save', ownFlags: ['area', 'goal', 'done', 'decisions', 'blockers', 'verification', 'next-step', 'links', 'attempt', 'claim'] });
 });
 
 test('validateCommandFlags refuses unknown flags for task update and checkpoint save', () => {

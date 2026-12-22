@@ -44,7 +44,7 @@ function fakeBackend(name) {
     `  }`,
     `  const id = resumeSessionId ?? '${name}-' + n;`,
     `  appendFileSync(new URL('./calls-${name}.jsonl', import.meta.url),`,
-    `    JSON.stringify({ backend: '${name}', resume: resumeSessionId ?? null, fork: !!fork, preview: message.slice(0, 2000), result,`,
+    `    JSON.stringify({ backend: '${name}', resume: resumeSessionId ?? null, fork: !!fork, preview: message, result,`,
     `      sp: { memory: String(systemPrompt).includes('launched explicitly fresh'), parent: /Parent: /.test(systemPrompt), charter: String(systemPrompt).includes('Your memory: charter.md') } }) + '\\n');`,
     `  return { isError: false, result, sessionId: id, costUsd: 0, costAvailable: true };`,
     `}`,
@@ -144,7 +144,9 @@ test('fresh --memory launch finds a control decision in a note without old histo
   // vice versa), so the two backends' identities can never be confused.
   assert.ok(!passport('root').sessions.cross.id.startsWith('alpha-'));
   assert.notEqual(passport('root').sessions.cross.id, mem.id);
-  assert.ok(!JSON.stringify(betaCalls).includes('alpha'), 'an alpha-owned session id must never reach beta');
+  // The recovery summary names the old session's backend, never its native id.
+  assert.match(betaCalls[0].preview, /session root\/main \(alpha, open\)/);
+  assert.doesNotMatch(JSON.stringify(betaCalls), /alpha-\d/, 'an alpha-owned session id must never reach beta');
 
   // Executor decision: an explicitly selected backend on a --memory launch is
   // owner-only. An agent caller (AGENT_TREE_CALLER) is refused before any backend
