@@ -11,7 +11,7 @@ themselves (a managed Ktav body region plus metadata), and the execution facts
 service file. The design history is the Russian §11 note
 [portable-memory.md](../design/portable-memory.md#p11) in `../design/` —
 that directory is history, not a specification. Source:
-[`skills/agent-new/assets/lib/work/tasks/`](../../../skills/agent-new/assets/lib/work/tasks/)
+[`skills/agent-new/assets/lib/work/tasks/`](../../../skills/agent-new/assets/lib/work/tasks)
 (`record.js`, `private-state.js`, `service.js`, `command.js`, `projection.js`);
 dispatch wires the commands in
 `skills/agent-new/assets/commands/dispatch.js`.

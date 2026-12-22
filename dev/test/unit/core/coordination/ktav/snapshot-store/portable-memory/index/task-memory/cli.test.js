@@ -119,7 +119,7 @@ test('task update extends open brief, is idempotent, keeps private attempts sepa
   assert.equal(entry.attempts.main.worktree, project);
   assert.equal(typeof entry.attempts.main.at, 'string');
   assert.match(entry.attempts.main.at, /^\d{4}-\d{2}-\d{2}T/);
-  assert.ok(readFileSync(privatePath, 'utf8').includes(project), 'the worktree fact is private-only');
+  assert.ok(readFileSync(privatePath, 'utf8').includes(JSON.stringify(project)), 'the worktree fact is private-only');
 
   // 2. Exact repeat: unchanged, task and private bytes untouched.
   const taskBytes = readFileSync(taskFile);

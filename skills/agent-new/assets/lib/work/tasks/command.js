@@ -58,7 +58,7 @@ function flagList(parsedArgs, name) {
   const raw = flagText(parsedArgs, name);
   if (raw === undefined) return undefined;
   if (raw === '') return [];
-  if (!raw.startsWith('[')) return raw.split(',');
+  if (!/^\s*[\[{]/.test(raw)) return raw.split(',');
   let parsed;
   try { parsed = JSON.parse(raw); }
   catch { throw new TaskMemoryError('invalid_request', `--${name} must be a JSON array of strings or a comma-separated list`); }

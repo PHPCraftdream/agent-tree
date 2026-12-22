@@ -361,9 +361,11 @@ test('applyManagedRegion: marker inside backtick fenced block', () => {
 });
 
 test('applyManagedRegion: tilde fences are tracked and skipped', () => {
-  const body = '~~~\ninside\n~~~\nauthor\n';
+  const body = '~~~\ninside\n~~~~ \t\nauthor\n';
   const result = applyManagedRegion(body, 'task', { goal: 'g' });
-  assert.ok(result.body.includes('inside'));
+  assert.ok(result.body.endsWith(body));
+  const following = applyManagedRegion('', 'task', { goal: 'after' });
+  assert.equal(applyManagedRegion(body + following.body, 'task', {}).fields.goal, 'after');
   assert.ok(result.body.includes(`${TASK_START}\n`));
   assert.equal(result.fields.goal, 'g');
 });

@@ -140,6 +140,7 @@ test('repeating an identical task update is idempotent on disk and private state
 test('existing metadata task update preserves bytes and clears fields and links', (t) => {
   const root = tmpRoot(t);
   const brief = '2026-12-22-0100-alpha.md';
+  writeFile(root, `coord/tasks/${brief}`, 'alpha body\n');
   runTask(root, {
     address: 'coord', brief, goal: 'ship', criteria: ['a', 'b'],
     depends_on: [ID_B], status: 'in_progress', next_step: 'write tests', links: [ID_A],
