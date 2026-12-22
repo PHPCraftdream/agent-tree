@@ -91,7 +91,9 @@ project itself, and `null` in both when it is outside (join with your `--agents-
   count, `decisions/`, notes, `index.md`, document links;
 - local claims and the latest recorded attempt per target;
 - Git: branch, `HEAD`, uncommitted path count; per document the last commit, commits since and
-  uncommitted changes; where an attempt ran (`current`, `other` with branch and dirt,
+  uncommitted changes. For a committed, unmodified checkpoint, commits since it that changed
+  files outside the agents root are counted apart; above zero, the text says below `next step`
+  that the step may be done already (text only, not in json-v2). Where an attempt ran (`current`, `other` with branch and dirt,
   `foreign`, `missing`, `unknown`). Worktree paths are never printed. Git runs inside another
   directory only when this repository lists it as its worktree;
 - executors of the node and its subtree: session names, backend, lock status, unfinished

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `recovery show` and the `session new --memory` message (task #116): when commits after the saved checkpoint changed files outside the agents root, the line below `next step` says how many and names the range to compare, because that step may be done already. Memory-only commits do not count. json-v2 and MCP are unchanged.
+- `AGENTS.md` and `CLAUDE.md` (task #117) tell a new session of this repository where its memory is and when to save it.
 - `recovery show` and the `session new --memory` message (task #115): a note or decision heading that only repeats the file name is replaced by the first prose line after it; an open task without `next_step` and `goal` shows its topic instead of `next: none; goal: none`. json-v2 and MCP are unchanged.
 - `--help` (task #111): `<command> --help`, `<command> <subcommand> --help`, `help` and `--help` print syntax, required flags, stdin and examples without reading the tree, resolving a caller or running anything; json-v2 carries the text in `result.help`. Unknown-flag and missing-subcommand refusals point to it. The artifact check fails when a command lacks help or help names a flag the command does not accept.
 - `recovery show` and the `session new --memory` message (task #110) list notes and decisions one per line with the file's first heading; in the launch message titles only use the room paths and summary lines leave. json-v2 and `recovery_show` are unchanged.

@@ -135,7 +135,14 @@ function decisionLines({ decisions, decisionsCut, decisionTitles = {} }, at, max
     ...paths.slice(0, shown).map((path, i) => fileLine(path, decisionTitles[decisions[i]], room)),
     ...(rest ? [` ${rest}`] : [])];
 }
-function checkpointLines(checkpoint, at) {
+// Work committed after the checkpoint may have finished its next step. An uncommitted
+// checkpoint is newer than its commit, so nothing is said about it.
+function staleLines({ available, documents = [] }, checkpoint) {
+  const facts = available ? documents.find(({ path }) => path === checkpoint.path) : undefined;
+  if (!facts?.outsideSince || facts.modified) return [];
+  return [`    may be done already: ${facts.outsideSince} later commit(s) changed project files; compare with git log ${facts.committed.commit}..HEAD first`];
+}
+function checkpointLines(checkpoint, at, git) {
   if (checkpoint === null) return ['Checkpoint: none recorded'];
   const path = at('checkpoint.md');
   if (checkpoint.error) return [`Checkpoint: unreadable (${checkpoint.error}) — read ${path} by hand`];
@@ -143,6 +150,7 @@ function checkpointLines(checkpoint, at) {
   return [
     `Checkpoint ${path}:`,
     `  next step: ${fields.next_step ?? 'none'}`,
+    ...(fields.next_step ? staleLines(git, checkpoint) : []),
     `  goal: ${fields.goal ?? 'none'}`,
     `  last confirmation (as reported): ${fields.verification ?? 'none'}`,
     `  decisions: ${listText(fields.decisions)}`,
@@ -212,7 +220,7 @@ function reportLines(report, at, { listNotes = false, max = Infinity, titleRoom 
     `Indexes: ${published.navigation ? `${at('index.md')} present` : 'no index file'}; notes: ${published.notes.length}${cutText(published.notesCut)}`,
     ...decisionLines(published, at, max, titleRoom),
     ...(listNotes ? noteLines(published, at) : []),
-    ...checkpointLines(published.checkpoint, at),
+    ...checkpointLines(published.checkpoint, at, report.git),
     ...controlLines(report.claims, at),
     ...gitLines(report.git, at, report.address),
     ...taskLines(published, at, listNotes),

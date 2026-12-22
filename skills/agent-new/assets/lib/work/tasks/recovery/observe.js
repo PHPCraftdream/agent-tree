@@ -41,15 +41,18 @@ function dirtyCount(directory, extra = []) {
   }
   return count;
 }
+const numberOf = (text) => (text === null ? null : Number(text));
+// `outsideSince` (the checkpoint only): later commits that changed files outside the agents root.
 function documentFacts(root, path) {
   const last = trimmed(root, ['log', '-1', '--format=%H %h %cI', '--', path]);
   const [full, short, at] = last === null ? [] : last.split(' ');
-  const since = last === null ? null : trimmed(root, ['rev-list', '--count', `${full}..HEAD`]);
+  const since = (...scope) => (last === null ? null : numberOf(trimmed(root, ['rev-list', '--count', `${full}..HEAD`, ...scope])));
   return {
     path,
     committed: last === null ? null : { commit: short, at },
     modified: (dirtyCount(root, ['--', path]) ?? 0) > 0,
-    commitsSince: since === null ? null : Number(since),
+    commitsSince: since(),
+    ...(path.endsWith('/checkpoint.md') ? { outsideSince: since('--', ':(top)', ':(exclude).') } : {}),
   };
 }
 
