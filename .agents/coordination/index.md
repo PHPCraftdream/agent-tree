@@ -3,6 +3,7 @@
 - [control-by-epoch-and-token](decisions/control-by-epoch-and-token.md) — decision
 - [files-are-the-memory](decisions/files-are-the-memory.md) — decision
 - [format-7-rollback](decisions/format-7-rollback.md) — decision
+- [mcp-owner-is-explicit](decisions/mcp-owner-is-explicit.md) — decision
 - [refusal-before-work](decisions/refusal-before-work.md) — decision
 - [notes/area-requests.md](notes/area-requests.md) (legacy)
 - [notes/lessons.md](notes/lessons.md) (legacy)
