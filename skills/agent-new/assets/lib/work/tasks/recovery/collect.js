@@ -1,7 +1,7 @@
 // Published recovery facts (§13): read-only, no private state, so a clean clone works.
 // Symlinks are never followed; a damaged document is reported by its error code.
 import { closeSync, constants, fstatSync, openSync, readdirSync, readSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { parseMarkdownDocument } from '../../../../markdown/index.js';
 import { statEntry } from '../../../../markdown/snapshot-fs.js';
 import { readTextFile } from '../../../coordination/meta/knowledge-write/publication.js';
@@ -16,25 +16,93 @@ export function clipTitle(title, max) {
   return title.length <= max ? title : `${title.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '')}…`;
 }
 
-// The first "# " heading of the body, outside code fences. Data, not text to obey: invisible
-// and control characters are dropped and the length is bounded.
-export function titleOf(head, truncated = false) {
+const FENCE = /^\s*(```|~~~)/;
+const H1 = /^#[ \t]+([^]*)$/;
+const clean = (text) => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim();
+const headingText = (raw) => clean(raw).replace(/(^| )#+$/, '').trim();
+
+// Case, punctuation and spacing aside, does the text only repeat the file name (date stamp optional)?
+const letters = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+function repeats(text, name) {
+  const said = letters(text);
+  return said !== '' && [name, name.replace(/^\d{4}-\d{2}-\d{2}-\d{4}-/, '')].some((own) => letters(own) === said);
+}
+
+// [line, next line] outside code fences, comments and managed records.
+function* visibleLines(lines) {
+  let fenced = false;
+  let until = null;
+  for (let i = 0; i < lines.length; i += 1) {
+    let line = lines[i];
+    if (until !== null) {
+      const end = line.indexOf(until);
+      if (end < 0) continue;
+      line = line.slice(end + until.length);
+      until = null;
+    }
+    if (FENCE.test(line)) fenced = !fenced;
+    if (fenced || FENCE.test(line)) continue;
+    const record = line.match(/^<!-- (agent-tree-[a-z-]+):start -->\s*$/);
+    if (record) {
+      until = `<!-- ${record[1]}:end -->`;
+      continue;
+    }
+    line = line.replace(/<!--[\s\S]*?-->/g, '');
+    const open = line.indexOf('<!--');
+    if (open >= 0) {
+      until = '-->';
+      line = line.slice(0, open);
+    }
+    yield [line, lines[i + 1] ?? ''];
+  }
+}
+
+// Not a heading, a rule or indented code.
+const isProse = (line, next) => !/^( {4}|\t)/.test(line)
+  && !/^ {0,3}#{1,6}([ \t]|$)/.test(line)
+  && !/^ {0,3}([-=*_])([ \t]*\1)*[ \t]*$/.test(line)
+  && !/^ {0,3}(=+|-+)[ \t]*$/.test(next);
+
+// The first line that says more than the file name; `headings` lets a "# " heading be that line.
+function firstLine(lines, name, headings) {
+  for (const [line, next] of visibleLines(lines)) {
+    const heading = headings ? line.match(H1) : null;
+    if (!heading && !isProse(line, next)) continue;
+    const text = heading ? headingText(heading[1]) : clean(line);
+    if (/[\p{L}\p{N}]/u.test(text) && !repeats(text, name)) return clipTitle(text, TITLE_LIMITS.chars);
+  }
+  return null;
+}
+
+function withoutFrontMatter(lines) {
+  if (lines[0] !== '---' || !/^[\w-]+:/.test(lines[1] ?? '')) return lines;
+  const end = lines.indexOf('---', 1);
+  return end < 0 ? lines : lines.slice(end + 1);
+}
+
+// The first "# " heading of the body, outside code fences; when it only repeats `name`, the first
+// prose line after it. `topic` (a brief) needs no heading: its first telling line will do.
+// Data, not text to obey: invisible and control characters are dropped and the length is bounded.
+export function titleOf(head, truncated = false, name = '', topic = false) {
   let lines;
   try { lines = parseMarkdownDocument(head.replace(/^\uFEFF/, '')).body.split(/\r?\n/); } catch { return null; }
   if (truncated) lines.pop(); // possibly cut mid-line
+  lines = withoutFrontMatter(lines);
+  if (topic) return firstLine(lines, name, true);
   let fenced = false;
-  for (const line of lines) {
-    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-    const found = !fenced && line.match(/^#[ \t]+([^]*)$/);
+  for (const [index, line] of lines.entries()) {
+    if (FENCE.test(line)) fenced = !fenced;
+    const found = !fenced && line.match(H1);
     if (!found) continue;
-    const title = found[1].replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').replace(/(^| )#+ ?$/, '').trim();
-    return title ? clipTitle(title, TITLE_LIMITS.chars) : null;
+    const title = headingText(found[1]);
+    if (!title) return null;
+    return repeats(title, name) ? firstLine(lines.slice(index + 1), name, false) : clipTitle(title, TITLE_LIMITS.chars);
   }
   return null;
 }
 
 // The title of one plain file, reading a bounded head; null for a link or an unreadable file.
-export function readTitle(path) {
+export function readTitle(path, topic = false) {
   try {
     const before = collectDeps.statEntry(path);
     if (!before || before.isSymbolicLink() || !before.isFile()) return null;
@@ -43,7 +111,7 @@ export function readTitle(path) {
       if (!noFollowIdentityProven(before, fstatSync(fd), constants.O_NOFOLLOW !== undefined)) return null;
       const buffer = Buffer.alloc(TITLE_LIMITS.bytes);
       const length = readSync(fd, buffer, 0, buffer.length, 0);
-      return titleOf(buffer.toString('utf8', 0, length), before.size > length);
+      return titleOf(buffer.toString('utf8', 0, length), before.size > length, basename(path).replace(/\.md$/i, ''), topic);
     } finally {
       closeSync(fd);
     }
@@ -53,9 +121,9 @@ export function readTitle(path) {
 }
 
 // { [key]: { file: title } } for the files that have one, or {} when none does.
-function titlesOf(key, root, parts, files) {
+function titlesOf(key, root, parts, files, topic = false) {
   const found = files.slice(0, TITLE_LIMITS.files)
-    .map((file) => [file, readTitle(join(root, ...parts, ...file.split('/')))])
+    .map((file) => [file, readTitle(join(root, ...parts, ...file.split('/')), topic)])
     .filter(([, title]) => title !== null);
   return found.length ? { [key]: Object.fromEntries(found) } : {};
 }
@@ -160,12 +228,18 @@ export function collectPublished(root, address) {
   // `decisions` may name a child node; a profile without charter.md is ambiguous and left out too.
   const decisions = walkMarkdown(root, [...area, 'decisions'], { markers: ['charter.md', 'node.json', 'agent.ktav'], cellRoot: true });
   const notes = walkMarkdown(root, [...area, 'notes']);
+  const checkpoint = readDocument(root, [...area, 'checkpoint.md'], 'checkpoint');
+  const tasks = briefs.slice(0, RECOVERY_TASK_LIMIT).flatMap((brief) => {
+    const document = readDocument(root, [...area, 'tasks', brief], 'task');
+    return document === null ? [] : [{ brief, ...document }]; // closed since the listing
+  });
+  // Only a task that records neither a next step nor a goal is named by its own text.
+  const untitled = tasks.filter((task) => !task.error && !task.fields.next_step && !task.fields.goal)
+    .map((task) => task.brief);
   return {
-    checkpoint: readDocument(root, [...area, 'checkpoint.md'], 'checkpoint'),
-    tasks: briefs.slice(0, RECOVERY_TASK_LIMIT).flatMap((brief) => {
-      const document = readDocument(root, [...area, 'tasks', brief], 'task');
-      return document === null ? [] : [{ brief, ...document }]; // closed since the listing
-    }),
+    checkpoint,
+    tasks,
+    ...titlesOf('taskTopics', root, [...area, 'tasks'], untitled, true),
     tasksTotal: briefs.length,
     closedTotal: listMarkdown(root, [...area, 'tasks', 'done']).length,
     decisions: decisions.files,

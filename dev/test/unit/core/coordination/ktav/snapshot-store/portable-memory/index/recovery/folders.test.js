@@ -3,8 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, lstatSync, readdirSync, symlinkSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
-import {
+import { basename, dirname, join } from 'node:path';import {
   FOLDER_LIMITS, TITLE_LIMITS, collectDeps, collectPublished, readTitle, titleOf,
 } from '../../../../../../../../../../skills/agent-new/assets/lib/work/tasks/recovery/collect.js';
 import {
@@ -237,6 +236,73 @@ test('recovery show names each file with its title; json-v2 keeps paths only', (
   assert.ok(summaryText(value).includes('    decisions/why.md — Why retries stop'));
   assert.equal(summaryText(value, bare.length), bare, 'without spare room no title');
   assert.equal(summaryText(value, bare.length + 17), bare.replace('decisions/why.md', 'decisions/why.md — Why retries s…'));
+});
+
+// #115: a heading that repeats the file name says nothing; a task without fields has a topic.
+test('a heading that only repeats the file name gives way to the first prose line after it', () => {
+  const body = [
+    '# CI_host: independence!', '', '## Section', 'Setext', '===', '---', '```', 'code', '```', '~~~', 'more code', '~~~',
+    '    indented', '\tindented', '<!-- agent-tree-task:start -->', 'goal: hidden', '<!-- agent-tree-task:end -->',
+    '<!-- one line -->', '<!--', 'inside', '--> ', '|---|', 'ci host independence', '  Runs\u0007 failed\u202E here. <!-- tail',
+    'end -->', 'second',
+  ].join('\n');
+  assert.equal(titleOf(body, false, 'ci-host-independence'), 'Runs failed here.');
+  assert.equal(titleOf(body, false, 'other'), 'CI_host: independence!', 'a telling heading stays');
+  assert.equal(titleOf('# promote\n\n## only headings\n', false, 'promote'), null);
+  assert.equal(titleOf('# a b\ntext\n# cut', true, '2026-12-22-0100-a-b'), 'text');
+  const long = titleOf(`# n\n${'w'.repeat(300)}\n`, false, 'n');
+  assert.equal(long.length, TITLE_LIMITS.chars);
+  assert.equal(titleOf('---\nname: x\n# yaml comment\n---\n# n\nfact\n', false, 'n'), 'fact');
+  assert.equal(titleOf('---\nname: open\n', false, 'n'), null);
+  assert.equal(titleOf('---\n\nplain\n', false, 'n', true), 'plain', 'a rule is not front matter');
+  assert.equal(titleOf('## Goal\n# Fix the lock\n', false, 'n', true), 'Fix the lock');
+  assert.equal(titleOf('# n\n\nDo it.\n', false, 'n', true), 'Do it.');
+  assert.equal(titleOf('Do it.\n\n---\n\n# Rules\n', false, 'n', true), 'Do it.');
+  assert.equal(titleOf('## only\n', false, 'n', true), null);
+});
+
+test('a task without next step and goal is named by its topic in both outputs', (t) => {
+  const root = tmpRoot(t);
+  areaDir(root, 'coord');
+  const record = (fields) => `<!-- agent-tree-task:start -->\n${fields}\n<!-- agent-tree-task:end -->\n`;
+  const [bare, filled, half, mute, broken] = ['a-bare', 'b-filled', 'c-half', 'd-mute', 'e-broken']
+    .map((slug) => `2026-12-22-0100-${slug}.md`);
+  writeFile(root, `coord/tasks/${bare}`, `${record('status: planned')}# a bare\n\nRepair; the reader\n`);
+  writeFile(root, `coord/tasks/${filled}`, `${record('goal: ship\nnext_step: test')}Hidden words\n`);
+  writeFile(root, `coord/tasks/${half}`, `${record('goal: half')}Hidden words\n`);
+  writeFile(root, `coord/tasks/${mute}`, '## heading only\n');
+  writeFile(root, `coord/tasks/${broken}`, '<!-- agent-tree-task:start -->\n');
+  writeFile(root, 'coord/notes/promote.md', '# promote\n\nMoves the frozen engine.\n');
+
+  assert.deepEqual(collectPublished(root, 'coord').taskTopics, { [bare]: 'Repair; the reader' });
+  const value = report(root);
+  const lines = renderReport(value).join('\n').split('\n');
+  const at = '    <agents-root>/coord';
+  assert.ok(lines.includes(`${at}/tasks/${bare} [planned] — Repair; the reader`));
+  assert.ok(lines.includes(`${at}/tasks/${filled} [no status] next: test; goal: ship`));
+  assert.ok(lines.includes(`${at}/tasks/${half} [no status] next: none; goal: half`));
+  assert.ok(lines.includes(`${at}/tasks/${mute} [no status]`));
+  assert.ok(lines.includes(`${at}/notes/promote.md — Moves the frozen engine.`));
+  const projected = JSON.stringify(projectRecoveryResult('recovery show', value));
+  assert.ok(!projected.includes('Repair') && !projected.includes('frozen engine'));
+
+  const message = launch(t, root);
+  const list = lineOf(message, '- Open task briefs');
+  assert.ok(list.endsWith(`: tasks/${bare} — Repair, the reader; tasks/${filled}; tasks/${half}; tasks/${mute}; tasks/${broken}`), list);
+  assert.ok(message.split('\n').includes(`    tasks/${bare} [planned]`), 'the summary does not repeat the topic');
+  assert.ok(!message.includes('Hidden words'));
+  assert.match(message, /\n {2}notes\/promote\.md — Moves the frozen engine\.\n/);
+});
+
+test('brief paths come before topics in a full launch message', (t) => {
+  const root = tmpRoot(t);
+  const name = (i) => `2026-12-22-0100-t${String(i).padStart(2, '0')}.md`;
+  for (let i = 0; i < 40; i += 1) writeFile(root, `coord/tasks/${name(i)}`, `${'topic '.repeat(30)}\n`);
+  const message = launch(t, root);
+  assert.ok(message.length <= 6000, String(message.length));
+  const list = lineOf(message, '- Open task briefs');
+  assert.match(list, /\(\+more not listed\)$/);
+  assert.ok(!list.includes('— topic'), 'a clipped list takes no topics');
 });
 
 test('the launch message adds titles only from the room that paths leave', (t) => {

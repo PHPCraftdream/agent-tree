@@ -17,7 +17,10 @@ goal: Memory in files that survives lost sessions and a change of harness
 done: [
     plan portable-memory sections 1-15
     tree migrated to format 7
-    live runs on Claude Code and Codex and OpenCode and Rush
+    live runs on four harnesses
+    note titles and openable paths in recovery show
+    help for every command
+    area index kept current on task open and done
 ]
 decisions: [
     files-are-the-memory
@@ -26,6 +29,6 @@ decisions: [
     control-by-epoch-and-token
     mcp-owner-is-explicit
 ]
-verification: integrity check: 57 documents and 0 errors after the migration; CI run 51017543301: 8 of 8 jobs passed
-next_step: Show what each note is about in recovery show, then repeat the pilot question
+verification: CI run 51044453180 on PR 30: 8 of 8 jobs passed
+next_step: Show a telling line instead of a heading that repeats the file name (task 115)
 <!-- agent-tree-checkpoint:end -->
