@@ -15,6 +15,7 @@
 - [notes/reach-table.md](notes/reach-table.md) (legacy)
 - [notes/subtree.md](notes/subtree.md) (legacy)
 - [tree-format-migrations](notes/tree-format-migrations.md) — note
+- [tasks/2026-12-22-1407-stale-next-step.md](tasks/2026-12-22-1407-stale-next-step.md) (legacy)
 - [tasks/done/2026-12-09-0954-probe-edit-refs.md](tasks/done/2026-12-09-0954-probe-edit-refs.md) (legacy)
 - [tasks/done/2026-12-09-0959-format-version-migrate.md](tasks/done/2026-12-09-0959-format-version-migrate.md) (legacy)
 - [tasks/done/2026-12-09-1338-json-output.md](tasks/done/2026-12-09-1338-json-output.md) (legacy)
