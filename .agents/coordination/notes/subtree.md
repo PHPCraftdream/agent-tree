@@ -1,3 +1,22 @@
+```ktav agent-tree-metadata
+format: 1
+id: doc-2e7a053a-d638-42a4-804b-bd510c69e5cf
+key: subtree
+owner: owner
+kind: note
+links: []
+sources: [
+    skills/agent-new/assets/lib/views/subtree/command.js
+    skills/agent-new/assets/lib/views/subtree/scope.js
+    skills/agent-new/assets/lib/views/subtree/knowledge.js
+]
+superseded_by: null
+verified: {
+    at: 2026-12-22
+    revision: git-f7cdfe7e005bb3fe470ca1c9a20624728ceff827
+    by: owner
+}
+```
 # The subtree view
 
 Conclusions from the code (`lib/views/subtree/`: `command.js`, `scope.js`, `nodes.js`, `knowledge.js`, `render.js`).

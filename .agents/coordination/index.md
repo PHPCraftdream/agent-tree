@@ -13,7 +13,7 @@
 - [pitfalls](notes/pitfalls.md) — note
 - [prompt-journal](notes/prompt-journal.md) — note
 - [reach-table](notes/reach-table.md) — note
-- [notes/subtree.md](notes/subtree.md) (legacy)
+- [subtree](notes/subtree.md) — note
 - [tree-format-migrations](notes/tree-format-migrations.md) — note
 - [tasks/2026-12-22-1407-stale-next-step.md](tasks/2026-12-22-1407-stale-next-step.md) (legacy)
 - [tasks/done/2026-12-09-0954-probe-edit-refs.md](tasks/done/2026-12-09-0954-probe-edit-refs.md) (legacy)
