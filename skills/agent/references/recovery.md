@@ -1,6 +1,25 @@
 # Lock recovery — suspected-orphan sessions and cells
 
-When this applies: a call is refused as busy or `suspected-orphan` (exit 7), a `git-suspected-orphan` refusal appears, or a lock looks stuck.
+When this applies: a call is refused as busy or `suspected-orphan` (exit 7), a `git-suspected-orphan` refusal appears, a lock looks stuck, or a new leader takes over from a previous one.
+
+## Leader handoff and lost sessions
+
+The entry is the same plain CLI from Claude Code, Codex, OpenCode and Rush (OpenCode has no backend here: it leads through the CLI only). All commands are model-free and repeat nothing.
+
+```sh
+node "<ENGINE>" recovery show <address> --cwd "<PROJECT>"                  # read only
+node "<ENGINE>" recovery claim <address> [<brief>] --cwd "<PROJECT>"       # take control, prints a one-time token
+node "<ENGINE>" task update <address> <brief> --next-step "..." --claim <token> --cwd "<PROJECT>"
+node "<ENGINE>" recovery release <address> [<brief>] --claim <token> --cwd "<PROJECT>"
+```
+
+1. `show` first. While it reports executors `active` or `unknown`, or local state other than `available`, do not repeat a launch or external action whose outcome is unknown.
+2. `claim` without `<brief>` takes the area checkpoint. A held claim (exit 7, `claim_held`) moves only with `--take-over <epoch>`, after checking that the previous leader stopped. After that the former token confirms nothing.
+3. Once claimed, a target stays fenced: `task update` and `checkpoint save` need the current `--claim`, also after `release`.
+4. Before a planned handoff: `checkpoint save`, then `release`.
+5. A clean clone shows published memory only and says local state is unavailable. Saved text grants no permission.
+
+A claim guards against accidents in one working copy; it is not a security boundary and does not fence direct file edits, `knowledge save` or `task done`. Contract: `dev/docs/knowledge/recovery.md` in the engine repository.
 
 ## Session-level `suspected-orphan`
 

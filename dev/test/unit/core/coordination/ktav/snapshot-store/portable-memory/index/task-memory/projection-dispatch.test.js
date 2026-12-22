@@ -254,9 +254,9 @@ test('validateCommandFlags refuses unknown flags for task update and checkpoint 
 
 test('COMMAND_FLAGS lists the exact task update and checkpoint save flag tables', () => {
   assert.deepEqual(COMMAND_FLAGS.task.update,
-    ['goal', 'criteria', 'depends-on', 'status', 'next-step', 'links', 'attempt']);
+    ['goal', 'criteria', 'depends-on', 'status', 'next-step', 'links', 'attempt', 'claim']);
   assert.deepEqual(COMMAND_FLAGS.checkpoint.save,
-    ['area', 'goal', 'done', 'decisions', 'blockers', 'verification', 'next-step', 'links', 'attempt']);
+    ['area', 'goal', 'done', 'decisions', 'blockers', 'verification', 'next-step', 'links', 'attempt', 'claim']);
 });
 
 test('state.js exports the parse surface the dispatcher relies on', () => {

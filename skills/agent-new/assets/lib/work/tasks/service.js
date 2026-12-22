@@ -23,11 +23,12 @@ import {
   normalizeCheckpointRequest, normalizeTaskRequest,
 } from './record.js';
 import { recordCheckpointAttempt, recordTaskAttempt } from './private-state.js';
+import { assertAttemptOwnership } from './recovery/claim.js';
 
 export const taskMemoryDeps = {
   publishKnowledgeSave, readTextFile, parseMarkdownDocument, withMutexAt,
   withTaskMutex: withTaskMutexAt,
-  recordTaskAttempt, recordCheckpointAttempt, now: () => new Date().toISOString(),
+  recordTaskAttempt, recordCheckpointAttempt, assertAttemptOwnership, now: () => new Date().toISOString(),
 };
 
 const CONTEXT_KEYS = new Set(['owner', 'agent', 'worktree']);
@@ -195,15 +196,28 @@ function executeCheckpointLocked(root, trusted, normalized, area, options) {
   return wrapResult('checkpoint save', publication, privateResult.status);
 }
 
+// Under the address mutex: a claimed target accepts only its holder's token, and the
+// write is recorded under the claimed attempt.
+function fenced(root, trusted, target, normalized, explicitAttempt) {
+  const owned = taskMemoryDeps.assertAttemptOwnership(root, target, trusted, normalized.claim);
+  if (!owned.claimed) return normalized;
+  if (explicitAttempt && normalized.attempt !== owned.attempt) {
+    throw new TaskMemoryError('claim_mismatch', `the claim owns attempt ${owned.attempt}, not ${normalized.attempt}`);
+  }
+  return { ...normalized, attempt: owned.attempt };
+}
 export function publishTaskUpdate(agentsRoot, context, request, options = {}) {
   const trusted = normalizeTrustedContext(context);
   const normalized = normalizeTaskRequest(request);
-  assertTaskAuthority(trusted, normalized.address);
-  return taskMemoryDeps.withTaskMutex(agentsRoot, normalized.address, () => executeTaskLocked(agentsRoot, trusted, normalized, options));
+  const { address, brief } = normalized;
+  assertTaskAuthority(trusted, address);
+  return taskMemoryDeps.withTaskMutex(agentsRoot, address, () => executeTaskLocked(agentsRoot, trusted,
+    fenced(agentsRoot, trusted, { address, brief }, normalized, request.attempt !== undefined), options));
 }
 export function publishCheckpointSave(agentsRoot, context, request, options = {}) {
   const trusted = normalizeTrustedContext(context);
   const normalized = normalizeCheckpointRequest(request);
   const area = resolveCheckpointArea(trusted, normalized.area);
-  return taskMemoryDeps.withTaskMutex(agentsRoot, area, () => executeCheckpointLocked(agentsRoot, trusted, normalized, area, options));
+  return taskMemoryDeps.withTaskMutex(agentsRoot, area, () => executeCheckpointLocked(agentsRoot, trusted,
+    fenced(agentsRoot, trusted, { address: area, brief: null }, normalized, request.attempt !== undefined), area, options));
 }

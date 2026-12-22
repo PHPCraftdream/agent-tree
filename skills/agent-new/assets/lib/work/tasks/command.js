@@ -19,8 +19,8 @@ import { TaskMutexBusy, resolveTaskFile } from '../tasks.js';
 import { TaskMemoryError, normalizeTaskAddress } from './record.js';
 import { publishCheckpointSave, publishTaskUpdate } from './service.js';
 
-export const TASK_UPDATE_USAGE = 'Usage: task update <address> <brief-name-or-slug> [--goal <text>] [--criteria <list>] [--depends-on <list>] [--status <planned|in_progress|blocked|handoff|review>] [--next-step <text>] [--links <list>] [--attempt <id>]';
-export const CHECKPOINT_SAVE_USAGE = 'Usage: checkpoint save [--area <area>] [--goal <text>] [--done <list>] [--decisions <list>] [--blockers <list>] [--verification <text>] [--next-step <text>] [--links <list>] [--attempt <id>]';
+export const TASK_UPDATE_USAGE = 'Usage: task update <address> <brief-name-or-slug> [--goal <text>] [--criteria <list>] [--depends-on <list>] [--status <planned|in_progress|blocked|handoff|review>] [--next-step <text>] [--links <list>] [--attempt <id>] [--claim <token>]';
+export const CHECKPOINT_SAVE_USAGE = 'Usage: checkpoint save [--area <area>] [--goal <text>] [--done <list>] [--decisions <list>] [--blockers <list>] [--verification <text>] [--next-step <text>] [--links <list>] [--attempt <id>] [--claim <token>]';
 
 const RETRY_CODES = new Set(['stale_write', 'revision_conflict', 'publication_locked', 'mutex_busy']);
 const CORRECT_CODES = new Set([
@@ -70,7 +70,7 @@ function flagList(parsedArgs, name) {
 function setField(request, key, value) {
   if (value !== undefined) request[key] = value;
 }
-function assertSafeDirectoryChain(base, parts, what) {
+export function assertSafeDirectoryChain(base, parts, what) {
   let current = base;
   let entry = statEntry(current);
   for (const part of [null, ...parts]) {
@@ -84,7 +84,7 @@ function assertSafeDirectoryChain(base, parts, what) {
     }
   }
 }
-function resolveBriefSafely(address, reference, root) {
+export function resolveBriefSafely(address, reference, root) {
   assertSafeDirectoryChain(root, [...address.split('/'), 'tasks', 'done'], 'task brief directory');
   return resolveTaskFile(address, reference);
 }
@@ -97,6 +97,7 @@ function buildTaskRequest(parsedArgs, brief) {
   setField(request, 'next_step', flagText(parsedArgs, 'next-step'));
   setField(request, 'links', flagList(parsedArgs, 'links'));
   setField(request, 'attempt', flagText(parsedArgs, 'attempt'));
+  setField(request, 'claim', flagText(parsedArgs, 'claim'));
   return request;
 }
 function buildCheckpointRequest(parsedArgs) {
@@ -110,6 +111,7 @@ function buildCheckpointRequest(parsedArgs) {
   setField(request, 'next_step', flagText(parsedArgs, 'next-step'));
   setField(request, 'links', flagList(parsedArgs, 'links'));
   setField(request, 'attempt', flagText(parsedArgs, 'attempt'));
+  setField(request, 'claim', flagText(parsedArgs, 'claim'));
   return request;
 }
 function formatError(error) {

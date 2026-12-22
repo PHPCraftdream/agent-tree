@@ -247,11 +247,13 @@ export const COMMAND_FLAGS = {
     open: ['slug', 'task-var', 'track'],
     resolve: [],
     done: ['confirm'],
-    update: ['goal', 'criteria', 'depends-on', 'status', 'next-step', 'links', 'attempt'],
+    update: ['goal', 'criteria', 'depends-on', 'status', 'next-step', 'links', 'attempt', 'claim'],
   },
   checkpoint: {
-    save: ['area', 'goal', 'done', 'decisions', 'blockers', 'verification', 'next-step', 'links', 'attempt'],
+    save: ['area', 'goal', 'done', 'decisions', 'blockers', 'verification', 'next-step', 'links', 'attempt', 'claim'],
   },
+  // §13: `show` reads; `claim` and `release` move attempt ownership (lib/work/tasks/recovery/).
+  recovery: { show: [], claim: ['attempt', 'take-over'], release: ['claim'] },
   // A flat list on purpose: `runs <address>` must still reach a ledger of an address with no
   // passport (a failed birth), which a nested subcommand table would refuse. `--timeout` belongs to
   // `runs wait` only and is refused elsewhere by the dispatcher.

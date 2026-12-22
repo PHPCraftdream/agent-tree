@@ -29,9 +29,12 @@ dispatch wires the commands in
 ## Commands and flags (exact)
 
 ```
-task update <address> <brief-name-or-slug> [--goal <text>] [--criteria <list>] [--depends-on <list>] [--status <planned|in_progress|blocked|handoff|review>] [--next-step <text>] [--links <list>] [--attempt <id>]
-checkpoint save [--area <area>] [--goal <text>] [--done <list>] [--decisions <list>] [--blockers <list>] [--verification <text>] [--next-step <text>] [--links <list>] [--attempt <id>]
+task update <address> <brief-name-or-slug> [--goal <text>] [--criteria <list>] [--depends-on <list>] [--status <planned|in_progress|blocked|handoff|review>] [--next-step <text>] [--links <list>] [--attempt <id>] [--claim <token>]
+checkpoint save [--area <area>] [--goal <text>] [--done <list>] [--decisions <list>] [--blockers <list>] [--verification <text>] [--next-step <text>] [--links <list>] [--attempt <id>] [--claim <token>]
 ```
+
+`--claim` is required once a target has been claimed for recovery; see
+[recovery.md](recovery.md).
 
 Flags are validated against `COMMAND_FLAGS` in
 `skills/agent-new/assets/lib/foundation/state/args.js` (`task.update`,
@@ -122,9 +125,11 @@ the resolved document itself.
 
 - Executor, worktree, attempt and observed timestamp are recorded in the
   ignored service file `.agents/_meta/<address>/task-memory.json` (version 1,
-  `tasks`/`checkpoints` sections with per-attempt maps). This file is never
-  published, never read for authority or recovery, and a clean clone lacks it:
-  the published assignment and checkpoint restore fine without it.
+  `tasks`/`checkpoints` sections with per-attempt maps, plus the optional
+  `claims` of [recovery.md](recovery.md)). This file is never published and a
+  clean clone lacks it: the published assignment and checkpoint restore fine
+  without it. It grants no authority: `recovery` reads it to report attempts,
+  and its claims only narrow who may write.
 - Repeating the same request with the same attempt and unchanged public
   document is an exact no-op — document and private bytes unchanged. A new
   `--attempt` records a new private attempt without creating a second task or

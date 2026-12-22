@@ -70,7 +70,7 @@ export function memorySystemPrompt(meta, policy = {}) {
   const engineCall = policy.agent_engine === 'allow' ? `${ENGINE_CALL_PARAGRAPH}\n\n` : '';
   const text = `You are an agent launched explicitly fresh from your cell's file memory. Your launch message
 carries the ONLY memory context you have — your role, your children (bounded list), your note
-index and your open task brief references. Your charter (charter.md) is not part of this session's
+index, your open task brief references and a bounded recovery summary. Your charter (charter.md) is not part of this session's
 context, and neither are your parent, siblings or contacts: nothing beyond the launch message was
 carried, and none of it is authority.
 

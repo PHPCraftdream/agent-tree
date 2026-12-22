@@ -15,6 +15,7 @@ import {
   safeAddress, SESSION_OK, RUN, OP, projectResult, machineResult, callerAnswer,
 } from './result-projections.js';
 import { projectTaskMemoryResult } from '../../work/tasks/projection.js';
+import { projectRecoveryResult } from '../../work/tasks/recovery/projection.js';
 
 // ---------------------------------------------------------------------------
 // One command metadata table. Every behavior below (subcommand normalization,
@@ -34,6 +35,7 @@ const SUBCOMMANDS = {
   specialist: { verbs: ['search'], addressOperand: null },
   task: { verbs: ['list', 'open', 'resolve', 'done', 'update'], addressOperand: 1 },
   checkpoint: { verbs: ['save'], addressOperand: null },
+  recovery: { verbs: ['show', 'claim', 'release'], addressOperand: 1 },
   config: { verbs: ['get', 'set'], addressOperand: null },
   contacts: { verbs: ['add', 'remove', 'list'], addressOperand: 1 },
   locks: { verbs: ['list', 'release', 'clear-git-orphan'], addressOperand: 1 },
@@ -307,7 +309,7 @@ export function dispatchOutputFormat({
     const hasResponse = responded(events);
     const started = events.some((e) => e.type === 'backend_started');
     const data = lifecycleResult(command, parsedArgs, result) ?? projectResult(command, result, parsedArgs)
-      ?? projectTaskMemoryResult(command, result);
+      ?? projectTaskMemoryResult(command, result) ?? projectRecoveryResult(command, result);
     const runId = detached && RUN.test(data?.run_id ?? '') ? { run_id: data.run_id } : {};
     realLog(JSON.stringify({
       schema: 2,

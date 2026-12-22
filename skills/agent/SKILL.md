@@ -100,10 +100,13 @@ Names are exact; do not invent flags. Optional operands are in square brackets.
 | `contacts remove <address> --name <alias>` | Remove an alias. Owner only. |
 | `task list [address] [--json]` | Inspect open and closed briefs. |
 | `task resolve <address> <slug-or-name>` | Resolve one open brief unambiguously. |
-| `task update <address> <brief-name-or-slug> [--goal <text>] [--criteria <list>] [--depends-on <list>] [--status <planned\|in_progress\|blocked\|handoff\|review>] [--next-step <text>] [--links <list>] [--attempt <id>]` | Model-free: extend an existing OPEN task brief with the stable assignment fields (goal, criteria, dependency task doc IDs, status, next step, knowledge links) stored in a managed Ktav body region plus a deterministic stable task ID/metadata (legacy briefs adopted in place, author text preserved); repeated identical call is an exact no-op, new `--attempt` records only private executor/worktree/attempt state under ignored `_meta/<address>/task-memory.json`; `--links` updates metadata links; never creates, moves or closes a brief (see `dev/docs/knowledge/task-memory.md`). A slug, filename or `tasks/<name>` reference is resolved to the existing brief filename before validation; an agent may name its own node or a descendant, the owner any node; metadata owner is the trusted caller (never the target address) and a deterministic-id collision refuses `id_conflict`. |
-| `checkpoint save [--area <area>] [--goal <text>] [--done <list>] [--decisions <list>] [--blockers <list>] [--verification <text>] [--next-step <text>] [--links <list>] [--attempt <id>]` | Model-free: save the agent-formulated checkpoint (goal, done, decisions, blockers, verification, next step, knowledge links) into `<area>/checkpoint.md` metadata plus a managed Ktav body region, preserving author text; deterministic doc ID for legacy/absent files; navigation/index/Git policy through the unchanged knowledge publication service; executor/worktree/attempt kept only in ignored private `_meta/<area>/task-memory.json`; repeated identical call is an exact no-op; no stdin. A specialist defaults to its own area (other areas refused); the owner must pass `--area`; trusted author context (owner, explicit agent, worktree) is validated in the shared service before access. See `dev/docs/knowledge/task-memory.md`. |
+| `task update <address> <brief-name-or-slug> [--goal <text>] [--criteria <list>] [--depends-on <list>] [--status <planned\|in_progress\|blocked\|handoff\|review>] [--next-step <text>] [--links <list>] [--attempt <id>] [--claim <token>]` | Model-free: extend an existing OPEN task brief with the stable assignment fields (goal, criteria, dependency task doc IDs, status, next step, knowledge links) stored in a managed Ktav body region plus a deterministic stable task ID/metadata (legacy briefs adopted in place, author text preserved); repeated identical call is an exact no-op, new `--attempt` records only private executor/worktree/attempt state under ignored `_meta/<address>/task-memory.json`; `--links` updates metadata links; never creates, moves or closes a brief (see `dev/docs/knowledge/task-memory.md`). A slug, filename or `tasks/<name>` reference is resolved to the existing brief filename before validation; an agent may name its own node or a descendant, the owner any node; metadata owner is the trusted caller (never the target address) and a deterministic-id collision refuses `id_conflict`. |
+| `recovery show <address>` | Model-free, read-only summary for a (new) leader: checkpoint goal, next step, decisions, blockers, last confirmation, open tasks, indexes, claims, attempts, Git and executor state of the node's subtree. Takes no control, launches nothing; a clean clone states that local state is unavailable. See [recovery.md](references/recovery.md). |
+| `recovery claim <address> [<brief>] [--attempt <id>] [--take-over <epoch>]` | Take control of one open task brief, or of the area checkpoint without `<brief>`. Prints a one-time claim token (text output only). A held claim moves only with `--take-over` naming the observed epoch (exit 7 otherwise). |
+| `recovery release <address> [<brief>] --claim <token>` | Hand control back. The target stays fenced: the next writer claims it. |
+| `checkpoint save [--area <area>] [--goal <text>] [--done <list>] [--decisions <list>] [--blockers <list>] [--verification <text>] [--next-step <text>] [--links <list>] [--attempt <id>] [--claim <token>]` | Model-free: save the agent-formulated checkpoint (goal, done, decisions, blockers, verification, next step, knowledge links) into `<area>/checkpoint.md` metadata plus a managed Ktav body region, preserving author text; deterministic doc ID for legacy/absent files; navigation/index/Git policy through the unchanged knowledge publication service; executor/worktree/attempt kept only in ignored private `_meta/<area>/task-memory.json`; repeated identical call is an exact no-op; no stdin. A specialist defaults to its own area (other areas refused); the owner must pass `--area`; trusted author context (owner, explicit agent, worktree) is validated in the shared service before access. See `dev/docs/knowledge/task-memory.md`. |
 | `session list [address] [--json]` | Inspect session names, backend and state. |
-| `session new <address> <name> [--from <session>] [--memory] [--title "..."] [--backend <name>] [--backend-opt key=value]` | Make a named session; may invoke the backend. `--memory` starts a fresh session from the cell's file memory (role, child map, note index, task references) with no resumed or forked conversation; see [sessions-and-compact.md](references/sessions-and-compact.md). |
+| `session new <address> <name> [--from <session>] [--memory] [--title "..."] [--backend <name>] [--backend-opt key=value]` | Make a named session; may invoke the backend. `--memory` starts a fresh session from the cell's file memory (role, child map, note index, task references, bounded recovery summary) with no resumed or forked conversation; see [sessions-and-compact.md](references/sessions-and-compact.md). |
 | `session close <address> <name>` | Close a session while preserving history. |
 | `compact <address> [--session <name>] [--backend-opt key=value]` | Condense the charter and create a fresh backend session; normally two calls. |
 | `retire <address>` | Make a node unwakeable; retain memory and history. |
@@ -164,7 +167,8 @@ node outside its reach (the message names the rule). The owner is never restrict
   `task open`, `task done`, `task resolve`, `task list`, `retire`. `task done` on its
   own brief stays refused: the delegator verifies the work and closes the brief.
 - Its own node or a descendant: `session new`, `session close`, `session list`,
-  `compact`, `task update`.
+  `compact`, `task update`, `recovery show`, `recovery claim`, `recovery release` (an
+  area checkpoint is claimed only by the area itself or the owner).
 - Its own node only: `up`, `request-limit`, and `area list` (no address: its own requests
   and its direct children's). An agent forwards its own message to its parent and asks
   for its own limits.
@@ -242,6 +246,14 @@ project repository, limited to the agent's own folder (`config set --cell-commit
 - Recovery reads the published Markdown and manifests without an original
   TaskList; clean clones lack the private `_meta` state. Retries are
   idempotent. See `dev/docs/knowledge/task-memory.md`.
+
+### Taking over from a previous leader
+
+Run `recovery show <address>` first. Do not repeat a launch or external action
+whose outcome is unknown. Then `recovery claim`, write with `--claim`, and
+before handing over `checkpoint save` and `recovery release`. The same CLI
+serves Claude Code, Codex, OpenCode and Rush; see
+[recovery.md](references/recovery.md).
 
 New briefs can render `{{variables}}` from `.agents/<address>/preamble.md`, falling
 back to `.agents/_meta/preamble.md`. Pass repeatable `--task-var key=value` only

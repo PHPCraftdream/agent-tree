@@ -35,8 +35,8 @@ const MARKERS = Object.freeze([TASK_START, TASK_END, CHECKPOINT_START, CHECKPOIN
 const TASK_KEYS = Object.freeze(['goal', 'criteria', 'depends_on', 'status', 'next_step']);
 const CHECKPOINT_KEYS = Object.freeze(['goal', 'done', 'decisions', 'blockers', 'verification', 'next_step']);
 const LIST_FIELDS = new Set(['criteria', 'done', 'decisions', 'blockers']);
-const TASK_REQUEST_KEYS = new Set(['address', 'brief', 'goal', 'criteria', 'depends_on', 'status', 'next_step', 'links', 'attempt']);
-const CHECKPOINT_REQUEST_KEYS = new Set(['area', 'goal', 'done', 'decisions', 'blockers', 'verification', 'next_step', 'links', 'attempt']);
+const TASK_REQUEST_KEYS = new Set(['address', 'brief', 'goal', 'criteria', 'depends_on', 'status', 'next_step', 'links', 'attempt', 'claim']);
+const CHECKPOINT_REQUEST_KEYS = new Set(['area', 'goal', 'done', 'decisions', 'blockers', 'verification', 'next_step', 'links', 'attempt', 'claim']);
 
 const TEXT_SCHEMA = { type: 'string', minLength: 1, maxLength: TEXT_LIMIT };
 const ITEM_SCHEMA = { type: 'string', minLength: 1, maxLength: ITEM_LIMIT };
@@ -109,12 +109,18 @@ function normalizeIdList(value, name) {
   }
   return out;
 }
-function normalizeAttempt(value) {
+export function normalizeAttempt(value) {
   if (value === undefined) return 'main';
   if (typeof value !== 'string' || !ATTEMPT_PATTERN.test(value.trim())) {
     fail('invalid_request', 'request.attempt must be a lowercase identifier (letters, digits, ".", "_", "-")');
   }
   return value.trim();
+}
+// Present only when given; ownership itself is judged by recovery/claim.js.
+function claimPart(request) {
+  if (!hasOwn(request, 'claim')) return {};
+  if (typeof request.claim !== 'string' || request.claim === '') fail('invalid_request', 'request.claim must be a claim token');
+  return { claim: request.claim };
 }
 function normalizeField(key, value) {
   if (key === 'status') {
@@ -154,7 +160,7 @@ export function normalizeTaskRequest(request) {
   const links = hasOwn(request, 'links') ? normalizeIdList(request.links, 'links') : undefined;
   const attempt = normalizeAttempt(request.attempt);
   if (Object.keys(fields).length === 0 && links === undefined) fail('invalid_request', 'task update requires at least one field or links');
-  return { address, brief: request.brief, key, fields, links, attempt };
+  return { address, brief: request.brief, key, fields, links, attempt, ...claimPart(request) };
 }
 
 export function normalizeCheckpointRequest(request) {
@@ -169,7 +175,7 @@ export function normalizeCheckpointRequest(request) {
   const links = hasOwn(request, 'links') ? normalizeIdList(request.links, 'links') : undefined;
   const attempt = normalizeAttempt(request.attempt);
   if (Object.keys(fields).length === 0 && links === undefined) fail('invalid_request', 'checkpoint save requires at least one field or links');
-  return { area, fields, links, attempt };
+  return { area, fields, links, attempt, ...claimPart(request) };
 }
 
 export function deterministicDocId(namespace, ...parts) {

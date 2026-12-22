@@ -150,6 +150,9 @@ export function reachOf(commandName, subName, parsedArgs) {
       }
       return ['open', 'done', 'resolve', 'list'].includes(subName)
         ? { verb: `task ${subName}`, address: at[1] ?? null, mode: 'strict', required: subName === 'list' } : null;
+    case 'recovery':
+      return ['show', 'claim', 'release'].includes(subName)
+        ? { verb: `recovery ${subName}`, address: at[1] ?? null, mode: 'own', required: true } : null;
     case 'session':
       return ['new', 'close', 'list'].includes(subName)
         ? { verb: `session ${subName}`, address: at[1] ?? null, mode: 'own', required: subName === 'list' } : null;
