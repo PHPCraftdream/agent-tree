@@ -5,9 +5,17 @@ key: locks-and-stamp-rules
 owner: owner
 kind: note
 links: []
-sources: []
+sources: [
+    skills/agent-new/assets/lib/coordination/locks-core/process.js
+    skills/agent-new/assets/lib/coordination/format.js
+    skills/agent-new/assets/lib/views/locks-display/core.js
+]
 superseded_by: null
-verified: null
+verified: {
+    at: 2026-12-22
+    revision: git-f7cdfe7e005bb3fe470ca1c9a20624728ceff827
+    by: owner
+}
 ```
 # Lock and stamp rules I rely on
 
@@ -30,11 +38,13 @@ Conclusions. Paths relative to the project root under `skills/agent-new/assets/l
 ## Format stamp
 
 - Stamp writes happen under `_meta/locks/_config.mutex` (`withConfigMutex`) and re-read the format first.
-- First birth: `stampFirstBirth()` is called from `lib/lifecycle/birth/impl.js` only when the tree had no nodes before the birth. It writes `ENGINE_FORMAT_VERSION` only if the re-read value is 0.
+- First birth: `stampFirstBirth()` is called from `lib/lifecycle/birth/impl.js` only when the tree had no nodes before the birth. If the re-read format is 0, it writes the whole format 7 layout through `applySettingsMigration()`: `config.ktav` and the fence in `_meta/config.json`.
 - A failed stamp is non-fatal: the birth stays done, one stderr line tells the operator to run `migrate`, and the tree stays at 0.
 - A birth into a tree that already has nodes never stamps, even a tree at format 0.
 - An empty project (no config, no passport) stamps nothing and prints nothing from the gate.
-- `format_version` is written with `writeConfig`; `readRawConfig()` returns the raw file (no defaults merged), so a missing field is still format 0.
+- `readTreeFormat()` reads `config.ktav` first, then `readRawConfig()`: the raw `_meta/config.json` with no defaults merged, so a missing field is still format 0. A format 7 fence without `config.ktav` is refused, never read as defaults.
+- Steps up to format 6 stamp with `writeLegacyConfig()`; the format 7 step writes its own files (`stamp: false`).
+- `config set` on an empty tree writes the format 7 layout at once; the first birth then has nothing to stamp.
 
 ## Not verified
 
