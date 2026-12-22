@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { projectDir, AGENTS_ROOT, cellDir, META_ROOT, CONFIG_PATH, toGlobPath, writeJsonAtomic, sleepMs } from '../state.js';
 import { withCellMutex, withGitMutex } from '../../coordination/locks-core.js';
-import { gitCell } from './runner.js';
+import { gitCell, GIT_NOT_STARTED } from './runner.js';
 import { refuseIfCellGitOrphanSuspected, haltIfKillUnconfirmed, GitTreeKillUnconfirmedError } from './orphan.js';
 import { isKtavTreeLayout, readTreeConfigSettings } from '../../../settings/store.js';
 
@@ -247,7 +247,7 @@ function projectRepoProblem(address) {
   if (!existsSync(join(repositoryDeps.projectDir, '.git'))) return 'the project folder is not a git repository';
   const top = repositoryDeps.gitCell(address, ['rev-parse', '--show-toplevel']);
   haltIfKillUnconfirmed(address, top, 'rev-parse --show-toplevel');
-  if (top.status !== 0) return `git could not resolve the project repository from "${address}" (${errText(top)})`;
+  if (top.status !== 0) return top.error?.code === 'EGITNOTSTARTED' ? top.error.message : `git could not resolve the project repository from "${address}" (${errText(top)})`;
   const found = (top.stdout || '').trim();
   if (!samePath(found, repositoryDeps.projectDir) && !samePath(found, realProjectDir())) {
     return `git finds the repository ${found} from "${address}", not the project folder`;
@@ -294,7 +294,7 @@ function skipReason(address) {
     return { key: `legacy:${address}`, message: `"${address}" still has its own .git (the layout before the shared git): the engine does not commit to it. Run "migrate" to move that history aside and make the cell a plain folder.` };
   }
   const repo = projectRepoProblem(address);
-  if (repo) return { key: 'no-repo', message: `${repo}: cell commits are skipped and files stay uncommitted for the owner. The engine never creates a repository in your project.` };
+  if (repo) return { key: 'no-repo', message: `${repo}: cell commits are skipped and files stay uncommitted for the owner. The engine never creates a repository in your project.`, notStarted: repo.startsWith(GIT_NOT_STARTED) };
   const state = repoStateProblem(address);
   if (state) return { key: state.key, message: `${state.message}: the engine commit for "${address}" is skipped and the index is left alone; the next turn commits again once this is resolved.` };
   return null;
@@ -335,7 +335,7 @@ export function taskCommitGuards(address) {
   const reason = skipReason(address);
   if (reason) {
     noteOnce(reason.key, `[agent-tree] ${reason.message}`);
-    return { result: 'skipped', reason: reason.message };
+    return { result: 'skipped', reason: reason.message, ...(reason.notStarted && { notStarted: true }) };
   }
   const head = repositoryDeps.gitCell(address, ['symbolic-ref', '-q', 'HEAD']);
   haltIfKillUnconfirmed(address, head, 'symbolic-ref HEAD');
@@ -472,7 +472,7 @@ export function commitCell(address, message, { cellMutexHeld = false } = {}) {
     try {
       refuseIfCellGitOrphanSuspected(address);
       ensureCellGitignore(address);
-      repositoryDeps.withGitMutex(() => commitShared(address, message));
+      return repositoryDeps.withGitMutex(() => commitShared(address, message));
     } catch (e) {
       if (!(e instanceof GitTreeKillUnconfirmedError)) throw e;
       console.error(`[agent-tree] ${e.message}`);

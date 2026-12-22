@@ -2,26 +2,32 @@
 // the `session new --memory` message, never into another node's cell or through a link.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lstatSync, readdirSync, symlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, lstatSync, readdirSync, symlinkSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import {
   FOLDER_LIMITS, collectDeps, collectPublished,
 } from '../../../../../../../../../../skills/agent-new/assets/lib/work/tasks/recovery/collect.js';
 import {
   buildRecoveryReport, renderReport, reportDeps, summaryText,
 } from '../../../../../../../../../../skills/agent-new/assets/lib/work/tasks/recovery/report.js';
+import { projectRecoveryResult } from '../../../../../../../../../../skills/agent-new/assets/lib/work/tasks/recovery/projection.js';
+import { takeClaim } from '../../../../../../../../../../skills/agent-new/assets/lib/work/tasks/recovery/claim.js';
+import { recordTaskAttempt } from '../../../../../../../../../../skills/agent-new/assets/lib/work/tasks/recovery/private-state.js';
 import { memoryMessage, setMemoryDeps } from '../../../../../../../../../../skills/agent-new/assets/lib/lifecycle/session-lifecycle/memory.js';
 import { AGENTS_ROOT, EngineDie } from '../../../../../../../../../../skills/agent-new/assets/lib/foundation/state.js';
 import { areaDir, tmpRoot, writeFile } from '../../../../../../process/knowledge-publication/fixtures.js';
 
-const report = (root) => {
+const report = (root, projectDir = '/here') => {
   const saved = { ...reportDeps };
   Object.assign(reportDeps, {
     readMeta: () => ({}),
     observeExecutors: () => ({ status: 'idle', sessions: [], runs: [] }),
-    observeGit: () => ({ available: false, reason: 'not_a_git_repository' }),
+    observeGit: (project, agents, paths) => ({
+      available: true, branch: 'main', head: 'abc', dirty: 0,
+      documents: paths.map((path) => ({ path, committed: null, modified: false, commitsSince: null })),
+    }),
   });
-  try { return buildRecoveryReport(root, 'coord', { projectDir: '/here' }); }
+  try { return buildRecoveryReport(root, 'coord', { projectDir }); }
   finally { Object.assign(reportDeps, saved); }
 };
 // The indexed folders come from the engine's tree location, fixed at import: map it onto the test tree.
@@ -62,8 +68,9 @@ test('nested notes and decisions are named by relative path, in both outputs', (
 
   const value = report(root);
   const shown = renderReport(value).join('\n');
-  assert.match(shown, /decisions\/: api\/names\.md; why\.md; notes: 3\n/);
-  assert.match(shown, /\n {2}Notes: notes\/git\/deep\/more\.md; notes\/git\/shared\.md; notes\/z\.md\n/);
+  assert.match(shown, /notes: 3\n {2}Decision files: <agents-root>\/coord\/decisions\/api\/names\.md; <agents-root>\/coord\/decisions\/why\.md\n/);
+  assert.match(shown, /\n {2}Notes: <agents-root>\/coord\/notes\/git\/deep\/more\.md; [^\n]*<agents-root>\/coord\/notes\/z\.md\n/);
+  assert.match(shown, /<agents-root> in the paths below is the --agents-root directory/);
   assert.ok(!summaryText(value).includes('Notes:'), 'the launch message has its own note index');
 
   const notes = lineOf(launch(t, root), '- Notes');
@@ -94,13 +101,58 @@ test('depth, folder and list limits are stated, never silent', (t) => {
   assert.deepEqual([facts.notesCut, facts.decisionsCut], [true, true]);
 
   const shown = renderReport(report(root)).join('\n');
-  assert.match(shown, /\(\+more in subfolders not listed\); notes: 46 \(\+more in subfolders not listed\)\n/);
+  assert.match(shown, /notes: 46 \(\+more in subfolders not listed\)\n {2}Decision files: [^\n]*a\.md \(\+more in subfolders not listed\)\n/);
   assert.match(lineOf(shown, '  Notes:'), /\(\+6 more not listed\) \(\+more in subfolders not listed\)$/);
   assert.match(lineOf(launch(t, root), '- Notes'), /\(\+more[^)]*not listed\)$/);
 
   const short = tmpRoot(t);
   writeFile(short, `coord/notes/${deep}/deeper/hidden.md`, 'x\n');
   assert.equal(lineOf(launch(t, short), '- Notes').split(': ').pop(), 'none (+more in subfolders not listed)');
+});
+
+// Every "*.md" path of a text, resolved from `from`.
+function assertOpens(text, from, expected) {
+  const paths = [...new Set(text.match(/[\w./-]+\.md\b/g))];
+  assert.deepEqual(paths.filter((path) => !existsSync(join(from, path))), [], text);
+  for (const path of expected) assert.ok(paths.includes(path), `${path} in ${text}`);
+}
+
+test('every path of both outputs opens: from --cwd, and from the cell for the launch summary', (t) => {
+  const root = tree(t);
+  const brief = '2026-12-22-0100-alpha.md';
+  for (const file of ['checkpoint.md', 'index.md', `tasks/${brief}`, 'charter.md']) writeFile(root, `coord/${file}`, 'x\n');
+  recordTaskAttempt(root, 'coord', {
+    taskId: 'task', brief, attempt: 'main', executor: 'owner', worktree: '/here', changed: true, at: '2026-12-22T00:00:00.000Z',
+  });
+  takeClaim(root, { address: 'coord', brief, agent: null, worktree: '/here' });
+  const cell = ['checkpoint.md', 'index.md', `tasks/${brief}`, 'decisions/why.md', 'decisions/api/names.md'];
+
+  const project = dirname(root);
+  const value = report(root, project);
+  const prefix = `${basename(root)}/coord`;
+  assertOpens(renderReport(value).join('\n'), project, [...cell, 'notes/git/deep/more.md'].map((path) => `${prefix}/${path}`));
+  assertOpens(summaryText(value, 100000), join(root, 'coord'), cell);
+  const message = launch(t, root);
+  assert.match(message, /relative to your cell, the directory you were started in/);
+  assertOpens(message, join(root, 'coord'), [...cell, 'notes/git/deep/more.md']);
+
+  const base = { documents: basename(root), listings: prefix };
+  assert.deepEqual(projectRecoveryResult('recovery show', value).path_base, base);
+  const same = report(root, root);
+  assertOpens(renderReport(same).join('\n'), root, cell.map((path) => `coord/${path}`));
+  assert.deepEqual(projectRecoveryResult('recovery show', same).path_base, { documents: '.', listings: 'coord' });
+  const outside = report(root, join(root, 'coord'));
+  assert.deepEqual(projectRecoveryResult('recovery show', outside).path_base, { documents: null, listings: null });
+  assert.ok(!renderReport(outside).join('\n').includes(basename(root)), 'no directory outside --cwd is named');
+});
+
+test('the summary names whole decision paths and counts the rest', (t) => {
+  const root = tmpRoot(t);
+  for (let i = 0; i < 30; i += 1) writeFile(root, `coord/decisions/choice-${String(i).padStart(2, '0')}.md`, 'x\n');
+  const line = lineOf(summaryText(report(root)), '  Decision files:');
+  assert.ok(line.length <= 302, line);
+  assert.match(line, /^ {2}Decision files: (decisions\/choice-\d\d\.md; )*decisions\/choice-\d\d\.md \(\+\d+ more not listed\)$/);
+  assert.equal(lineOf(renderReport(report(root)).join('\n'), '  Decision files:').split('; ').length, 30);
 });
 
 test('a subfolder that is no longer a plain directory, or cannot be listed, refuses', (t) => {

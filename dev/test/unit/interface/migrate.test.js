@@ -231,6 +231,21 @@ test('cmdMigrate --portable: bare switch, rollback conflict, portable apply, unk
   }
 });
 
+test('a torn (unparseable) lock file is not live: format 5 migrates to the engine format and the file is left byte-identical', () => {
+  reset();
+  node('theta');
+  const tornPath = join(metaRoot, 'theta', 'locks', 'main.json');
+  writeFile(tornPath, '{"started_at": "2000-01-01T00:00');
+  const before = readFileSync(tornPath);
+  writeConfig({ format_version: 5, depth_max: 3 });
+  const result = migrate.applyMigration();
+  assert.equal(result.from, 5);
+  assert.equal(result.to, TOP);
+  assert.deepEqual(result.steps.map((step) => [step.from, step.to]), STEPS(5));
+  assert.equal(readFileSync(configPath, 'utf8').includes(`"format_version": ${TOP}`), true);
+  assert.deepEqual(readFileSync(tornPath), before, 'the torn lock file must be left byte-identical');
+});
+
 test('cmdMigrate --check reports child-name and path-name collisions and a newer tree', () => {
   const log = console.log;
   const err = console.error;

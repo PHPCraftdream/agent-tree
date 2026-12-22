@@ -23,3 +23,41 @@ artifacts.js  uncovered lines:  306-308 314-315
 promote.js  uncovered lines:  75 254-257 260-269 285-286
 
 Note: these are scripts with injectable runners; the existing unit tests live in dev/test/unit/tooling/.
+
+<!-- agent-tree-close:start d0a01cdfeff946353d599e564629aeaa332c2b501ecca20689adcd2a71228353 -->
+
+---
+
+## Report (2026-12-22 09:58)
+
+Coverage reached 100 percent and CI enforces it.
+
+## Executor claim
+
+~~~ktav
+checkpoint: doc-da5ba291-ecfc-8088-abe0-6faabe901e85
+revision: a03819da67007e25cb5e997f8f4c1406289e857a338d483eca2b9b795cd648e7
+goal: CI proves every change on Node 18.17-24 on Ubuntu and Windows
+done: [
+    coverage gate at 100 percent
+    one job first and then seven
+    second memory pilot
+]
+decisions: [
+    ci-first-job-then-matrix
+    memory-comparison-needs-hidden-fact
+]
+verification: CI run 51017543301: 8 of 8 jobs passed
+next_step: Repeat the pilot pair for tests with a prompt that does not mention AGENT_TREE_CALLER
+~~~
+
+## Acceptance
+
+~~~ktav
+by: owner
+verification: CI run 51013730428 on main passed all 8 jobs; the coverage step requires 100 percent of lines and functions on Node 22 and 24.
+ci: passed
+no_knowledge_update: The rule was already in the notes and docs; this only closes the brief.
+~~~
+
+<!-- agent-tree-close:end -->

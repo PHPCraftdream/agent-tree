@@ -21,7 +21,7 @@ delete process.env.AGENT_TREE_CALLER;
 const UP = '../../../../../../skills/agent-new/assets/';
 const { cmdMcp, MCP_USAGE, SERVER_INFO } = await import(`${UP}commands/mcp/server.js`);
 const { dispatch, dispatchCommand, defaultDispatchDeps } = await import(`${UP}commands/dispatch.js`);
-const { EngineDie } = await import(`${UP}lib/foundation/state.js`);
+const { EngineDie, resolveCaller } = await import(`${UP}lib/foundation/state.js`);
 const { parseMarkdownDocument } = await import(`${UP}markdown/index.js`);
 const { applyManagedRegion } = await import(`${UP}lib/work/tasks/record.js`);
 
@@ -31,7 +31,7 @@ function server(options = {}) {
   const input = new EventEmitter();
   const output = Object.assign(new EventEmitter(), { write(chunk) { written.push(String(chunk)); return true; } });
   const diagnostics = { write(chunk) { noted.push(String(chunk)); return true; } };
-  cmdMcp({ parsedArgs: { _: [] }, dispatch, input, output, diagnostics, ...options });
+  cmdMcp({ parsedArgs: { _: [], owner: true }, dispatch, input, output, diagnostics, ...options });
   const raw = (text) => {
     const before = written.length;
     input.emit('data', Buffer.from(text));
@@ -237,6 +237,63 @@ test('the caller comes from the process, on every call', (t) => {
   assert.equal(call('checkpoint_save', { area: 'coord', goal: 'g2' }).isError, true);
 });
 
+const AGENT_ARGS = { parsedArgs: { _: [] } };
+
+test('owner rights need --owner, and the flag never raises an agent', (t) => {
+  t.after(() => { delete process.env.AGENT_TREE_CALLER; });
+  const refusal = (parsedArgs, pattern) => assert.throws(() => server({ parsedArgs }),
+    (error) => error instanceof EngineDie && error.code === 1 && pattern.test(error.message));
+  refusal({ _: [] }, /AGENT_TREE_CALLER="<address>".*or add --owner/);
+  process.env.AGENT_TREE_CALLER = 'coord';
+  refusal({ _: [], owner: true }, /does not raise rights.*agent "coord".*identified by AGENT_TREE_CALLER/);
+  assert.throws(() => server({ parsedArgs: { _: [], owner: true }, caller: { agent: 'coord', via: 'cwd' } }),
+    /identified by its working directory/);
+});
+
+test('an agent server never changes identity, in particular never to the owner', (t) => {
+  const cwd = process.cwd();
+  const passports = ['coord/child', 'coord'].map((address) => join(project, '.agents', '_meta', ...address.split('/'), 'passport.json'));
+  const saved = passports.map((path) => readFileSync(path, 'utf8'));
+  let session;
+  t.after(() => {
+    process.chdir(cwd);
+    delete process.env.AGENT_TREE_CALLER;
+    passports.forEach((path, i) => writeFileSync(path, saved[i]));
+    session?.input.emit('end');
+  });
+  const save = () => session.call('checkpoint_save', { goal: 'pinned' });
+  const refusedSave = () => {
+    const before = portableFiles(project);
+    const result = save();
+    assert.equal(result.structuredContent.reason_code, 'invalid_caller', JSON.stringify(result));
+    assert.deepEqual(portableFiles(project), before);
+  };
+
+  // Identity from the working directory: the node leaves the tree under the server.
+  process.chdir(join(project, '.agents', 'coord', 'child'));
+  session = ready(AGENT_ARGS);
+  assert.equal(save().structuredContent.result.area, 'coord/child');
+  rmSync(passports[0]);
+  refusedSave();
+  assert.throws(() => resolveCaller(), /started as agent "coord\/child" and now resolves to agent "coord"/);
+  rmSync(passports[1]);
+  refusedSave();
+  assert.throws(() => resolveCaller(), /now resolves to the tree owner/);
+  session.input.emit('end');
+  assert.equal(resolveCaller().agent, null, 'the pin ends with the server');
+
+  // Identity from the environment.
+  process.chdir(cwd);
+  passports.forEach((path, i) => writeFileSync(path, saved[i]));
+  process.env.AGENT_TREE_CALLER = 'coord/child';
+  session = ready(AGENT_ARGS);
+  delete process.env.AGENT_TREE_CALLER;
+  refusedSave();
+  process.env.AGENT_TREE_CALLER = 'coord/child';
+  rmSync(passports[0]);
+  refusedSave();
+});
+
 test('only protocol messages reach stdout while the server runs', () => {
   const { input, output, written, noted, raw, send } = server({ maxBytes: 64 });
   output.write('stray output\n');
@@ -267,11 +324,11 @@ test('the dispatcher wires `mcp` and refuses operands, unknown flags and output 
   const caller = { agent: null, via: 'owner' };
   const parsedArgs = { _: [] };
   dispatchCommand('mcp', undefined, parsedArgs, { caller, deps: { cmdMcp: (options) => calls.push(options) } });
-  assert.deepEqual(calls, [{ parsedArgs, dispatch }]);
+  assert.deepEqual(calls, [{ parsedArgs, dispatch, caller }]);
   assert.equal(defaultDispatchDeps.cmdMcp, cmdMcp);
   assert.throws(() => dispatchCommand('mcp', undefined, { _: [], json: true }, { caller }),
     (error) => error instanceof EngineDie && /Unknown flag --json/.test(error.message));
-  for (const refused of [{ _: ['serve'] }, { _: [], 'output-format': 'json-v2' }]) {
+  for (const refused of [{ _: ['serve'] }, { _: [], 'output-format': 'json-v2' }, { _: [], owner: 'yes' }]) {
     assert.throws(() => cmdMcp({ parsedArgs: refused, dispatch, input: {}, output: {}, diagnostics: {} }),
       (error) => error instanceof EngineDie && error.message === MCP_USAGE);
   }

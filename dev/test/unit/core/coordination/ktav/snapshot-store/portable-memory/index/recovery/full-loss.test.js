@@ -87,12 +87,8 @@ const contents = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((ent
   ? contents(join(dir, entry.name)).map(([path, text]) => [`${entry.name}/${path}`, text])
   : [[entry.name, readFileSync(join(dir, entry.name), 'utf8')]])).sort();
 
-// Cell files that a recovery report or a launch message points to.
-function referenced(text) {
-  const decisions = /decisions\/: (.*?); notes: \d+/.exec(text)[1].split('; ').map((name) => `decisions/${name}`);
-  const checkpoint = /Checkpoint builder\/(checkpoint\.md):/.exec(text)[1];
-  return [...new Set([checkpoint, ...decisions, ...text.match(/(?:notes|tasks)\/[\w.-]+\.md/g)])];
-}
+// Every file a recovery report or a launch message points to, as written there.
+const referenced = (text) => [...new Set(text.match(/[\w./-]+\.md\b/g))];
 
 test('§15: with every native session and the index lost, another executor finishes the task from files', async (t) => {
   const { base, engine, project, git, run, calls } = fixture(t);
@@ -185,10 +181,11 @@ test('§15: with every native session and the index lost, another executor finis
     ok(run(['session', 'new', 'builder', 'heir', '--memory', '--backend', 'other']));
     launch = calls().at(-1);
     assert.deepEqual([launch.backend, launch.resume], ['other', null]);
-    for (const [label, text] of [['recovery show', shown], ['launch message', launch.message]]) {
+    // `recovery show` paths open from --cwd, those of the launch message from the cell.
+    for (const [label, text, from] of [['recovery show', shown, project], ['launch message', launch.message, cell]]) {
       assert.ok(text.includes(`next step: ${NEXT}`), `${label}: next step\n${text}`);
       assert.ok(!text.includes(REASON) && !text.includes(REJECTED), `${label} carries no document body`);
-      const found = referenced(text).map((path) => read(...path.split('/'))).join('\n');
+      const found = referenced(text).map((path) => readFileSync(join(from, path), 'utf8')).join('\n');
       assert.ok(found.includes(REASON), `${label}: reason of the decision`);
       assert.ok(found.includes(REJECTED), `${label}: rejected approach`);
       assert.match(text, /Executors: active/, label);
@@ -235,7 +232,8 @@ test('§15: with every native session and the index lost, another executor finis
       { as, input: 'x\n' }), 1, /forbidden/);
     refused(run(['checkpoint', 'save', '--area', 'keeper', '--goal', 'x'], { as }), 1, /forbidden/);
     refused(run(['recovery', 'claim', 'keeper'], { as }), 1, /outside your reach/);
-    refused(run(['task', 'done', 'builder', 'outbox-retry'], { as, input: REPORT }), 1, /outside your reach/);
+    refused(run(['task', 'done', 'builder', 'outbox-retry'], { as, input: REPORT }), 1, /may not name your own node/);
+    assert.match(ok(run(['task', 'list', 'builder'], { as })), /outbox-retry/);
     assert.deepEqual(contents(join(agents, 'keeper')), keeper);
   });
 

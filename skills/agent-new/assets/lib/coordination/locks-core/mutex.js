@@ -1,9 +1,14 @@
 import { mkdirSync, writeFileSync, readFileSync, unlinkSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { die, MutexTimeoutError, CELL_MUTEX_WAIT_MS, CELL_MUTEX_STALE_MS, META_ROOT, metaDir, sleepMs } from '../../foundation/state.js';
-import { newLockToken, tokenOwnerAlive, claimReclaimedPath, releaseTokenChecked, retryExclusiveCreate } from './process.js';
+import { newLockToken, tokenOwnerAlive, claimReclaimedPath, releaseTokenChecked, retryExclusiveCreate, refuseClosedDirectory } from './process.js';
 
-export const mutexDeps = { claimReclaimedPath, writeFileSync, unlinkSync };
+export const mutexDeps = { claimReclaimedPath, mkdirSync, writeFileSync, unlinkSync };
+
+function lockDirectory(path) {
+  try { mutexDeps.mkdirSync(dirname(path), { recursive: true }); }
+  catch (error) { refuseClosedDirectory(error, dirname(path)); }
+}
 // --- Lifecycle mutex (retire / session-new serialization) -------------------
 //
 // `.mutex`, NOT a pseudo-session `<name>.json` lock (same reasoning as the
@@ -55,15 +60,15 @@ export function lifecycleMutexDie(address, what) {
 // token }) for uniformity with sibling mutexes, and busy-refusing IMMEDIATELY
 // instead of waiting.
 export function acquireLifecycleMutex(address, what) {
-  mkdirSync(join(metaDir(address), 'locks'), { recursive: true });
   const p = lifecycleMutexPath(address);
+  lockDirectory(p);
   const token = newLockToken();
   const body = JSON.stringify({ started_at: new Date().toISOString(), what, pid: process.pid, token }) + '\n';
   try {
-    writeFileSync(p, body, { flag: 'wx' });
+    mutexDeps.writeFileSync(p, body, { flag: 'wx' });
     return token;
   } catch (e) {
-    if (e.code !== 'EEXIST') throw e;
+    if (e.code !== 'EEXIST') refuseClosedDirectory(e, dirname(p));
   }
   // Lost the create: same ambiguity rule as acquireLock — a loser can read
   // the file in the window between the winner's wx-create and its content
@@ -116,7 +121,7 @@ export function acquireLifecycleMutex(address, what) {
 export const MUTEX_TIMEOUT = Symbol('agent-tree-mutex-timeout');
 
 export function withMutexAt(mutexPath, label, fn, { failClosed = false, cheapToken = false } = {}) {
-  mkdirSync(dirname(mutexPath), { recursive: true });
+  lockDirectory(mutexPath);
   // cheapToken (round 16, P3): a caller that only READS under this mutex (the
   // journal-mutex readers: cost/tree/cost unresolved) doesn't need the
   // start-time fingerprint newLockToken() embeds — the token here is judged
@@ -181,7 +186,8 @@ export function withMutexAt(mutexPath, label, fn, { failClosed = false, cheapTok
         // after a same-directory probe succeeds; false means that retry lost
         // to EEXIST → ordinary contention below. A persistent refusal rethrows
         // the original error at once (no wait, no body, no reclaim).
-        if (retryExclusiveCreate(mutexDeps, mutexPath, body, e)) break;
+        try { if (retryExclusiveCreate(mutexDeps, mutexPath, body, e)) break; }
+        catch (refused) { refuseClosedDirectory(refused, dirname(mutexPath)); }
       }
     }
     let holder = null;

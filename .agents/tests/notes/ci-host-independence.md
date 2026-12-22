@@ -1,3 +1,14 @@
+```ktav agent-tree-metadata
+format: 1
+id: doc-d29574af-5da0-4e63-b269-dfcdf824effa
+key: ci-host-independence
+owner: owner
+kind: note
+links: []
+sources: []
+superseded_by: null
+verified: null
+```
 # ci-host-independence
 
 Conclusion: the first CI runs (Ubuntu and Windows, Node 18.17, 20, 22, 24, 100% line and function gate) failed only where a test assumed its host. Five fix rounds, no engine logic changed. Eight lessons are written in `dev/docs/knowledge/tests.md` under "Host independence"; `.github/CONTRIBUTING.md` (Pull requests) states the three author rules: no reliance on global git identity, time zone or CRLF line endings; platform branches through an injected `platform`; one URL per module.
@@ -20,7 +31,7 @@ Leftovers, closed in task #61:
 Open, listed not fixed:
 - A. Direct `rmSync` left on purpose: files (`p3-polish` pid file, `wake-session-lock` and `postcall` mutex files) and in-process temp roots in `lib-git.kill-confirmation.test.js` (no child exists); `compact-salvage-throw.test.js` removes a dialog directory after a synchronous `runEngine` (no child alive). Unit and e2e files: 85 `rmSync` calls; their children are synchronous `spawnSync` calls, not verified case by case.
 - B. Host-specific expectations, by design: `process-cleanup.test.js` (`process.platform === 'win32' ? [] : ['SIGKILL']`), `runtime.pin-lock.test.js` (`/proc` branch on Linux), `core/process/locks.test.js` (`'dead'` on Linux, `'unknown'` elsewhere), the Windows fake shims in `claude-orphan-verdict.test.js`, `claude-timeout-kill.test.js`, `helpers/fake-codex.js`, `helpers/fake-rush.js`. Each host runs its own branch; the other branch runs only on its own host.
-- C. Short `waitFor` caps of 5 s in `cost-1`, `cost-2`, `liveness-cost`, `settle-failure`, `runtime.locks` (ESRCH of a direct child). A direct child is reaped by Node's child-process handling, so the Linux late-reap case does not apply; not changed.
+- C. Short `waitFor` caps of 5 s in `cost-1`, `cost-2`, `liveness-cost`, `settle-failure`, `runtime.locks`; not changed. In `cost-1` and `runtime.locks` they wait for ESRCH of a direct child, which Node's child-process handling reaps, so the Linux late-reap case does not apply. In `cost-2` and `settle-failure` they wait for a backend call to start (`startCalls`), which a loaded host can delay; `cost-2` already uses 20 s for the first send.
 - D. Six lifecycle unit tests (`unit/lifecycle/birth`, `meta`, `session`, `tasks`, `wake/detach`, `wake/wake`) import engine modules with `?suffix` while the engine imports the same modules plainly: the mechanism 7 hazard. Changing them changes module-state sharing; needs an lcov check per file first.
 
 Not verified: CI results of these changes (not pushed); the sandboxed process-test runs were local, under `capc 10`, one file at a time (see the task report for the list).

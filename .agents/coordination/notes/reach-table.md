@@ -4,9 +4,9 @@ Enforced by `reachOf` and `refuseOutOfReach` in `lib/foundation/state/caller.js`
 
 ## Classes
 
-1. **Strict descendants only**: `send`, `relay`, `delegate task`, `delegate area` (direct child only), `area approve|refuse`, `task open|done|resolve|list`, `retire`.
-   Rule: each command acts on another node below the caller (a message, a brief, a request decision, a retirement). A node cannot act on itself through these. Consequences: no self-send; no decision on its own area request; `task done` on its own brief is refused because the delegator closes the brief.
-2. **Own node or descendant**: `session new|close|list`, `compact`.
+1. **Strict descendants only**: `send`, `relay`, `delegate task`, `delegate area` (direct child only), `area approve|refuse`, `task open|done|resolve`, `retire`.
+   Rule: each command acts on another node below the caller (a message, a brief, a request decision, a retirement). A node cannot act on itself through these. Consequences: no self-send; no decision on its own area request; `task done` on its own brief is refused because the owner or the parent closes it.
+2. **Own node or descendant**: `session new|close|list`, `task list`, `compact`.
    Rule: manage the sessions and context of its own node and the nodes below it.
 3. **Own node only**: `up`, `request-limit`, `area list` (no address = its own view).
    Rule: the agent speaks for itself. `up` and `request-limit` go from its own position to its senior. Without an address, `area list` shows its own requests and its direct children's.

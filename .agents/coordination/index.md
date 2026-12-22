@@ -1,0 +1,31 @@
+<!-- agent-tree-navigation:start -->
+- [charter](charter.md) — charter
+- [checkpoint](checkpoint.md) — checkpoint
+- [control-by-epoch-and-token](decisions/control-by-epoch-and-token.md) — decision
+- [files-are-the-memory](decisions/files-are-the-memory.md) — decision
+- [format-7-rollback](decisions/format-7-rollback.md) — decision
+- [mcp-owner-is-explicit](decisions/mcp-owner-is-explicit.md) — decision
+- [refusal-before-work](decisions/refusal-before-work.md) — decision
+- [notes/area-requests.md](notes/area-requests.md) (legacy)
+- [notes/lessons.md](notes/lessons.md) (legacy)
+- [list-json-shapes](notes/list-json-shapes.md) — note
+- [locks-and-stamp-rules](notes/locks-and-stamp-rules.md) — note
+- [pitfalls](notes/pitfalls.md) — note
+- [notes/prompt-journal.md](notes/prompt-journal.md) (legacy)
+- [notes/reach-table.md](notes/reach-table.md) (legacy)
+- [notes/subtree.md](notes/subtree.md) (legacy)
+- [tree-format-migrations](notes/tree-format-migrations.md) — note
+- [2026-12-22-0959-note-titles-in-recovery](tasks/2026-12-22-0959-note-titles-in-recovery.md) — task
+- [tasks/done/2026-12-09-0954-probe-edit-refs.md](tasks/done/2026-12-09-0954-probe-edit-refs.md) (legacy)
+- [tasks/done/2026-12-09-0959-format-version-migrate.md](tasks/done/2026-12-09-0959-format-version-migrate.md) (legacy)
+- [tasks/done/2026-12-09-1338-json-output.md](tasks/done/2026-12-09-1338-json-output.md) (legacy)
+- [tasks/done/2026-12-09-1526-subtree-command.md](tasks/done/2026-12-09-1526-subtree-command.md) (legacy)
+- [tasks/done/2026-12-09-1601-prompt-journal.md](tasks/done/2026-12-09-1601-prompt-journal.md) (legacy)
+- [tasks/done/2026-12-09-1652-delegate-task.md](tasks/done/2026-12-09-1652-delegate-task.md) (legacy)
+- [tasks/done/2026-12-09-1736-delegate-area.md](tasks/done/2026-12-09-1736-delegate-area.md) (legacy)
+- [tasks/done/2026-12-09-2117-cleanup-coordination.md](tasks/done/2026-12-09-2117-cleanup-coordination.md) (legacy)
+- [tasks/done/2026-12-09-2148-docs-guide.md](tasks/done/2026-12-09-2148-docs-guide.md) (legacy)
+- [tasks/done/2026-12-09-2157-area-backend.md](tasks/done/2026-12-09-2157-area-backend.md) (legacy)
+- [tasks/done/2026-12-10-0617-coverage-coordination.md](tasks/done/2026-12-10-0617-coverage-coordination.md) (legacy)
+- [tasks/done/2026-12-10-1100-json-lists.md](tasks/done/2026-12-10-1100-json-lists.md) (legacy)
+<!-- agent-tree-navigation:end -->

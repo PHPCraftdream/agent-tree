@@ -77,13 +77,27 @@ epoch of a held claim for `take_over`. A repeated `recovery_claim` of a held tar
 ## Identity
 
 The caller is resolved on every call from the server process, as in the CLI: `AGENT_TREE_CALLER`
-if set, else a working directory inside a cell, else the tree owner. `--cwd` selects the tree and
-does not change identity. A forged `AGENT_TREE_CALLER` stops the server at start.
+if set, else a working directory inside a cell. `--cwd` selects the tree and does not change
+identity. Owner rights are not a fallback:
 
-A server therefore has the rights of the process that started it. When an agent is to use it,
-check that the harness passes `AGENT_TREE_CALLER` to the server or starts it inside the agent's
-cell; a server started outside every cell without that variable acts as the owner. What each
-harness does with the environment and working directory of its MCP servers is not verified here.
+| Identity at start | `--owner` | Server |
+| --- | --- | --- |
+| an agent | no | runs as that agent |
+| none | yes | runs as the tree owner |
+| none | no | refuses to start |
+| an agent | yes | refuses to start: the flag never raises rights |
+| `AGENT_TREE_CALLER` names no node | either | refuses to start |
+
+A refusal is exit 1 with a message on stderr, before `initialize` is answered. The message for a
+missing identity names both ways out: set `AGENT_TREE_CALLER` in the server's configuration, or
+add `--owner`.
+
+An agent server keeps the identity it started with. If a later call would resolve to anyone else
+(the node was moved or removed, so its cell now belongs to the parent or to no node), the call is
+refused (`reason_code` `invalid_caller`) and nothing is written; restart the server.
+
+This is a guard rail against accidents, not a security boundary: whoever writes the server's
+configuration can add `--owner`.
 
 ## Connecting
 
@@ -91,15 +105,85 @@ The server takes this command line (`<ENGINE>` is the installed `agent-tree.js`,
 project that holds `.agents`):
 
 ```text
-node <ENGINE> mcp --cwd <PROJECT>
+node <ENGINE> mcp --cwd <PROJECT>             # an agent: AGENT_TREE_CALLER in the server's environment
+node <ENGINE> mcp --owner --cwd <PROJECT>     # the tree owner
 ```
 
 `--agents-root <tree>` is accepted as for other commands; operands and `--output-format` are not.
+`<ADDRESS>` below is the agent's node. State it in the server's own configuration: what a harness
+passes on from its environment differs.
 
-For Claude Code, Codex, OpenCode and Rush, register it as a local stdio server with command `node`
-and arguments `<ENGINE>`, `mcp`, `--cwd`, `<PROJECT>`. The configuration file and syntax of each of
-these four harnesses are not described in this repository and were not verified, so none is given:
-follow the harness's own documentation.
+### Claude Code (2.1.354)
+
+`<PROJECT>/.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "agent-tree": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["<ENGINE>", "mcp", "--cwd", "<PROJECT>"],
+      "env": { "AGENT_TREE_CALLER": "<ADDRESS>" }
+    }
+  }
+}
+```
+
+Claude Code also passes the variable from its own environment. To run without the approval dialog,
+approve the project's servers beforehand; for one run use
+`--mcp-config <file> --strict-mcp-config`.
+
+### Codex (0.178.0)
+
+Values are TOML:
+
+```sh
+codex -c 'mcp_servers.agent-tree.command="node"' \
+  -c 'mcp_servers.agent-tree.args=["<ENGINE>","mcp","--cwd","<PROJECT>"]' \
+  -c 'mcp_servers.agent-tree.env={AGENT_TREE_CALLER = "<ADDRESS>"}'
+```
+
+Codex does not pass the variable from its own environment unless
+`env_vars=["AGENT_TREE_CALLER"]` is set for the server. Checked by a tool call through Codex's
+MCP client, without a model.
+
+### OpenCode (2.0.23)
+
+`<PROJECT>/opencode.json`:
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "agent-tree": {
+        "type": "local",
+        "command": ["node", "<ENGINE>", "mcp", "--cwd", "<PROJECT>"],
+        "codemode": false,
+        "environment": { "AGENT_TREE_CALLER": "<ADDRESS>" }
+      }
+    }
+  },
+  "permissions": [
+    { "action": "*", "resource": "*", "effect": "deny" },
+    { "action": "agent-tree_*", "resource": "*", "effect": "allow" }
+  ]
+}
+```
+
+These are version 2 keys. With the version 1 form (`mcp.<name>`, `permission` as an object) the
+server connected, but the model saw no tools. By OpenCode's documentation, MCP tools are otherwise
+reachable only inside its `execute` tool; `"codemode": false` lists them directly. The last
+matching permission wins, so the general rule comes first; this example allows nothing but Agent
+Tree. Checked by a model's own call of `recovery_show` for another node (`outside_reach`).
+
+The shared background service gives servers the environment of whoever started it, so set the
+identity in `environment` only. `opencode run` without `--server` starts that service and leaves it
+running: for a separate run start `opencode serve` on its own port and pass `--server`.
+
+### Rush
+
+Not verified: follow its documentation for a local stdio server with the command line above.
 
 ## Protocol
 
@@ -135,4 +219,4 @@ two identical trees; `knowledge move`, `task done`, recovery),
 [`refusals.test.js`](../../test/unit/interface/handlers/mcp/refusals.test.js) (refusals proven
 before any write, and the unknown outcome after one) and
 [`mcp-server.test.js`](../../test/e2e/installer/mcp-server.test.js) (installed engine, real
-process).
+process, start refusals).

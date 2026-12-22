@@ -41,6 +41,7 @@ and multiword arguments. Messages, briefs and reports go on **stdin**, never in 
 | `cost [address]` | Recorded cost; an unknown cost is not zero. |
 | `locks list` | Who is busy. |
 
+Leading from Codex needs a sandbox setting: [integration.md](references/integration.md), 6.1.
 All other commands and every flag: [commands.md](references/commands.md). Names are exact:
 read it before using a command or flag that is not in the table above.
 

@@ -289,7 +289,7 @@ export const COMMAND_FLAGS = {
     configure: ['backend', 'model', 'depth-max', 'fanout-max', 'budget'],
     update: ['competencies', 'boundaries', 'json'],
   },
-  mcp: [],
+  mcp: ['owner'],
 };
 export const GLOBAL_FLAGS = ['cwd', 'agents-root', 'output-format'];
 

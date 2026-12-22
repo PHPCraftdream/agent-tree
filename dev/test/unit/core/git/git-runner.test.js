@@ -323,3 +323,50 @@ test('gitCellChecked reports a failing step and returns its result', () => withS
   });
   assert.match(failed.join('\n'), /git status failed while checking/);
 }));
+
+// #105: a supervisor that was never created cannot have left a process behind.
+const notCreated = (code) => ({
+  pid: 0, status: null, signal: null, error: Object.assign(new Error('spawnSync node'), { code }),
+});
+
+test('a supervisor that never started is "git was not run", not lost supervision', () => {
+  const cfg = { outPath: join(root, 'absent.json'), args: ['status'] };
+  for (const [code, shown] of [['EPERM', 'EPERM'], [undefined, 'no error code']]) {
+    const result = readGitSupervisorResult(notCreated(code), cfg);
+    assert.equal(result.error.code, 'EGITNOTSTARTED');
+    assert.equal(result.stderr, `[agent-tree] git was not run: the process that runs git could not be started (${shown})`);
+    assert.ok(!('killConfirmed' in result));
+  }
+  // Any sign that the process existed keeps the conservative answer.
+  for (const sup of [
+    { ...notCreated('EPERM'), pid: 7 }, { ...notCreated('EPERM'), status: 1 },
+    { ...notCreated('EPERM'), signal: 'SIGTERM' }, notCreated('ETIMEDOUT'), { ...notCreated('EPERM'), error: undefined },
+  ]) {
+    const result = readGitSupervisorResult(sup, cfg);
+    assert.equal(result.error.code, 'EGITSUPLOST', JSON.stringify(sup));
+    assert.equal(result.killConfirmed, false);
+  }
+});
+
+test('commitCell skips with the reason and leaves no orphan marker when git cannot be started', () => {
+  const saved = { spawn: gitCellDeps.spawnSync, project: repositoryDeps.projectDir, error: console.error };
+  const notes = [];
+  try {
+    repositoryDeps.projectDir = join(root, 'sandboxed');
+    mkdirSync(join(repositoryDeps.projectDir, '.git'), { recursive: true });
+    mkdirSync(join(root, 'boxed'), { recursive: true });
+    gitCellDeps.spawnSync = () => notCreated('EPERM');
+    console.error = (line) => notes.push(line);
+    resetGitNotes();
+    const outcome = commitCell('boxed', 'm');
+    assert.deepEqual([outcome.result, outcome.notStarted], ['skipped', true]);
+    assert.match(outcome.reason, /^git was not run: .*\(EPERM\): cell commits are skipped/);
+    assert.equal(existsSync(cellGitOrphanSuspectedPath('boxed')), false);
+    assert.match(notes.join('\n'), /git was not run/);
+  } finally {
+    gitCellDeps.spawnSync = saved.spawn;
+    repositoryDeps.projectDir = saved.project;
+    console.error = saved.error;
+    resetGitNotes();
+  }
+});

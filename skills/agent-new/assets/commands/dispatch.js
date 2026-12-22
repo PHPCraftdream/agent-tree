@@ -399,7 +399,7 @@ export function dispatchCommand(commandName, subName, parsedArgs, {
       return deps.cmdKnowledgeWrite({ parsedArgs, caller });
     }
     case 'decision': return deps.cmdDecisionRecord({ parsedArgs, caller });
-    case 'mcp': return deps.cmdMcp({ parsedArgs, dispatch });
+    case 'mcp': return deps.cmdMcp({ parsedArgs, dispatch, caller });
     case 'profile': return subName === 'restore' ? cmdProfileRestore(parsedArgs) : subName === 'configure' ? cmdProfileConfigure()
       : subName === 'update' ? cmdProfileUpdate({ parsedArgs, root: AGENTS_ROOT }) : deps.cmdProfile();
     default: return dieBeforeWork('unknown_command', 'Commands: new, send, up, relay, delegate, area, specialist, tree, subtree, status, log, cost, config, contacts, request-limit, limits, locks, retire, compact, session, task, runs, events, migrate, move, index, integrity, doctor, knowledge, decision, profile, checkpoint, recovery, mcp', 1);

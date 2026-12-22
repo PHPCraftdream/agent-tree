@@ -18,8 +18,8 @@ function installed(t) {
   return { project, engine: join(project, '.claude', 'skills', 'agent-new', 'assets', 'agent-tree.js') };
 }
 
-function startServer(t, engine, project, cwd = project) {
-  const child = spawn(process.execPath, [engine, 'mcp', '--cwd', project], {
+function startServer(t, engine, project, { cwd = project, flags = [] } = {}) {
+  const child = spawn(process.execPath, [engine, 'mcp', ...flags, '--cwd', project], {
     cwd, env: cleanEnv(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
   });
   t.after(() => { child.kill(); });
@@ -65,7 +65,7 @@ test('the installed CLI needs no MCP, and installing connects nothing', (t) => {
 
 test('one server process over stdio: lifecycle, broken input, writes and a manual edit', async (t) => {
   const { project, engine } = installed(t);
-  const server = startServer(t, engine, project);
+  const server = startServer(t, engine, project, { flags: ['--owner'] });
 
   assert.equal((await server.ask(INITIALIZE)).result.protocolVersion, '2025-11-25');
   server.write(`${JSON.stringify(INITIALIZED)}\n`);
@@ -105,7 +105,7 @@ test('one server process over stdio: lifecycle, broken input, writes and a manua
 
 test('a server started inside a cell writes as that agent', async (t) => {
   const { project, engine } = installed(t);
-  const server = startServer(t, engine, project, join(project, '.agents', 'coord', 'child'));
+  const server = startServer(t, engine, project, { cwd: join(project, '.agents', 'coord', 'child') });
   await server.ask(INITIALIZE);
   const refused = (await server.ask(toolCall(1, 'checkpoint_save', { area: 'coord', goal: 'g' }))).result;
   assert.equal(refused.structuredContent.reason_code, 'checkpoint_save_forbidden');
@@ -114,12 +114,25 @@ test('a server started inside a cell writes as that agent', async (t) => {
   assert.equal((await server.end()).code, 0);
 });
 
-test('the server refuses to start for a forged caller or with an output format', (t) => {
+test('the server refuses to start without a stated identity, for a forged caller or with an output format', (t) => {
   const { project, engine } = installed(t);
   const forged = runEngine(['mcp', '--cwd', project], { cwd: project, engine, env: { AGENT_TREE_CALLER: 'ghost' } });
   assert.equal(forged.status, 1);
   assert.equal(forged.stdout, '');
   assert.match(forged.stderr, /does not name an existing agent/);
+  const start = (flags, env = {}, cwd = project) => {
+    const out = runEngine(['mcp', ...flags, '--cwd', project], {
+      cwd, engine, env, input: `${JSON.stringify(INITIALIZE)}\n`,
+    });
+    assert.equal(out.status, 1, out.stderr);
+    assert.equal(out.stdout, '', 'refused before initialize is answered');
+    return out.stderr;
+  };
+  const anonymous = start([]);
+  assert.match(anonymous, /set AGENT_TREE_CALLER="<address>" in this server's configuration/);
+  assert.match(anonymous, /add --owner/);
+  assert.match(start(['--owner'], { AGENT_TREE_CALLER: 'coord' }), /does not raise rights.*agent "coord".*AGENT_TREE_CALLER/);
+  assert.match(start(['--owner'], {}, join(project, '.agents', 'coord')), /does not raise rights.*working directory/);
   const formatted = runEngine(['mcp', '--cwd', project, '--output-format', 'json-v2'], { cwd: project, engine });
   assert.equal(formatted.status, 1);
   assert.equal(JSON.parse(formatted.stdout).command, 'mcp');
