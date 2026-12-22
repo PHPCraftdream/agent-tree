@@ -21,6 +21,9 @@ done: [
     note titles and openable paths in recovery show
     help for every command
     area index kept current on task open and done
+    warning beside a next step older than project changes
+    AGENTS.md leads new sessions to the memory
+    all notes checked against the code
 ]
 decisions: [
     files-are-the-memory
@@ -29,6 +32,6 @@ decisions: [
     control-by-epoch-and-token
     mcp-owner-is-explicit
 ]
-verification: CI run 51044453180 on PR 30: 8 of 8 jobs passed
-next_step: Show a telling line instead of a heading that repeats the file name (task 115)
+verification: report.test.js passed locally with the new warning; the CI matrix runs in the pull request of task 116
+next_step: Lead the next real task through the tree and note in its report where memory helped or misled
 <!-- agent-tree-checkpoint:end -->
