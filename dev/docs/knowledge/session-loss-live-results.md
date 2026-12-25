@@ -42,8 +42,8 @@ $0.078.
 3. The fixes held: no `.git-suspected-orphan` marker (#105); `task done` on its own node was
    refused with the next step, which the executor followed (#106); after one wrong guess,
    `recovery claim --task`, `--help` gave the syntax (#111).
-4. Still open: inside the sandbox `recovery show` prints `Git: unavailable (git_failed)` without
-   the reason, while the writing commands name it (`EPERM`).
+4. Found: inside the sandbox `recovery show` printed `Git: unavailable (git_failed)` without
+   the reason, while the writing commands named it (`EPERM`). Fixed afterwards (task #123).
 5. Under the default `cell_commits=current` the close committed the whole cell, the unconfirmed
    hand edit and rename included ([task close](task-close.md)).
 

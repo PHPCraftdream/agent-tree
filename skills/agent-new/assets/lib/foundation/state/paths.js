@@ -1,6 +1,6 @@
 // Address, filesystem, and malformed-backend state helpers.
 import { join, resolve as pathResolve } from 'node:path';
-import { writeFileSync, renameSync } from 'node:fs';
+import { writeFileSync, renameSync, statSync } from 'node:fs';
 import { args, die } from './args.js';
 
 // projectDir: where domain work happens — via --add-dir, NOT cwd.
@@ -221,7 +221,27 @@ export function sleepMs(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(
 export function writeJsonAtomic(p, text) {
   const tmp = `${p}.tmp-${process.pid}`;
   writeFileSync(tmp, text);
-  renameSync(tmp, p);
+  replaceFile(tmp, p);
+}
+export const replaceDeps = { renameSync, statSync, sleepMs, platform: process.platform };
+const REPLACE_REFUSED = new Set(['EPERM', 'EACCES', 'EBUSY']);
+const REPLACE_RETRIES = 100;
+const REPLACE_STEP_MS = 20;
+function writableFile(p) {
+  try {
+    const info = replaceDeps.statSync(p);
+    return info.isFile() && (info.mode & 0o200) !== 0;
+  } catch { return false; }
+}
+// Windows refuses to replace a file while another process has it open, even to read. Readers
+// close it at once, so wait up to 2 s; a directory or read-only target fails immediately.
+function replaceFile(tmp, p) {
+  for (let left = REPLACE_RETRIES; ; left -= 1) {
+    try { return replaceDeps.renameSync(tmp, p); } catch (error) {
+      if (left === 0 || replaceDeps.platform !== 'win32' || !REPLACE_REFUSED.has(error.code) || !writableFile(p)) throw error;
+    }
+    replaceDeps.sleepMs(REPLACE_STEP_MS);
+  }
 }
 
 // Zero deps, hosted here (not meta.js, alongside its natural siblings

@@ -20,21 +20,8 @@
 // id. Never the real claude CLI: the sandbox stub backend.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-
-// Same shape as the engine's own writeJsonAtomic (temp sibling + rename): the
-// mid-flight passport rewrite below races the engine's OWN concurrent reads
-// of the SAME file (the `send a` process is actively running), and a plain
-// writeFileSync can be caught by the engine mid-write on a slow/contended
-// machine, producing a "torn write" die() that has nothing to do with the
-// resume-id behavior under test. Writing atomically closes that race outright
-// instead of just narrowing its window.
-function writeJsonAtomicTest(p, text) {
-  const tmp = `${p}.tmp-test-${process.pid}`;
-  writeFileSync(tmp, text);
-  renameSync(tmp, p);
-}
 import {
   makeSandbox,
   readStubCalls,
@@ -42,6 +29,9 @@ import {
   runEngineAsync,
 } from '../../helpers/backend-harness.js';
 import { createChildTracker } from '../../helpers/process-cleanup.js';
+// The rewrite below races the running engine's reads of the same passport: the engine's own
+// writer is never seen half-written and waits while Windows refuses to replace an open file.
+import { writeJsonAtomic } from '../../../../skills/agent-new/assets/lib/foundation/state/paths.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -82,7 +72,7 @@ describe('wake(): resume id from the fresh (under-lock) passport read', { timeou
       await sleep(150);
       const mid = JSON.parse(readFileSync(passportPath, 'utf8'));
       mid.sessions.main.id = 'rewritten-after-snapshot';
-      writeJsonAtomicTest(passportPath, JSON.stringify(mid, null, 2) + '\n');
+      writeJsonAtomic(passportPath, JSON.stringify(mid, null, 2) + '\n');
 
       const fin = await run.done;
       assert.strictEqual(fin.status, 0, fin.stderr);

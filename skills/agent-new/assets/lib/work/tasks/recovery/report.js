@@ -178,7 +178,10 @@ function taskLines({ taskTopics = {}, ...published }, at, showTopics) {
   ];
 }
 function gitLines(git, at, address) {
-  if (!git.available) return [`Git: unavailable (${git.reason})`];
+  if (git.reason === 'git_not_started') {
+    return [`Git: not checked: git could not be started here (${git.cause}); this says nothing about the repository`];
+  }
+  if (!git.available) return [`Git: unavailable (${git.reason}${git.cause ? `: ${git.cause}` : ''})`];
   return [
     `Git: branch ${git.branch ?? 'none'} at ${git.head ?? 'no commit'}, ${git.dirty} uncommitted path(s)`,
     ...git.documents.map((document) => {

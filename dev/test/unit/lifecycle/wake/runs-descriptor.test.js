@@ -1,10 +1,11 @@
 // Run descriptor publication: on Windows a reader polling the JSON descriptor can hold the
 // target open while another process replaces it. The writer retries once only for a Windows
 // permission-class rename error, after evidence that the target is readable and a fresh probe
-// file can be created; the global writeJsonAtomic is not changed.
+// file can be created. writeJsonAtomic waits for the reader instead (last tests).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { sandbox, useAgentsRoot } from '../../../helpers/lifecycle/fixture.js';
 
 const root = sandbox();
@@ -12,9 +13,12 @@ useAgentsRoot(root);
 process.argv.push('--cwd', root);
 const runs = await import('../../../../../skills/agent-new/assets/lib/foundation/state/runs.js');
 
+const { replaceDeps, writeJsonAtomic } = await import('../../../../../skills/agent-new/assets/lib/foundation/state/paths.js');
+
 const deps = runs.runsDeps;
 const real = { ...deps };
-test.afterEach(() => { Object.assign(deps, real); });
+const realReplace = { ...replaceDeps };
+test.afterEach(() => { Object.assign(deps, real); Object.assign(replaceDeps, realReplace); });
 let seq = 0;
 const newId = () => `9${process.pid}-${++seq}`;
 const denied = (code) => Object.assign(new Error(`rename failed: ${code}`), { code });
@@ -156,4 +160,38 @@ test('probe and temp cleanup failures are best-effort and keep the publication e
   try { runs.updateRunDescriptor(id, (d) => ({ ...d, state: 'done' })); } catch (error) { thrown = error; }
   assert.equal(thrown && thrown.code, 'EPERM');
   assert.equal(readFileSync(path, 'utf8').includes('admitted'), true);
+});
+
+test('writeJsonAtomic replaces a file once its reader closes it', () => {
+  const target = join(root, 'held.json');
+  writeFileSync(target, 'old');
+  let held = openSync(target, 'r');
+  let pauses = 0;
+  replaceDeps.sleepMs = () => { pauses += 1; if (held !== null) closeSync(held); held = null; };
+  writeJsonAtomic(target, 'new');
+  if (held !== null) closeSync(held); // a system that replaces open files never paused
+  assert.equal(readFileSync(target, 'utf8'), 'new');
+  assert.ok(pauses <= 1, `${pauses} pauses`);
+});
+
+test('writeJsonAtomic waits only for a writable file on Windows, and not forever', () => {
+  const file = join(root, 'busy.json');
+  writeFileSync(file, 'old');
+  const directory = join(root, 'busy-directory');
+  mkdirSync(directory);
+  const attempt = (target, code, over = {}) => {
+    let pauses = 0;
+    Object.assign(replaceDeps, realReplace, {
+      platform: 'win32', sleepMs: () => { pauses += 1; }, renameSync: () => { throw denied(code); }, ...over,
+    });
+    assert.throws(() => writeJsonAtomic(target, 'new'), { code });
+    return pauses;
+  };
+  assert.equal(attempt(file, 'EPERM'), 100);
+  assert.equal(attempt(file, 'EPERM', { platform: 'linux' }), 0);
+  assert.equal(attempt(file, 'ENOSPC'), 0);
+  assert.equal(attempt(directory, 'EPERM'), 0);
+  assert.equal(attempt(file, 'EACCES', { statSync: () => ({ isFile: () => true, mode: 0o444 }) }), 0);
+  assert.equal(attempt(join(root, 'absent.json'), 'EBUSY'), 0);
+  assert.equal(readFileSync(file, 'utf8'), 'old');
 });

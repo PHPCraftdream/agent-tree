@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Windows: replacing a passport or another private JSON file while another process reads it is retried for at most 2 s instead of failing at once with `EPERM`; a concurrent `tree` or `status` could make a command lose its bookkeeping write. A directory or read-only target and every other error still fail immediately.
+- `recovery show` and the `session new --memory` message (task #123): when git cannot be started (a sandbox), the Git line says so with the error code instead of `unavailable (git_failed)`, and another worktree is `unknown` instead of `foreign`; when git ran and failed, its exit status or error code is shown. json-v2 and MCP are unchanged.
 - `task open`, `send --task`, `delegate task` and `--task-resume` (task #114) link the brief in `index.md` and sync the local index before any backend call, so `integrity check` no longer reports `index_mismatch` right after them; a failure only warns. Under `cell_commits=task` the close adds the brief's link to a tracked `index.md` that lacks it, and nothing else of the file.
 - `task done` (task #112) updates the area's `index.md` and the local index in the same operation and commit, so the moved brief leaves no dead link; under `cell_commits=task` an unconfirmed `index.md` gets only that link committed. The result and json-v2 add `navigation`; a failure keeps the close and the repeated request finishes it.
 - Windows: a lock name still pending deletion is now waited for (at most 2 s, 20 ms steps) after the directory probe, instead of one immediate retry; concurrent first use of the event journal could fail with `EPERM`. A persistent refusal still ends with the original error.
