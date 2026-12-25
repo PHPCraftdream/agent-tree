@@ -150,8 +150,14 @@ test('git reconciliation reads branch, dirt, document history and worktrees with
   assert.deepEqual(relateWorktree(project, ''), { relation: 'unknown' });
   assert.deepEqual(relateWorktree(base, side), { relation: 'foreign' });
 
-  assert.deepEqual(withDeps(observeDeps, { spawnSync: () => ({ status: 1, stdout: '' }) },
-    () => observeGit(project, agents, [])), { available: false, reason: 'git_failed' });
+  const failing = (result, fn) => withDeps(observeDeps, { spawnSync: () => ({ status: null, stdout: null, ...result }) }, fn);
+  const observed = (result) => failing(result, () => observeGit(project, agents, []));
+  const denied = { pid: 0, error: Object.assign(new Error('denied'), { code: 'EPERM' }) };
+  assert.deepEqual(observed({ pid: 7, status: 128 }), { available: false, reason: 'git_failed', cause: 'exit 128' });
+  assert.deepEqual(observed({ pid: 7, error: { code: 'ETIMEDOUT' } }), { available: false, reason: 'git_failed', cause: 'ETIMEDOUT' });
+  assert.deepEqual(observed(denied), { available: false, reason: 'git_not_started', cause: 'EPERM' });
+  assert.equal(observed({ pid: 0, error: new Error('no code') }).cause, 'no error code');
+  assert.deepEqual(failing(denied, () => relateWorktree(project, side)), { relation: 'unknown' }, 'without git a worktree is not called foreign');
 });
 
 test('executor facts: a leftover lock or lost run is unknown, never idle', () => {
@@ -216,6 +222,8 @@ test('a clean clone says local state is unavailable', (t) => {
   assert.match(text, /Control: no claims recorded here/);
   assert.match(text, /Attempts: none recorded here/);
   assert.match(text, /Git: unavailable \(not_a_git_repository\)/);
+  const gitText = (git) => textOf(report(root, { observeGit: () => ({ available: false, ...git }) }));
+  assert.match(gitText({ reason: 'git_failed', cause: 'exit 128' }), /Git: unavailable \(git_failed: exit 128\)/);
 });
 
 test('claims, attempts, git and executors are reconciled into one report', (t) => {

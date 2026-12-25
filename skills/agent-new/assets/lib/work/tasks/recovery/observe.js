@@ -19,20 +19,25 @@ function gitEnv() {
   const inherited = Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name));
   return { ...Object.fromEntries(inherited), GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' };
 }
-function git(directory, args) {
-  const result = observeDeps.spawnSync('git', ['-c', 'core.fsmonitor=false', '-C', directory, ...args], {
+function runGit(directory, args) {
+  return observeDeps.spawnSync('git', ['-c', 'core.fsmonitor=false', '-C', directory, ...args], {
     encoding: 'utf8', env: gitEnv(), timeout: 30_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true,
   });
-  return result.error || result.status !== 0 ? null : result.stdout;
+}
+const failed = (result) => Boolean(result.error) || result.status !== 0;
+// No pid: the process never existed (a sandbox that forbids child processes, or no git).
+const notStarted = (result) => Boolean(result.error) && !result.pid;
+function git(directory, args) {
+  const result = runGit(directory, args);
+  return failed(result) ? null : result.stdout;
 }
 function trimmed(directory, args) {
   const out = git(directory, args);
   return out === null || out.trim() === '' ? null : out.trim();
 }
 // Entries of `status --porcelain -z`; a rename or copy carries a second path.
-function dirtyCount(directory, extra = []) {
-  const out = git(directory, ['status', '--porcelain', '-z', ...extra]);
-  if (out === null) return null;
+const STATUS = ['status', '--porcelain', '-z'];
+function countEntries(out) {
   const tokens = out.split('\0').filter(Boolean);
   let count = 0;
   for (let i = 0; i < tokens.length; i += 1) {
@@ -40,6 +45,10 @@ function dirtyCount(directory, extra = []) {
     if (/^[RC]/.test(tokens[i])) i += 1;
   }
   return count;
+}
+function dirtyCount(directory, extra = []) {
+  const out = git(directory, [...STATUS, ...extra]);
+  return out === null ? null : countEntries(out);
 }
 const numberOf = (text) => (text === null ? null : Number(text));
 // `outsideSince` (the checkpoint only): later commits that changed files outside the agents root.
@@ -58,21 +67,28 @@ function documentFacts(root, path) {
 
 export function observeGit(projectDir, root, paths) {
   if (!observeDeps.existsSync(join(projectDir, '.git'))) return { available: false, reason: 'not_a_git_repository' };
-  const dirty = dirtyCount(projectDir);
-  if (dirty === null) return { available: false, reason: 'git_failed' };
+  const status = runGit(projectDir, STATUS);
+  if (failed(status)) {
+    return {
+      available: false,
+      reason: notStarted(status) ? 'git_not_started' : 'git_failed',
+      cause: status.error ? status.error.code ?? 'no error code' : `exit ${status.status}`,
+    };
+  }
   return {
     available: true,
     branch: trimmed(projectDir, ['rev-parse', '--abbrev-ref', 'HEAD']),
     head: trimmed(projectDir, ['rev-parse', '--short', 'HEAD']),
-    dirty,
+    dirty: countEntries(status.stdout),
     documents: paths.map((path) => documentFacts(root, path)),
   };
 }
 
 function worktrees(projectDir) {
-  const out = git(projectDir, ['worktree', 'list', '--porcelain']);
-  if (out === null) return [];
-  return out.split(/\r?\n\r?\n/).filter((block) => block.startsWith('worktree ')).map((block) => {
+  const result = runGit(projectDir, ['worktree', 'list', '--porcelain']);
+  if (notStarted(result)) return null;
+  if (failed(result)) return [];
+  return result.stdout.split(/\r?\n\r?\n/).filter((block) => block.startsWith('worktree ')).map((block) => {
     const lines = block.split(/\r?\n/);
     const branch = lines.find((line) => line.startsWith('branch '));
     return { path: lines[0].slice('worktree '.length), branch: branch ? branch.slice('branch refs/heads/'.length) : null };
@@ -88,7 +104,9 @@ export function relateWorktree(projectDir, recorded) {
   };
   const wanted = canonical(recorded);
   if (samePath(wanted, canonical(projectDir))) return { relation: 'current' };
-  const known = worktrees(projectDir).find((entry) => samePath(canonical(entry.path), wanted));
+  const listed = worktrees(projectDir);
+  if (listed === null) return { relation: 'unknown' };
+  const known = listed.find((entry) => samePath(canonical(entry.path), wanted));
   if (known) return { relation: 'other', branch: known.branch, dirty: dirtyCount(known.path) };
   return { relation: observeDeps.existsSync(recorded) ? 'foreign' : 'missing' };
 }

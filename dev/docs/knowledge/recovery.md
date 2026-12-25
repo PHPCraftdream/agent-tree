@@ -95,7 +95,10 @@ project itself, and `null` in both when it is outside (join with your `--agents-
   files outside the agents root are counted apart; above zero, the text says below `next step`
   that the step may be done already (text only, not in json-v2). Where an attempt ran (`current`, `other` with branch and dirt,
   `foreign`, `missing`, `unknown`). Worktree paths are never printed. Git runs inside another
-  directory only when this repository lists it as its worktree;
+  directory only when this repository lists it as its worktree. When git cannot be started (a
+  sandbox that forbids child processes, or no git), the text says so with the error code and
+  another worktree is `unknown`; when git ran and failed, its exit status or error code is shown
+  (text only);
 - executors of the node and its subtree: session names, backend, lock status, unfinished
   detached runs. No native session id is read out.
 

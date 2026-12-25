@@ -70,6 +70,12 @@ test('without child processes memory is saved, the skipped commit is named and t
   for (const out of [saved, claimed, updated, closed]) assert.doesNotMatch(out.stderr, /may still be running|suspected-orphan/);
 });
 
+test('recovery show names why git was not checked', (t) => {
+  const { run } = world(t);
+  assert.match(ok(run(['recovery', 'show', 'coord'])).stdout,
+    /Git: not checked: git could not be started here \(EPERM\); this says nothing about the repository/);
+});
+
 test('the text close states that nothing was committed', (t) => {
   const { run } = world(t);
   const revision = /revision=([0-9a-f]{64})/.exec(ok(run(['checkpoint', 'save', '--area', 'coord', '--goal', 'g'])).stdout)[1];
